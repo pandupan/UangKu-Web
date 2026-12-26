@@ -30,7 +30,7 @@
 | Object Storage             | **Cloudflare R2** (`uangku-storage` via `STORAGE` binding) with automatic D1 `FileAttachment` fallback                                                      |
 | Auth                       | **Better Auth** (Email/Password, Google OAuth + account linking, email verification, password reset)                                                        |
 | Voice Pipeline             | **Cloudflare Workers AI** (`@cf/openai/whisper-large-v3-turbo`, ephemeral in-memory) + **Gemini 2.5 Flash** (`@google/genai`)                               |
-| Transactional Email & Cron | **Resend** REST API (Cloudflare Email Service ready) + Cloudflare Cron Triggers (`0 12 * * 0` weekly, `0 1 1 * *` monthly)                                  |
+| Transactional Email & Cron | **Resend** REST API (Cloudflare Email Service ready) + Cloudflare Cron Triggers (`0 12 * * SUN` weekly, `0 1 1 * *` monthly)                                |
 | UI & Motion                | **Tailwind CSS v4**, custom Pelesir sticker primitives (`StickerSelect`, `StickerDatePicker`, `FloatingFab`, `WalletIcon`), `transitions-dev` motion tokens |
 | Code Quality & Testing     | **Ultracite (Biome)**, **TypeScript**, **Bun Test**, **Playwright E2E**                                                                                     |
 
@@ -111,7 +111,7 @@ bun run build         # Production RSC + SSR + Client + Cron Worker bundle
    bunx wrangler secret put EMAIL_FROM
    ```
 
-5. **Build and deploy the Worker** (includes R2 `uangku-storage`, D1 `uangku-db`, Workers AI, and Cron Triggers `0 12 * * 0` & `0 1 1 * *`):
+5. **Build and deploy the Worker** (includes R2 `uangku-storage`, D1 `uangku-db`, Workers AI, and Cron Triggers `0 12 * * SUN` & `0 1 1 * *`):
 
    ```bash
    bun run build
