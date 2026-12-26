@@ -1,0 +1,625 @@
+import { describe, expect, test } from "bun:test";
+import type { VoiceCategorizationContext, WhisperAiBinding } from "../voice";
+import {
+  buildVoiceCategorizationPrompt,
+  categorizeTranscript,
+  EMPTY_TRANSCRIPT_CODE,
+  FALLBACK_WHISPER_MODEL,
+  LOCAL_FALLBACK_MODEL,
+  MAX_AUDIO_FILE_SIZE_BYTES,
+  normalizeVoiceDrafts,
+  PRIMARY_WHISPER_MODEL,
+  parseIndonesianAmount,
+  parseTranscriptFallback,
+  resolveReferenceDate,
+  STT_UNAVAILABLE_CODE,
+  shiftIsoDate,
+  transcribeAudioWithWorkersAI,
+  VoicePipelineError,
+  validateAudioUpload,
+} from "../voice";
+
+const TEST_CONTEXT: VoiceCategorizationContext = {
+  clientDate: "2026-12-26",
+  wallets: [
+    { id: "w_tunai", name: "Tunai", type: "CASH", isSharedWithPartner: false },
+    { id: "w_bca", name: "BCA", type: "BANK", isSharedWithPartner: true },
+    {
+      id: "w_gopay",
+      name: "GoPay",
+      type: "EWALLET",
+      isSharedWithPartner: false,
+    },
+    {
+      id: "w_shared",
+      name: "Dompet Bersama",
+      type: "SHARED",
+      isSharedWithPartner: true,
+      coupleSpaceId: "space_1",
+    },
+  ],
+  categories: [
+    { id: "c_makan", name: "Makan & Minum", kind: "EXPENSE" },
+    { id: "c_transport", name: "Transportasi", kind: "EXPENSE" },
+    { id: "c_belanja", name: "Belanja", kind: "EXPENSE" },
+    { id: "c_tagihan", name: "Tagihan", kind: "EXPENSE" },
+    { id: "c_hiburan", name: "Hiburan", kind: "EXPENSE" },
+    { id: "c_kesehatan", name: "Kesehatan", kind: "EXPENSE" },
+    { id: "c_lain_exp", name: "Lainnya", kind: "EXPENSE" },
+    { id: "c_gaji", name: "Gaji", kind: "INCOME" },
+    { id: "c_bonus", name: "Bonus", kind: "INCOME" },
+    { id: "c_hadiah", name: "Hadiah", kind: "INCOME" },
+    { id: "c_lain_inc", name: "Lainnya", kind: "INCOME" },
+  ],
+  partner: {
+    coupleSpaceId: "space_1",
+    spaceName: "Ruang Kita",
+    partnerUserId: "user_b",
+    partnerName: "Siti",
+  },
+};
+
+describe("Indonesian Slang & Currency Amount Normalization", () => {
+  test("parses plain integers and formatted IDR strings", () => {
+    expect(parseIndonesianAmount(25_000)).toBe(25_000);
+    expect(parseIndonesianAmount("25000")).toBe(25_000);
+    expect(parseIndonesianAmount("25.000")).toBe(25_000);
+    expect(parseIndonesianAmount("Rp 25.000")).toBe(25_000);
+    expect(parseIndonesianAmount("Rp1.500.000,-")).toBe(1_500_000);
+    expect(parseIndonesianAmount("100,000")).toBe(100_000);
+  });
+
+  test("parses Indonesian unit suffixes (rb, ribu, k, jt, juta) and decimals", () => {
+    expect(parseIndonesianAmount("25rb")).toBe(25_000);
+    expect(parseIndonesianAmount("25 ribu")).toBe(25_000);
+    expect(parseIndonesianAmount("25k")).toBe(25_000);
+    expect(parseIndonesianAmount("25,5rb")).toBe(25_500);
+    expect(parseIndonesianAmount("12.5k")).toBe(12_500);
+    expect(parseIndonesianAmount("1jt")).toBe(1_000_000);
+    expect(parseIndonesianAmount("1,5jt")).toBe(1_500_000);
+    expect(parseIndonesianAmount("2.25 juta")).toBe(2_250_000);
+    expect(parseIndonesianAmount("1 juta 500 ribu")).toBe(1_500_000);
+    expect(parseIndonesianAmount("25rb 500")).toBe(25_500);
+  });
+
+  test("parses Indonesian slang terms (ceban, goceng, gopek, seceng, goban, setengah juta)", () => {
+    expect(parseIndonesianAmount("gopek")).toBe(500);
+    expect(parseIndonesianAmount("2 gopek")).toBe(1000);
+    expect(parseIndonesianAmount("seceng")).toBe(1000);
+    expect(parseIndonesianAmount("goceng")).toBe(5000);
+    expect(parseIndonesianAmount("3 goceng")).toBe(15_000);
+    expect(parseIndonesianAmount("ceban")).toBe(10_000);
+    expect(parseIndonesianAmount("2 ceban")).toBe(20_000);
+    expect(parseIndonesianAmount("noban")).toBe(20_000);
+    expect(parseIndonesianAmount("goban")).toBe(50_000);
+    expect(parseIndonesianAmount("setengah juta")).toBe(500_000);
+    expect(parseIndonesianAmount("satu setengah juta")).toBe(1_500_000);
+  });
+
+  test("parses Indonesian number words", () => {
+    expect(parseIndonesianAmount("seribu")).toBe(1000);
+    expect(parseIndonesianAmount("sejuta")).toBe(1_000_000);
+    expect(parseIndonesianAmount("seratus ribu")).toBe(100_000);
+    expect(parseIndonesianAmount("lima puluh ribu")).toBe(50_000);
+    expect(parseIndonesianAmount("dua puluh lima ribu")).toBe(25_000);
+  });
+
+  test("returns null for non-positive or non-numeric values", () => {
+    expect(parseIndonesianAmount(0)).toBeNull();
+    expect(parseIndonesianAmount(-15_000)).toBeNull();
+    expect(parseIndonesianAmount(Number.NaN)).toBeNull();
+    expect(parseIndonesianAmount("")).toBeNull();
+    expect(parseIndonesianAmount("halo dunia")).toBeNull();
+  });
+});
+
+describe("Stage 1: Audio Upload Validation & Workers AI Whisper STT", () => {
+  test("accepts valid browser audio formats and rejects invalid or oversized files", () => {
+    expect(() =>
+      validateAudioUpload({
+        contentType: "audio/webm;codecs=opus",
+        size: 12_345,
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      validateAudioUpload({
+        contentType: "application/octet-stream",
+        fileName: "catatan.m4a",
+        size: 2048,
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      validateAudioUpload({ contentType: "audio/webm", size: 0 })
+    ).toThrow(VoicePipelineError);
+
+    expect(() =>
+      validateAudioUpload({
+        contentType: "audio/webm",
+        size: MAX_AUDIO_FILE_SIZE_BYTES + 1,
+      })
+    ).toThrow(VoicePipelineError);
+
+    expect(() =>
+      validateAudioUpload({ contentType: "image/png", size: 1024 })
+    ).toThrow(VoicePipelineError);
+  });
+
+  test("transcribes audio in memory via whisper-large-v3-turbo with base64 input", async () => {
+    let capturedModel = "";
+    let capturedPayload: unknown = null;
+
+    const mockAi = {
+      run: (model: string, inputs: unknown) => {
+        capturedModel = model;
+        capturedPayload = inputs;
+        return Promise.resolve({ text: "  beli kopi susu 25rb pakai GoPay  " });
+      },
+    } as WhisperAiBinding;
+
+    const bytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]);
+    const result = await transcribeAudioWithWorkersAI({
+      ai: mockAi,
+      bytes,
+      language: "id",
+    });
+
+    expect(capturedModel).toBe(PRIMARY_WHISPER_MODEL);
+    expect(capturedPayload).toEqual({
+      audio: "UklGRgECAwQ=",
+      language: "id",
+      task: "transcribe",
+    });
+    expect(result.provider).toBe("cloudflare-whisper");
+    expect(result.model).toBe(PRIMARY_WHISPER_MODEL);
+    expect(result.transcript).toBe("beli kopi susu 25rb pakai GoPay");
+    expect(result.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  test("falls back to @cf/openai/whisper with number[] input when turbo fails", async () => {
+    const calls: Array<{ inputs: unknown; model: string }> = [];
+
+    const mockAi = {
+      run: (model: string, inputs: unknown) => {
+        calls.push({ model, inputs });
+        if (model === PRIMARY_WHISPER_MODEL) {
+          return Promise.reject(new Error("Model decoding error"));
+        }
+        return Promise.resolve({ text: "makan siang 30rb" });
+      },
+    } as WhisperAiBinding;
+
+    const bytes = new Uint8Array([10, 20, 30]);
+    const result = await transcribeAudioWithWorkersAI({
+      ai: mockAi,
+      bytes,
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.model).toBe(PRIMARY_WHISPER_MODEL);
+    expect(calls[1]?.model).toBe(FALLBACK_WHISPER_MODEL);
+    expect(calls[1]?.inputs).toEqual({ audio: [10, 20, 30] });
+    expect(result.model).toBe(FALLBACK_WHISPER_MODEL);
+    expect(result.transcript).toBe("makan siang 30rb");
+  });
+
+  test("throws STT_UNAVAILABLE (503) when AI binding is absent or offline", async () => {
+    try {
+      await transcribeAudioWithWorkersAI({
+        ai: null,
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      throw new Error("Expected transcribeAudioWithWorkersAI to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(VoicePipelineError);
+      expect((error as VoicePipelineError).code).toBe(STT_UNAVAILABLE_CODE);
+      expect((error as VoicePipelineError).status).toBe(503);
+    }
+
+    const offlineAi = {
+      run: () =>
+        Promise.reject(new Error("Binding AI needs to be run in remote mode")),
+    } as WhisperAiBinding;
+
+    try {
+      await transcribeAudioWithWorkersAI({
+        ai: offlineAi,
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      throw new Error("Expected offline AI binding to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(VoicePipelineError);
+      expect((error as VoicePipelineError).code).toBe(STT_UNAVAILABLE_CODE);
+      expect((error as VoicePipelineError).status).toBe(503);
+    }
+  });
+
+  test("throws EMPTY_TRANSCRIPT (422) when Whisper returns empty text", async () => {
+    const silentAi = {
+      run: () => Promise.resolve({ text: "   " }),
+    } as WhisperAiBinding;
+
+    try {
+      await transcribeAudioWithWorkersAI({
+        ai: silentAi,
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      throw new Error("Expected silent audio to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(VoicePipelineError);
+      expect((error as VoicePipelineError).code).toBe(EMPTY_TRANSCRIPT_CODE);
+      expect((error as VoicePipelineError).status).toBe(422);
+    }
+  });
+});
+
+describe("Date Helpers & Prompt Builder", () => {
+  test("resolves valid clientDate and shifts dates cleanly across month boundaries", () => {
+    expect(resolveReferenceDate("2026-12-26")).toBe("2026-12-26");
+    expect(
+      resolveReferenceDate("2026-02-30", new Date("2026-03-01T10:00:00Z"))
+    ).toBe("2026-03-01");
+    expect(shiftIsoDate("2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftIsoDate("2026-01-01", -2)).toBe("2025-12-30");
+  });
+
+  test("builds structured Indonesian prompt containing user wallets, categories, and partner", () => {
+    const { systemInstruction, userPrompt } = buildVoiceCategorizationPrompt(
+      "beli kopi 25rb pakai GoPay",
+      TEST_CONTEXT
+    );
+
+    expect(systemInstruction).toContain("ceban");
+    expect(systemInstruction).toContain("goceng");
+    expect(systemInstruction).toContain("Patungan");
+    expect(systemInstruction).toContain("RECEIVABLE");
+    expect(userPrompt).toContain("2026-12-26");
+    expect(userPrompt).toContain('id: "w_gopay", nama: "GoPay"');
+    expect(userPrompt).toContain('id: "c_makan", nama: "Makan & Minum"');
+    expect(userPrompt).toContain('nama pasangan: "Siti"');
+    expect(userPrompt).toContain("beli kopi 25rb pakai GoPay");
+  });
+});
+
+describe("Multi-Draft Normalization, Validation & Split Post-Processing", () => {
+  test("normalizes wallet/category IDs, rejects hallucinated IDs, and enforces invariants", () => {
+    const drafts = normalizeVoiceDrafts(
+      [
+        {
+          type: "EXPENSE",
+          amount: "25rb",
+          description: "Kopi susu",
+          date: "2026-12-26",
+          walletId: "fake_wallet_id",
+          walletName: "gopay",
+          categoryId: "c_gaji",
+          categoryName: "Makan & Minum",
+          confidence: 1.4,
+          reasoning: "Beli kopi susu lewat GoPay.",
+        },
+        {
+          type: "EXPENSE",
+          amount: 0,
+          description: "Harus dibuang",
+        },
+        {
+          type: "DEBT",
+          amount: 40_000,
+          description: "Hutang ke Rina",
+          date: "invalid-date",
+          categoryId: "c_makan",
+          targetWalletId: "w_bca",
+          counterpartyName: "Rina",
+          splitMode: "EQUAL",
+          confidence: -0.2,
+        },
+      ],
+      TEST_CONTEXT
+    );
+
+    expect(drafts).toHaveLength(2);
+
+    expect(drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 25_000,
+      walletId: "w_gopay",
+      walletName: "GoPay",
+      targetWalletId: null,
+      categoryId: "c_makan",
+      categoryName: "Makan & Minum",
+      confidence: 1,
+    });
+
+    expect(drafts[1]).toMatchObject({
+      type: "DEBT",
+      amount: 40_000,
+      date: "2026-12-26",
+      walletId: null,
+      walletName: null,
+      targetWalletId: null,
+      categoryId: null,
+      categoryName: null,
+      splitMode: "NONE",
+      payerShareAmount: null,
+      partnerShareAmount: null,
+      counterpartyName: "Rina",
+      confidence: 0,
+    });
+  });
+
+  test("validates EQUAL (including odd IDR) and CUSTOM Patungan splits via accounting helper", () => {
+    const drafts = normalizeVoiceDrafts(
+      [
+        {
+          type: "EXPENSE",
+          amount: 101,
+          description: "Patungan cemilan ganjil",
+          splitMode: "EQUAL",
+          isCoupleShared: true,
+        },
+        {
+          type: "EXPENSE",
+          amount: 100_000,
+          description: "Makan kustom",
+          splitMode: "CUSTOM",
+          payerShareAmount: 70_000,
+          partnerShareAmount: 30_000,
+        },
+        {
+          type: "EXPENSE",
+          amount: 100_000,
+          description: "Makan kustom satu sisi",
+          splitMode: "CUSTOM",
+          payerShareAmount: 65_000,
+          partnerShareAmount: null,
+        },
+        {
+          type: "EXPENSE",
+          amount: 100_000,
+          description: "Makan kustom tidak cocok",
+          splitMode: "CUSTOM",
+          payerShareAmount: 80_000,
+          partnerShareAmount: 50_000,
+        },
+      ],
+      TEST_CONTEXT
+    );
+
+    expect(drafts).toHaveLength(4);
+
+    expect(drafts[0]).toMatchObject({
+      splitMode: "EQUAL",
+      isCoupleShared: true,
+      payerShareAmount: 51,
+      partnerShareAmount: 50,
+      counterpartyName: "Siti",
+    });
+
+    expect(drafts[1]).toMatchObject({
+      splitMode: "CUSTOM",
+      isCoupleShared: true,
+      payerShareAmount: 70_000,
+      partnerShareAmount: 30_000,
+    });
+
+    expect(drafts[2]).toMatchObject({
+      splitMode: "CUSTOM",
+      payerShareAmount: 65_000,
+      partnerShareAmount: 35_000,
+    });
+
+    expect(drafts[3]).toMatchObject({
+      splitMode: "EQUAL",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+    });
+    expect(drafts[3]?.reasoning).toContain("50/50");
+  });
+
+  test("defaults unspecified wallet to Tunai and ambiguous category to Lainnya", () => {
+    const drafts = normalizeVoiceDrafts(
+      [
+        {
+          type: "EXPENSE",
+          amount: 18_000,
+          description: "Pengeluaran acak xyz",
+        },
+        {
+          type: "INCOME",
+          amount: 50_000,
+          description: "Pemasukan acak xyz",
+        },
+      ],
+      TEST_CONTEXT
+    );
+
+    expect(drafts[0]).toMatchObject({
+      walletId: "w_tunai",
+      walletName: "Tunai",
+      categoryId: "c_lain_exp",
+      categoryName: "Lainnya",
+    });
+    expect(drafts[1]).toMatchObject({
+      walletId: "w_tunai",
+      walletName: "Tunai",
+      categoryId: "c_lain_inc",
+      categoryName: "Lainnya",
+    });
+  });
+});
+
+describe("Deterministic Indonesian Fallback Parser", () => {
+  test("parses PRD 3.5 flagship multi-transaction utterance into 3 accurate drafts", () => {
+    const transcript =
+      "tadi beli kopi susu 25rb pakai GoPay, terus makan berdua pasangan 100rb patungan 50 50, sama Budi pinjem 50rb";
+
+    const { drafts } = parseTranscriptFallback(transcript, TEST_CONTEXT);
+
+    expect(drafts).toHaveLength(3);
+
+    expect(drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 25_000,
+      walletId: "w_gopay",
+      walletName: "GoPay",
+      categoryId: "c_makan",
+      categoryName: "Makan & Minum",
+      isCoupleShared: false,
+      splitMode: "NONE",
+      date: "2026-12-26",
+    });
+
+    expect(drafts[1]).toMatchObject({
+      type: "EXPENSE",
+      amount: 100_000,
+      categoryId: "c_makan",
+      isCoupleShared: true,
+      splitMode: "EQUAL",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+      counterpartyName: "Siti",
+    });
+
+    expect(drafts[2]).toMatchObject({
+      type: "RECEIVABLE",
+      amount: 50_000,
+      walletId: "w_tunai",
+      categoryId: null,
+      counterpartyName: "Budi",
+      splitMode: "NONE",
+    });
+  });
+
+  test("distinguishes DEBT vs RECEIVABLE accurately in Indonesian phrasing", () => {
+    const debtRes = parseTranscriptFallback(
+      "aku pinjem 50rb dari Budi, terus bayar paylater 120rb",
+      TEST_CONTEXT
+    );
+    expect(debtRes.drafts).toHaveLength(2);
+    expect(debtRes.drafts[0]).toMatchObject({
+      type: "DEBT",
+      amount: 50_000,
+      walletId: null,
+      counterpartyName: "Budi",
+    });
+    expect(debtRes.drafts[1]).toMatchObject({
+      type: "DEBT",
+      amount: 120_000,
+      walletId: null,
+      counterpartyName: "Paylater",
+    });
+
+    const receivableRes = parseTranscriptFallback(
+      "nalangin Andi 75rb pakai BCA",
+      TEST_CONTEXT
+    );
+    expect(receivableRes.drafts).toHaveLength(1);
+    expect(receivableRes.drafts[0]).toMatchObject({
+      type: "RECEIVABLE",
+      amount: 75_000,
+      walletId: "w_bca",
+      counterpartyName: "Andi",
+    });
+  });
+
+  test("parses TRANSFER (transfer, top up, tarik tunai), INCOME with kemarin date, and slang", () => {
+    const transferRes = parseTranscriptFallback(
+      "top up GoPay 200rb dari BCA, terus tarik tunai 300rb dari BCA",
+      TEST_CONTEXT
+    );
+    expect(transferRes.drafts).toHaveLength(2);
+    expect(transferRes.drafts[0]).toMatchObject({
+      type: "TRANSFER",
+      amount: 200_000,
+      walletId: "w_bca",
+      targetWalletId: "w_gopay",
+      categoryId: null,
+    });
+    expect(transferRes.drafts[1]).toMatchObject({
+      type: "TRANSFER",
+      amount: 300_000,
+      walletId: "w_bca",
+      targetWalletId: "w_tunai",
+      categoryId: null,
+    });
+
+    const incomeAndSlang = parseTranscriptFallback(
+      "kemarin gajian 8,5jt masuk ke BCA, terus parkir goceng, jajan ceban",
+      TEST_CONTEXT
+    );
+    expect(incomeAndSlang.drafts).toHaveLength(3);
+    expect(incomeAndSlang.drafts[0]).toMatchObject({
+      type: "INCOME",
+      amount: 8_500_000,
+      date: "2026-12-25",
+      walletId: "w_bca",
+      categoryId: "c_gaji",
+    });
+    expect(incomeAndSlang.drafts[1]).toMatchObject({
+      type: "EXPENSE",
+      amount: 5000,
+      categoryId: "c_transport",
+    });
+    expect(incomeAndSlang.drafts[2]).toMatchObject({
+      type: "EXPENSE",
+      amount: 10_000,
+      categoryId: "c_makan",
+    });
+  });
+
+  test("parses custom Patungan splits in fallback mode", () => {
+    const named = parseTranscriptFallback(
+      "makan malam berdua 100rb patungan aku 60rb dia 40rb",
+      TEST_CONTEXT
+    );
+    expect(named.drafts).toHaveLength(1);
+    expect(named.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 100_000,
+      splitMode: "CUSTOM",
+      payerShareAmount: 60_000,
+      partnerShareAmount: 40_000,
+      isCoupleShared: true,
+    });
+
+    const ratio = parseTranscriptFallback(
+      "nonton bioskop bareng pasangan 200rb patungan 70/30",
+      TEST_CONTEXT
+    );
+    expect(ratio.drafts).toHaveLength(1);
+    expect(ratio.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 200_000,
+      categoryId: "c_hiburan",
+      splitMode: "CUSTOM",
+      payerShareAmount: 140_000,
+      partnerShareAmount: 60_000,
+    });
+  });
+
+  test("categorizeTranscript uses local-fallback when apiKey is empty and validates input", async () => {
+    await expect(
+      categorizeTranscript({
+        transcript: "   ",
+        apiKey: "",
+        context: TEST_CONTEXT,
+      })
+    ).rejects.toBeInstanceOf(VoicePipelineError);
+
+    const result = await categorizeTranscript({
+      transcript: "beli bakso 20rb pakai Tunai",
+      apiKey: "",
+      context: TEST_CONTEXT,
+    });
+
+    expect(result.model).toBe(LOCAL_FALLBACK_MODEL);
+    expect(result.drafts).toHaveLength(1);
+    expect(result.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 20_000,
+      walletId: "w_tunai",
+      categoryId: "c_makan",
+    });
+  });
+});

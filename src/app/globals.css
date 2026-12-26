@@ -1,19 +1,280 @@
 @import "tailwindcss";
 
 :root {
-  --uangku-bg: #161618;
-  --uangku-plum: #372c44;
-  --uangku-navy: #1e1c36;
-  --uangku-yellow: #ffd54f;
-  --uangku-orange: #e85d26;
-  --uangku-mint: #8ae8a8;
-  --uangku-ink: #111111;
-  --uangku-surface: #faf8f5;
+  /* Surfaces (DESIGN.md) */
+  --bg-canvas: #161618;
+  --bg-plum-sky: #372c44;
+  --bg-topo-navy: #1e1c36;
+  --bg-card-dark: #222226;
+  --bg-sticker-white: #ffffff;
+  --bg-sticker-cream: #faf8f4;
+
+  /* Brand & Semantic Accents */
+  --color-kuning-batik: #ffd54f;
+  --color-oranye-bata: #e85d26;
+  --color-mint-pastel: #8ae8a8;
+  --color-lavender: #a78bfa;
+  --color-lavender-soft: #c4b5fd;
+
+  /* Ink & Borders */
+  --ink-black: #111111;
+  --ink-cream: #faf8f4;
+  --ink-muted: #a8a4b3;
+  --border-sticker: 2.5px solid #111111;
+  --shadow-sticker-sm: 2px 2px 0px #111111;
+  --shadow-sticker-md: 4px 4px 0px #111111;
+  --shadow-sticker-lg: 6px 6px 0px #111111;
+
+  /* Typography */
+  --font-display: var(--font-fredoka), "Fredoka", ui-rounded, sans-serif;
+  --font-body:
+    var(--font-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+
+  /* affectUI harmonization for dark neo-brutalist theme */
+  --aui-surface: #222226;
+  --aui-subtle: #2c2c33;
+  --aui-ink: #faf8f4;
+  --aui-muted: #a8a4b3;
+  --aui-border: #111111;
+  --aui-primary: #ffd54f;
+  --aui-success: #8ae8a8;
+  --aui-success-soft: rgba(138, 232, 168, 0.16);
+  --aui-warning: #ffd54f;
+  --aui-warning-soft: rgba(255, 213, 79, 0.16);
+  --aui-danger: #e85d26;
+  --aui-danger-soft: rgba(232, 93, 38, 0.18);
+  --aui-info: #a78bfa;
+  --aui-info-soft: rgba(167, 139, 250, 0.18);
+  --aui-focus: #ffd54f;
+  --aui-font: var(--font-body);
+  --aui-font-mono: var(--font-mono);
+  --aui-radius: 14px;
+  --aui-radius-lg: 18px;
+  --aui-radius-sm: 8px;
+  --aui-shadow-card: 0 0 0 2px #111111, 3px 3px 0 #111111;
+
   color-scheme: dark;
 }
 
+html,
 body {
+  padding: 0;
   margin: 0;
-  color: var(--uangku-surface);
-  background-color: var(--uangku-bg);
+  font-family: var(--font-body);
+  color: var(--ink-cream);
+  background-color: var(--bg-canvas);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Primary dark canvas: #161618 with crisp subtle '+' cross-grid (Pelesir ref 1) */
+.bg-plus-grid {
+  background-color: var(--bg-canvas);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 12v8M12 16h8' stroke='rgba(255,255,255,0.08)' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 32px 32px;
+}
+
+/* Dotted plum night-sky surface (Pelesir ref 2 — Couple Space & Voice modal header) */
+.bg-plum-dots {
+  background-color: var(--bg-plum-sky);
+  background-image: radial-gradient(
+    rgba(255, 255, 255, 0.18) 1.5px,
+    transparent 1.5px
+  );
+  background-size: 20px 20px;
+}
+
+/* Topographic navy surface (Pelesir ref 2 — Analytics & Shared Wallet panels) */
+.bg-topo-navy {
+  background-color: var(--bg-topo-navy);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120' fill='none'%3E%3Cpath d='M-10 90 C 50 60, 110 115, 175 82 C 210 65, 230 95, 250 78' stroke='rgba(167,139,250,0.16)' stroke-width='1.5'/%3E%3Cpath d='M-10 110 C 55 82, 115 130, 185 98 C 215 84, 232 108, 250 96' stroke='rgba(167,139,250,0.12)' stroke-width='1.5'/%3E%3Cpath d='M130 -8 C 155 24, 195 16, 225 42 C 238 52, 245 45, 252 58' stroke='rgba(167,139,250,0.14)' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-size: 240px 120px;
+}
+
+/* Subtle Indonesian Kawung/Batik pattern on Kuning Batik cards */
+.bg-batik-kawung {
+  background-color: var(--color-kuning-batik);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48' fill='none'%3E%3Cellipse cx='24' cy='12' rx='6' ry='10' stroke='rgba(17,17,17,0.08)' stroke-width='1.5'/%3E%3Cellipse cx='24' cy='36' rx='6' ry='10' stroke='rgba(17,17,17,0.08)' stroke-width='1.5'/%3E%3Cellipse cx='12' cy='24' rx='10' ry='6' stroke='rgba(17,17,17,0.08)' stroke-width='1.5'/%3E%3Cellipse cx='36' cy='24' rx='10' ry='6' stroke='rgba(17,17,17,0.08)' stroke-width='1.5'/%3E%3Ccircle cx='24' cy='24' r='2.5' fill='rgba(17,17,17,0.08)'/%3E%3C/svg%3E");
+  background-size: 48px 48px;
+}
+
+/* Diagonal-striped playful highlight badges (Pelesir ref 1) */
+.bg-stripe-mint {
+  background-color: var(--color-mint-pastel);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 17, 17, 0.12),
+    rgba(17, 17, 17, 0.12) 4px,
+    transparent 4px,
+    transparent 10px
+  );
+}
+
+.bg-stripe-orange {
+  background-color: var(--color-oranye-bata);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 255, 255, 0.18) 4px,
+    transparent 4px,
+    transparent 10px
+  );
+}
+
+.bg-stripe-yellow {
+  background-color: var(--color-kuning-batik);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(17, 17, 17, 0.08),
+    rgba(17, 17, 17, 0.08) 6px,
+    transparent 6px,
+    transparent 14px
+  );
+}
+
+/* Tactile neo-brutalist sticker borders & hard offset shadows */
+.sticker-card {
+  border: 2.5px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-md);
+}
+
+.sticker-card-sm {
+  border: 2px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-sm);
+}
+
+.sticker-card-lg {
+  border: 3px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-lg);
+}
+
+.sticker-shadow-sm {
+  box-shadow: var(--shadow-sticker-sm);
+}
+
+.sticker-shadow-md {
+  box-shadow: var(--shadow-sticker-md);
+}
+
+.sticker-shadow-lg {
+  box-shadow: var(--shadow-sticker-lg);
+}
+
+.sticker-btn {
+  border: 2px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-sm);
+  transition:
+    transform 100ms ease-out,
+    box-shadow 100ms ease-out;
+}
+
+.sticker-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.sticker-btn:hover:not(:disabled) {
+  box-shadow: var(--shadow-sticker-md);
+  transform: translate(-1px, -1px);
+}
+
+.sticker-btn:active:not(:disabled) {
+  box-shadow: 0px 0px 0px var(--ink-black);
+  transform: translate(2px, 2px);
+}
+
+/* Comic sticker text stroke for hero headings on dark textured backgrounds */
+.text-sticker-outline {
+  -webkit-text-stroke: 2px var(--ink-black);
+  text-shadow: 3px 3px 0px var(--ink-black);
+  paint-order: stroke fill;
+}
+
+/* Sound wave bar animation for voice recording */
+@keyframes uangku-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-wave-bar {
+  transform-origin: center;
+  animation: uangku-wave 750ms ease-in-out infinite;
+}
+
+/* affectUI Switch dark-mode tweak so ON uses Mint Pastel or Kuning Batik */
+.uangku-switch .ui-sw {
+  --ui-sw-off: #3a3a44;
+  --ui-sw-off-hover: #4a4a56;
+  --ui-sw-on: #8ae8a8;
+  --ui-sw-on-hover: #73dc95;
+  --ui-sw-thumb: #111111;
+  --ui-sw-ink: #faf8f4;
+  --ui-sw-subtle: #a8a4b3;
+}
+
+/* affectUI ToolCallCard sticker outline override */
+.uangku-tool-card .ui-tcl {
+  --ui-tcl-bg: #1e1c36;
+  --ui-tcl-hover: #272545;
+  --ui-tcl-tile: #2e2a50;
+  --ui-tcl-code: #161618;
+  --ui-tcl-ink: #faf8f4;
+  --ui-tcl-text: #d0ccdc;
+  --ui-tcl-muted: #a8a4b3;
+  --ui-tcl-line: #111111;
+  border: 2px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+}
+
+/* affectUI ThinkingLoader sticker pill override */
+.uangku-thinking .ui-tl {
+  --ui-tl-bg: #ffd54f;
+  --ui-tl-ink: #111111;
+  --ui-tl-text: #111111;
+  --ui-tl-ray: #111111;
+  --ui-tl-done: #111111;
+  --ui-tl-line: #111111;
+  font-weight: 700;
+  border: 2px solid #111111;
+  box-shadow: 2px 2px 0 #111111;
+}
+
+/* affectUI EmptyState dark sticker frame */
+.uangku-empty .ui-est {
+  --ui-est-frame: #222226;
+  --ui-est-line: #525060;
+  --ui-est-tile: #ffd54f;
+  --ui-est-tile-line: #111111;
+  --ui-est-icon: #111111;
+  --ui-est-title: #faf8f4;
+  --ui-est-text: #a8a4b3;
+  border-width: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticker-btn,
+  .sticker-btn:hover,
+  .sticker-btn:active,
+  .voice-wave-bar {
+    transform: none;
+    transition: none;
+    animation: none;
+  }
 }

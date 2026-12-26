@@ -1,0 +1,404 @@
+import { env } from "cloudflare:workers";
+import type { SplitModeValue } from "@/lib/accounting";
+import {
+  calculateCreationDeltas,
+  calculateFullReversalDeltas,
+  calculatePatunganSplit,
+  invertWalletDeltas,
+  mergeWalletDeltas,
+} from "@/lib/accounting";
+import {
+  ApiError,
+  applyWalletDeltasInD1,
+  assertWalletUsableByUser,
+  findPairedPartnerTransaction,
+  getUserActiveCoupleSpace,
+  getUserAllCoupleSpaces,
+  handleApiError,
+  parseTransactionDate,
+  readJsonBody,
+  requireSession,
+  serializeTransaction,
+  TRANSACTION_INCLUDE,
+} from "@/lib/api-helpers";
+import type { UpdateTransactionInput } from "@/lib/api-types";
+import { updateTransactionSchema } from "@/lib/api-types";
+import type { AppPrismaClient } from "@/lib/prisma";
+import { createPrismaClient } from "@/lib/prisma";
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+export async function GET(
+  request: Request,
+  context: RouteContext
+): Promise<Response> {
+  try {
+    const { user } = await requireSession(request);
+    const { id } = await context.params;
+    const prisma = createPrismaClient(env.DB);
+
+    const tx = await prisma.transaction.findUnique({
+      where: { id },
+      include: TRANSACTION_INCLUDE,
+    });
+
+    if (!tx) {
+      throw new ApiError(404, "Transaksi tidak ditemukan.");
+    }
+
+    const isOwner = tx.userId === user.id;
+    const isCounterparty = tx.counterpartyUserId === user.id;
+    let isCoupleVisible = false;
+
+    if (tx.coupleSpaceId && tx.isCoupleShared) {
+      const spaces = await getUserAllCoupleSpaces(prisma, user.id);
+      isCoupleVisible = spaces.some((space) => space.id === tx.coupleSpaceId);
+    }
+
+    if (!(isOwner || isCounterparty || isCoupleVisible)) {
+      throw new ApiError(403, "Kamu tidak memiliki akses ke transaksi ini.");
+    }
+
+    return Response.json({ transaction: serializeTransaction(tx) });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+function assertTransactionEditable(
+  existing: {
+    coupleSpace: { status: string } | null;
+    debtStatus: string | null;
+    linkedTransactionId: string | null;
+    userId: string;
+  } | null,
+  userId: string
+): asserts existing is NonNullable<typeof existing> {
+  if (!existing || existing.userId !== userId) {
+    throw new ApiError(404, "Transaksi tidak ditemukan.");
+  }
+
+  if (existing.coupleSpace?.status === "ARCHIVED") {
+    throw new ApiError(
+      403,
+      "Riwayat pada Arsip Ruang Pasangan bersifat baca-saja."
+    );
+  }
+
+  if (
+    existing.debtStatus === "SETTLED" ||
+    existing.debtStatus === "PENDING_CONFIRMATION"
+  ) {
+    throw new ApiError(
+      400,
+      "Transaksi yang sudah lunas atau sedang menunggu konfirmasi tidak dapat diubah."
+    );
+  }
+
+  if (existing.linkedTransactionId) {
+    throw new ApiError(
+      400,
+      "Hutang/Piutang hasil Patungan atau pasangan tidak dapat diubah nominalnya langsung; ubah atau hapus transaksi induknya."
+    );
+  }
+}
+
+async function syncPatunganSplitOnPatch(params: {
+  existing: {
+    description: string;
+    id: string;
+    partnerShareAmount: number | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
+  };
+  nextAmount: number;
+  nextType: string;
+  parsed: UpdateTransactionInput;
+  prisma: AppPrismaClient;
+}) {
+  const { existing, nextAmount, nextType, parsed, prisma } = params;
+  const linkedChildren = await prisma.transaction.findMany({
+    where: { linkedTransactionId: existing.id },
+  });
+
+  if (linkedChildren.length === 0) {
+    const fallbackSplitMode =
+      nextType === "EXPENSE"
+        ? (parsed.splitMode ?? existing.splitMode ?? "NONE")
+        : null;
+    return {
+      splitMode: fallbackSplitMode,
+      payerShareAmount: existing.payerShareAmount,
+      partnerShareAmount: existing.partnerShareAmount,
+    };
+  }
+
+  if (linkedChildren.some((child) => child.debtStatus !== "UNPAID")) {
+    throw new ApiError(
+      400,
+      "Patungan yang sudah diajukan atau dilunasi tidak dapat diubah."
+    );
+  }
+
+  const nextSplitMode = parsed.splitMode ?? existing.splitMode;
+  if (
+    nextType !== "EXPENSE" ||
+    (nextSplitMode !== "EQUAL" && nextSplitMode !== "CUSTOM")
+  ) {
+    throw new ApiError(
+      400,
+      "Tidak dapat mengubah tipe transaksi Patungan. Hapus dan buat ulang transaksi."
+    );
+  }
+
+  const { payerShareAmount, partnerShareAmount } = calculatePatunganSplit(
+    nextAmount,
+    nextSplitMode,
+    parsed.payerShareAmount ?? existing.payerShareAmount,
+    parsed.partnerShareAmount ?? existing.partnerShareAmount
+  );
+
+  const nextDesc = parsed.description ?? existing.description;
+  const nextDate = parsed.date ? parseTransactionDate(parsed.date) : undefined;
+
+  await Promise.all(
+    linkedChildren.map((child) =>
+      prisma.transaction.update({
+        where: { id: child.id },
+        data: {
+          amount: partnerShareAmount,
+          description: `Patungan: ${nextDesc}`,
+          ...(nextDate === undefined ? {} : { date: nextDate }),
+        },
+      })
+    )
+  );
+
+  return {
+    splitMode: nextSplitMode,
+    payerShareAmount,
+    partnerShareAmount,
+  };
+}
+
+function resolvePatchTargets(
+  existing: {
+    amount: number;
+    categoryId: string | null;
+    targetWalletId: string | null;
+    type: "INCOME" | "EXPENSE" | "TRANSFER" | "DEBT" | "RECEIVABLE";
+    walletId: string | null;
+  },
+  parsed: UpdateTransactionInput
+) {
+  return {
+    nextType: parsed.type ?? existing.type,
+    nextAmount: parsed.amount ?? existing.amount,
+    nextWalletId:
+      parsed.walletId === undefined ? existing.walletId : parsed.walletId,
+    nextTargetWalletId:
+      parsed.targetWalletId === undefined
+        ? existing.targetWalletId
+        : parsed.targetWalletId,
+    nextCategoryId:
+      parsed.categoryId === undefined ? existing.categoryId : parsed.categoryId,
+  };
+}
+
+export async function PATCH(
+  request: Request,
+  context: RouteContext
+): Promise<Response> {
+  try {
+    const { user } = await requireSession(request);
+    const { id } = await context.params;
+    const body = await readJsonBody(request);
+    const parsed = updateTransactionSchema.parse(body);
+
+    const prisma = createPrismaClient(env.DB);
+    const existing = await prisma.transaction.findUnique({
+      where: { id },
+      include: { coupleSpace: true },
+    });
+
+    assertTransactionEditable(existing, user.id);
+
+    const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
+    const activeSpaceId = activeSpace?.id ?? null;
+
+    const {
+      nextType,
+      nextAmount,
+      nextWalletId,
+      nextTargetWalletId,
+      nextCategoryId,
+    } = resolvePatchTargets(existing, parsed);
+
+    if (nextWalletId && nextType !== "DEBT") {
+      await assertWalletUsableByUser(
+        prisma,
+        nextWalletId,
+        user.id,
+        activeSpaceId
+      );
+    }
+    if (nextTargetWalletId && nextType === "TRANSFER") {
+      await assertWalletUsableByUser(
+        prisma,
+        nextTargetWalletId,
+        user.id,
+        activeSpaceId
+      );
+    }
+
+    const oldDeltas = calculateCreationDeltas({
+      userId: existing.userId,
+      walletId: existing.walletId,
+      targetWalletId: existing.targetWalletId,
+      type: existing.type,
+      amount: existing.amount,
+      linkedTransactionId: existing.linkedTransactionId,
+    });
+
+    const newDeltas = calculateCreationDeltas({
+      userId: existing.userId,
+      walletId: nextType === "DEBT" ? null : nextWalletId,
+      targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
+      type: nextType,
+      amount: nextAmount,
+      linkedTransactionId: existing.linkedTransactionId,
+    });
+
+    const splitState = await syncPatunganSplitOnPatch({
+      prisma,
+      existing,
+      parsed,
+      nextType,
+      nextAmount,
+    });
+
+    const updated = await prisma.transaction.update({
+      where: { id },
+      data: {
+        type: nextType,
+        amount: nextAmount,
+        description: parsed.description ?? existing.description,
+        date: parsed.date ? parseTransactionDate(parsed.date) : existing.date,
+        walletId: nextType === "DEBT" ? null : nextWalletId,
+        targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
+        categoryId: nextType === "TRANSFER" ? null : nextCategoryId,
+        receiptKey:
+          parsed.receiptKey === undefined
+            ? existing.receiptKey
+            : parsed.receiptKey,
+        isCoupleShared:
+          parsed.isCoupleShared === undefined
+            ? existing.isCoupleShared
+            : parsed.isCoupleShared,
+        splitMode: splitState.splitMode,
+        payerShareAmount: splitState.payerShareAmount,
+        partnerShareAmount: splitState.partnerShareAmount,
+        counterpartyName:
+          parsed.counterpartyName === undefined
+            ? existing.counterpartyName
+            : parsed.counterpartyName,
+      },
+      include: TRANSACTION_INCLUDE,
+    });
+
+    const netDeltas = mergeWalletDeltas([
+      ...invertWalletDeltas(oldDeltas),
+      ...newDeltas,
+    ]);
+    await applyWalletDeltasInD1(prisma, netDeltas);
+
+    return Response.json({ transaction: serializeTransaction(updated) });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: RouteContext
+): Promise<Response> {
+  try {
+    const { user } = await requireSession(request);
+    const { id } = await context.params;
+    const prisma = createPrismaClient(env.DB);
+
+    const existing = await prisma.transaction.findUnique({
+      where: { id },
+      include: { coupleSpace: true },
+    });
+
+    if (!existing || existing.userId !== user.id) {
+      throw new ApiError(404, "Transaksi tidak ditemukan.");
+    }
+
+    if (existing.coupleSpace?.status === "ARCHIVED") {
+      throw new ApiError(
+        403,
+        "Riwayat pada Arsip Ruang Pasangan bersifat baca-saja dan tidak dapat dihapus."
+      );
+    }
+
+    const toDelete = [existing];
+
+    const splitChildren = await prisma.transaction.findMany({
+      where: { linkedTransactionId: existing.id },
+      include: { coupleSpace: true },
+    });
+    for (const child of splitChildren) {
+      toDelete.push(child);
+    }
+
+    if (
+      splitChildren.length === 0 &&
+      (existing.type === "DEBT" || existing.type === "RECEIVABLE") &&
+      existing.counterpartyUserId
+    ) {
+      const paired = await findPairedPartnerTransaction(prisma, existing);
+      if (paired && paired.id !== existing.id) {
+        const pairedRow = await prisma.transaction.findUnique({
+          where: { id: paired.id },
+          include: { coupleSpace: true },
+        });
+        if (pairedRow) {
+          toDelete.push(pairedRow);
+        }
+      }
+    }
+
+    const allReversalDeltas = mergeWalletDeltas(
+      toDelete.flatMap((record) =>
+        calculateFullReversalDeltas({
+          userId: record.userId,
+          walletId: record.walletId,
+          targetWalletId: record.targetWalletId,
+          settlementWalletId: record.settlementWalletId,
+          type: record.type,
+          amount: record.amount,
+          debtStatus: record.debtStatus,
+          linkedTransactionId: record.linkedTransactionId,
+        })
+      )
+    );
+
+    await prisma.transaction.deleteMany({
+      where: { id: { in: toDelete.map((record) => record.id) } },
+    });
+
+    await applyWalletDeltasInD1(prisma, allReversalDeltas);
+
+    return Response.json({
+      deleted: true,
+      id,
+      deletedIds: toDelete.map((record) => record.id),
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

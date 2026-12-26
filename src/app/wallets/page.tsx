@@ -1,0 +1,696 @@
+"use client";
+
+import {
+  ArrowLeftRight,
+  Pencil,
+  Plus,
+  Trash2,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  apiFetch,
+  dispatchUangkuRefresh,
+  getCurrentMonthKey,
+  useUangkuRefresh,
+} from "@/components/uangku/api";
+import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
+import { MonthPicker } from "@/components/uangku/month-picker";
+import { DomainIcon, WALLET_TYPE_META } from "@/components/uangku/stickers";
+import type {
+  BudgetItem,
+  CategoryItem,
+  WalletItem,
+} from "@/components/uangku/types";
+import {
+  BudgetFormModal,
+  CategoryFormModal,
+  TransferModal,
+  WalletFormModal,
+} from "@/components/uangku/wallet-modals";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Skeleton } from "@/components/ui/shimmer-loader";
+import { Switch } from "@/components/ui/switch";
+import { formatIDR } from "@/lib/accounting";
+
+function getBudgetStyle(status: "SAFE" | "WARNING" | "EXCEEDED"): {
+  badge: string;
+  bar: string;
+  label: string;
+} {
+  if (status === "EXCEEDED") {
+    return {
+      bar: "bg-[#E85D26]",
+      badge: "bg-[#E85D26] text-[#111111]",
+      label: "Melebihi Batas",
+    };
+  }
+  if (status === "WARNING") {
+    return {
+      bar: "bg-[#FFD54F]",
+      badge: "bg-[#FFD54F] text-[#111111]",
+      label: "Hampir Penuh",
+    };
+  }
+  return {
+    bar: "bg-[#8AE8A8]",
+    badge: "bg-[#8AE8A8] text-[#111111]",
+    label: "Aman",
+  };
+}
+
+function WalletCardFooter({
+  wallet,
+  isSharedType,
+  isOwnWallet,
+  onToggleShare,
+}: {
+  isOwnWallet: boolean;
+  isSharedType: boolean;
+  onToggleShare: (wallet: WalletItem, next: boolean) => void;
+  wallet: WalletItem;
+}) {
+  if (isSharedType) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-1 text-[11px] font-extrabold text-[#111111]">
+        <Users className="h-3.5 w-3.5" />
+        Dompet Bersama
+      </span>
+    );
+  }
+  if (isOwnWallet) {
+    return (
+      <div className="uangku-switch">
+        <Switch
+          checked={wallet.isSharedWithPartner}
+          data-testid={`wallet-share-toggle-${wallet.id}`}
+          label="Bagikan ke Pasangan"
+          onChange={(e) => onToggleShare(wallet, e.target.checked)}
+          placement="end"
+          size="sm"
+        />
+      </div>
+    );
+  }
+  return (
+    <span className="text-xs font-semibold text-[#C4B5FD]">
+      Dibagikan oleh {wallet.user?.name ?? "Pasangan"}
+    </span>
+  );
+}
+
+function WalletsContent() {
+  const { user, activeCoupleSpace, refreshShellMeta } = useUangkuShell();
+  const currentUserId = user?.id ?? "";
+
+  const [month, setMonth] = useState(getCurrentMonthKey);
+  const [wallets, setWallets] = useState<WalletItem[]>([]);
+  const [budgets, setBudgets] = useState<BudgetItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [catTab, setCatTab] = useState<"EXPENSE" | "INCOME">("EXPENSE");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [editingWallet, setEditingWallet] = useState<WalletItem | null>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [budgetModalOpen, setBudgetModalOpen] = useState(false);
+  const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
+  const [catModalOpen, setCatModalOpen] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [wRes, bRes, cRes] = await Promise.all([
+        apiFetch<{
+          partnerSharedWallets?: WalletItem[];
+          wallets: WalletItem[];
+        }>("/api/wallets"),
+        apiFetch<{ budgets: BudgetItem[]; month: string }>(
+          `/api/budgets?month=${encodeURIComponent(month)}`
+        ),
+        apiFetch<{ categories: CategoryItem[] }>("/api/categories"),
+      ]);
+      const combinedWallets = [
+        ...(wRes.wallets ?? []),
+        ...(wRes.partnerSharedWallets ?? []),
+      ];
+      const uniqueWallets = Array.from(
+        new Map(combinedWallets.map((w) => [w.id, w])).values()
+      );
+      setWallets(uniqueWallets);
+      setBudgets(bRes.budgets ?? []);
+      setCategories(cRes.categories ?? []);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memuat data Dompet & Anggaran."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [month]);
+
+  useEffect(() => {
+    setLoading(true);
+    void loadAll();
+  }, [loadAll]);
+
+  useUangkuRefresh(
+    useCallback(() => {
+      void loadAll();
+    }, [loadAll])
+  );
+
+  const activeWallets = useMemo(
+    () => wallets.filter((w) => !w.isArchived),
+    [wallets]
+  );
+
+  const totalPersonalBalance = useMemo(
+    () =>
+      activeWallets
+        .filter((w) => w.userId === currentUserId && w.type !== "SHARED")
+        .reduce((sum, w) => sum + w.balance, 0),
+    [activeWallets, currentUserId]
+  );
+
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.kind === "EXPENSE"),
+    [categories]
+  );
+
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => c.kind === catTab),
+    [categories, catTab]
+  );
+
+  async function handleToggleShareWallet(wallet: WalletItem, next: boolean) {
+    setError(null);
+    try {
+      await apiFetch(`/api/wallets/${wallet.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isSharedWithPartner: next }),
+      });
+      dispatchUangkuRefresh();
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah status berbagi Dompet."
+      );
+    }
+  }
+
+  async function handleDeleteWallet(wallet: WalletItem) {
+    setError(null);
+    try {
+      await apiFetch(`/api/wallets/${wallet.id}`, { method: "DELETE" });
+      dispatchUangkuRefresh();
+      await refreshShellMeta();
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal mengarsipkan Dompet."
+      );
+    }
+  }
+
+  async function handleDeleteBudget(budgetId: string) {
+    setError(null);
+    try {
+      await apiFetch(`/api/budgets/${budgetId}`, { method: "DELETE" });
+      dispatchUangkuRefresh();
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal menghapus Anggaran."
+      );
+    }
+  }
+
+  async function handleDeleteCategory(categoryId: string) {
+    setError(null);
+    try {
+      await apiFetch(`/api/categories/${categoryId}`, { method: "DELETE" });
+      dispatchUangkuRefresh();
+      await refreshShellMeta();
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal menghapus Kategori."
+      );
+    }
+  }
+
+  return (
+    <div className="space-y-8" data-testid="wallets-page">
+      {/* Header & Summary */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
+            Multi-Dompet · Anggaran · Kategori
+          </p>
+          <h1 className="font-display text-3xl font-bold text-[#FAF8F4] sm:text-4xl">
+            Dompet & Anggaran
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#C4B5FD] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            data-testid="wallets-transfer-btn"
+            disabled={activeWallets.length < 2}
+            onClick={() => setTransferOpen(true)}
+            type="button"
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+            Transfer antar Dompet
+          </button>
+          <button
+            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            data-testid="wallets-add-btn"
+            onClick={() => {
+              setEditingWallet(null);
+              setWalletModalOpen(true);
+            }}
+            type="button"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Dompet
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+          {error}
+        </div>
+      ) : null}
+
+      {/* Multi-Dompet Grid */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="sticker-card-sm flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFD54F] text-[#111111]">
+              <Wallet className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="font-display text-2xl font-bold text-[#FAF8F4]">
+                Daftar Dompet
+              </h2>
+              <p className="text-xs text-[#A8A4B3]">
+                Total Saldo Pribadi:{" "}
+                <strong className="text-[#FFD54F] tabular-nums">
+                  {formatIDR(totalPersonalBalance)}
+                </strong>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Skeleton height={180} radius={24} />
+            <Skeleton height={180} radius={24} />
+            <Skeleton height={180} radius={24} />
+          </div>
+        ) : (
+          <div
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            data-testid="wallets-grid"
+          >
+            {activeWallets.map((wallet) => {
+              const meta = WALLET_TYPE_META[wallet.type];
+              const isSharedType = wallet.type === "SHARED";
+              const isOwnWallet = wallet.userId === currentUserId;
+              const topStripColor = wallet.color || meta.accent;
+
+              return (
+                <div
+                  className={`sticker-card flex flex-col justify-between overflow-hidden rounded-3xl ${
+                    isSharedType ? "bg-topo-navy" : "bg-[#222226]"
+                  }`}
+                  data-testid={`wallet-card-${wallet.id}`}
+                  key={wallet.id}
+                >
+                  {/* 12px Top Color Strip (DESIGN.md) */}
+                  <div
+                    className="h-3 border-b-2 border-[#111111]"
+                    style={{ backgroundColor: topStripColor }}
+                  />
+
+                  <div className="flex flex-1 flex-col justify-between p-5">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
+                            style={{ backgroundColor: topStripColor }}
+                          >
+                            <DomainIcon
+                              className="h-4 w-4"
+                              name={wallet.icon || meta.icon}
+                            />
+                          </span>
+                          <div>
+                            <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
+                              {wallet.name}
+                            </h3>
+                            <span className="font-mono-code inline-block rounded-full border border-[#111111] bg-[#161618] px-2 py-0.5 text-[10px] font-bold text-[#FFD54F]">
+                              {meta.code}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isOwnWallet && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              aria-label={`Edit ${wallet.name}`}
+                              className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+                              data-testid={`wallet-edit-btn-${wallet.id}`}
+                              onClick={() => {
+                                setEditingWallet(wallet);
+                                setWalletModalOpen(true);
+                              }}
+                              type="button"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              aria-label={`Arsipkan ${wallet.name}`}
+                              className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                              data-testid={`wallet-delete-btn-${wallet.id}`}
+                              onClick={() => void handleDeleteWallet(wallet)}
+                              type="button"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <p
+                        className="font-display mt-5 text-3xl font-bold text-[#FAF8F4] tabular-nums"
+                        data-testid={`wallet-balance-${wallet.id}`}
+                      >
+                        {formatIDR(wallet.balance)}
+                      </p>
+                    </div>
+
+                    {/* Footer: Shared Badge or Bagikan ke Pasangan Switch */}
+                    <div className="mt-4 border-t border-white/10 pt-3">
+                      <WalletCardFooter
+                        isOwnWallet={isOwnWallet}
+                        isSharedType={isSharedType}
+                        onToggleShare={(w, next) =>
+                          void handleToggleShareWallet(w, next)
+                        }
+                        wallet={wallet}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Dashed '+' Add Wallet Slot (Pelesir ref 1) */}
+            <button
+              className="flex min-h-[190px] flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-[#7F7B8F] bg-[#1C1C22]/70 p-6 text-center transition hover:border-[#FFD54F] hover:bg-[#22222A]"
+              data-testid="wallets-dashed-add-slot"
+              onClick={() => {
+                setEditingWallet(null);
+                setWalletModalOpen(true);
+              }}
+              type="button"
+            >
+              <span className="sticker-card-sm flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#111111]">
+                <Plus className="h-6 w-6" />
+              </span>
+              <div>
+                <p className="font-display text-base font-bold text-[#FAF8F4]">
+                  Tambah Dompet Baru
+                </p>
+                <p className="text-xs text-[#A8A4B3]">
+                  Tunai, Bank, E-Wallet, atau Dompet Bersama
+                </p>
+              </div>
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Anggaran Bulanan Section */}
+      <section className="sticker-card rounded-3xl bg-[#222226] p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-[#FAF8F4]">
+              Anggaran Bulanan
+            </h2>
+            <p className="text-xs text-[#A8A4B3]">
+              Hijau (&lt;75%) · Kuning (75–99%) · Oranye (&ge;100%)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <MonthPicker month={month} onChange={setMonth} />
+            <button
+              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+              data-testid="budgets-add-btn"
+              onClick={() => {
+                setEditingBudget(null);
+                setBudgetModalOpen(true);
+              }}
+              type="button"
+            >
+              <Plus className="h-4 w-4" />
+              Atur Anggaran
+            </button>
+          </div>
+        </div>
+
+        {budgets.length === 0 ? (
+          <div className="uangku-empty">
+            <EmptyState
+              action={
+                <button
+                  className="sticker-btn rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                  onClick={() => {
+                    setEditingBudget(null);
+                    setBudgetModalOpen(true);
+                  }}
+                  type="button"
+                >
+                  + Atur Anggaran Pertama
+                </button>
+              }
+              text="Tetapkan batas bulanan per Kategori pengeluaran untuk memantau kondisi keuanganmu."
+              title="Belum ada Anggaran untuk bulan ini"
+            />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {budgets.map((budget) => {
+              const style = getBudgetStyle(budget.status);
+              const barPct = Math.min(100, Math.max(4, budget.percentage));
+              return (
+                <div
+                  className="rounded-2xl border-2 border-[#111111] bg-[#161618] p-4"
+                  data-testid={`budget-card-${budget.id}`}
+                  key={budget.id}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
+                        style={{
+                          backgroundColor: budget.category.color || "#FFD54F",
+                        }}
+                      >
+                        <DomainIcon
+                          className="h-4 w-4"
+                          name={budget.category.icon}
+                        />
+                      </span>
+                      <div>
+                        <h3 className="font-display text-base font-bold text-[#FAF8F4]">
+                          {budget.category.name}
+                        </h3>
+                        <span
+                          className={`inline-block rounded-full border border-[#111111] px-2 py-0.5 text-[10px] font-extrabold ${style.badge}`}
+                        >
+                          {style.label} · {budget.percentage}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        aria-label={`Edit anggaran ${budget.category.name}`}
+                        className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+                        onClick={() => {
+                          setEditingBudget(budget);
+                          setBudgetModalOpen(true);
+                        }}
+                        type="button"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        aria-label={`Hapus anggaran ${budget.category.name}`}
+                        className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                        onClick={() => void handleDeleteBudget(budget.id)}
+                        type="button"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 h-4 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
+                      style={{ width: `${barPct}%` }}
+                    />
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#D0CCDC] tabular-nums">
+                      Terpakai:{" "}
+                      <strong className="text-white">
+                        {formatIDR(budget.spentAmount)}
+                      </strong>
+                    </span>
+                    <span className="text-[#A8A4B3] tabular-nums">
+                      {budget.remainingAmount >= 0
+                        ? `Sisa ${formatIDR(budget.remainingAmount)}`
+                        : `Lebih ${formatIDR(Math.abs(budget.remainingAmount))}`}{" "}
+                      / {formatIDR(budget.limitAmount)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Kelola Kategori Section */}
+      <section className="sticker-card rounded-3xl bg-[#222226] p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-[#FAF8F4]">
+              Kelola Kategori
+            </h2>
+            <p className="text-xs text-[#A8A4B3]">
+              Tambah atau hapus Kategori kustom untuk Pengeluaran dan Pemasukan
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <SegmentedControl
+              aria-label="Filter jenis kategori"
+              onChange={(val) => setCatTab(val)}
+              options={[
+                { value: "EXPENSE", label: "Pengeluaran" },
+                { value: "INCOME", label: "Pemasukan" },
+              ]}
+              size="sm"
+              value={catTab}
+            />
+            <button
+              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+              data-testid="categories-add-btn"
+              onClick={() => setCatModalOpen(true)}
+              type="button"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Tambah Kategori
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2.5">
+          {filteredCategories.map((cat) => (
+            <div
+              className="sticker-card-sm inline-flex items-center gap-2 rounded-full bg-[#161618] py-1.5 pr-2.5 pl-3 text-xs font-bold text-[#FAF8F4]"
+              key={cat.id}
+            >
+              <span
+                className="h-3 w-3 rounded-full border border-[#111111]"
+                style={{ backgroundColor: cat.color || "#FFD54F" }}
+              />
+              <span>{cat.name}</span>
+              {!cat.isDefault && (
+                <button
+                  aria-label={`Hapus kategori ${cat.name}`}
+                  className="ml-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                  onClick={() => void handleDeleteCategory(cat.id)}
+                  type="button"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Modals */}
+      <WalletFormModal
+        editingWallet={editingWallet}
+        hasActiveCoupleSpace={Boolean(activeCoupleSpace)}
+        onClose={() => {
+          setWalletModalOpen(false);
+          setEditingWallet(null);
+        }}
+        onSaved={() => {
+          void refreshShellMeta();
+          void loadAll();
+        }}
+        open={walletModalOpen}
+      />
+
+      <TransferModal
+        onClose={() => setTransferOpen(false)}
+        onSaved={() => void loadAll()}
+        open={transferOpen}
+        wallets={activeWallets}
+      />
+
+      <BudgetFormModal
+        editingBudget={editingBudget}
+        expenseCategories={expenseCategories}
+        month={month}
+        onClose={() => {
+          setBudgetModalOpen(false);
+          setEditingBudget(null);
+        }}
+        onSaved={() => void loadAll()}
+        open={budgetModalOpen}
+      />
+
+      <CategoryFormModal
+        defaultKind={catTab}
+        onClose={() => setCatModalOpen(false)}
+        onSaved={() => {
+          void refreshShellMeta();
+          void loadAll();
+        }}
+        open={catModalOpen}
+      />
+    </div>
+  );
+}
+
+export default function WalletsPage() {
+  return (
+    <AppShell>
+      <WalletsContent />
+    </AppShell>
+  );
+}

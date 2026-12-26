@@ -25,12 +25,15 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "STORAGE",
-      "bucket_name": "uangku-storage"
-    }
-  ],
+  // Optional Cloudflare R2 bucket for image attachments (avatars, receipts, settlement proofs).
+  // Uncomment after enabling R2 in the Cloudflare Dashboard (otherwise UangKU automatically
+  // falls back to the D1 `FileAttachment` table via src/lib/storage.ts):
+  // "r2_buckets": [
+  //   {
+  //     "binding": "STORAGE",
+  //     "bucket_name": "uangku-storage"
+  //   }
+  // ],
   "ai": {
     "binding": "AI"
   },
