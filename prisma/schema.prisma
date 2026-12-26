@@ -1,0 +1,272 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "cloudflare"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================================================
+// Better Auth Core Models
+// ============================================================================
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions                 Session[]
+  accounts                 Account[]
+  wallets                  Wallet[]
+  categories               Category[]
+  coupleMembers            CoupleMember[]
+  transactions             Transaction[]    @relation("UserTransactions")
+  counterpartyTransactions Transaction[]    @relation("CounterpartyTransactions")
+  budgets                  Budget[]
+  fileAttachments          FileAttachment[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ============================================================================
+// UangKU Domain Models (IDR integer amounts, GLOSSARY.md & ADR 0005)
+// ============================================================================
+
+enum WalletType {
+  CASH
+  BANK
+  EWALLET
+  SHARED
+}
+
+enum CategoryKind {
+  EXPENSE
+  INCOME
+}
+
+enum CoupleSpaceStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum CoupleRole {
+  OWNER
+  PARTNER
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  DEBT
+  RECEIVABLE
+}
+
+enum SplitMode {
+  NONE
+  EQUAL
+  CUSTOM
+}
+
+enum DebtStatus {
+  UNPAID
+  PENDING_CONFIRMATION
+  SETTLED
+}
+
+model Wallet {
+  id                  String     @id @default(cuid())
+  userId              String
+  coupleSpaceId       String?
+  name                String
+  type                WalletType @default(CASH)
+  balance             Int        @default(0)
+  color               String     @default("#FFD54F")
+  icon                String     @default("wallet")
+  isSharedWithPartner Boolean    @default(false)
+  isArchived          Boolean    @default(false)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  user                   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupleSpace            CoupleSpace?  @relation(fields: [coupleSpaceId], references: [id], onDelete: SetNull)
+  transactions           Transaction[] @relation("SourceWallet")
+  incomingTransfers      Transaction[] @relation("TargetWallet")
+  settlementTransactions Transaction[] @relation("SettlementWallet")
+
+  @@index([userId])
+  @@index([coupleSpaceId])
+}
+
+model Category {
+  id        String       @id @default(cuid())
+  userId    String
+  name      String
+  kind      CategoryKind
+  icon      String       @default("tag")
+  color     String       @default("#8AE8A8")
+  isDefault Boolean      @default(false)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, name, kind])
+  @@index([userId, kind])
+}
+
+model CoupleSpace {
+  id         String            @id @default(cuid())
+  name       String
+  inviteCode String            @unique
+  status     CoupleSpaceStatus @default(ACTIVE)
+  archivedAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  members      CoupleMember[]
+  wallets      Wallet[]
+  transactions Transaction[]
+}
+
+model CoupleMember {
+  id            String     @id @default(cuid())
+  coupleSpaceId String
+  userId        String
+  role          CoupleRole @default(PARTNER)
+  joinedAt      DateTime   @default(now())
+
+  coupleSpace CoupleSpace @relation(fields: [coupleSpaceId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([coupleSpaceId, userId])
+  @@index([userId])
+}
+
+model Transaction {
+  id                  String          @id @default(cuid())
+  userId              String
+  walletId            String?
+  targetWalletId      String?
+  categoryId          String?
+  coupleSpaceId       String?
+  type                TransactionType
+  amount              Int
+  description         String
+  date                DateTime
+  receiptKey          String?
+  isCoupleShared      Boolean         @default(false)
+  splitMode           SplitMode?
+  payerShareAmount    Int?
+  partnerShareAmount  Int?
+  counterpartyName    String?
+  counterpartyUserId  String?
+  debtStatus          DebtStatus?
+  linkedTransactionId String?
+  settlementWalletId  String?
+  settlementProofKey  String?
+  settledAt           DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  user             User         @relation("UserTransactions", fields: [userId], references: [id], onDelete: Cascade)
+  counterpartyUser User?        @relation("CounterpartyTransactions", fields: [counterpartyUserId], references: [id], onDelete: SetNull)
+  wallet           Wallet?      @relation("SourceWallet", fields: [walletId], references: [id], onDelete: SetNull)
+  targetWallet     Wallet?      @relation("TargetWallet", fields: [targetWalletId], references: [id], onDelete: SetNull)
+  settlementWallet Wallet?      @relation("SettlementWallet", fields: [settlementWalletId], references: [id], onDelete: SetNull)
+  category         Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  coupleSpace      CoupleSpace? @relation(fields: [coupleSpaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([coupleSpaceId, date])
+  @@index([walletId])
+  @@index([debtStatus])
+  @@index([linkedTransactionId])
+  @@index([counterpartyUserId])
+}
+
+model Budget {
+  id          String   @id @default(cuid())
+  userId      String
+  categoryId  String
+  month       String
+  limitAmount Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId, month])
+  @@index([userId, month])
+}
+
+model FileAttachment {
+  key         String   @id
+  userId      String
+  contentType String
+  size        Int
+  dataBase64  String
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

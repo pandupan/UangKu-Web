@@ -1,0 +1,51 @@
+{
+  "name": "uangku-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "cf-typegen": "wrangler types",
+    "db:generate": "prisma generate",
+    "db:migrate:local": "wrangler d1 migrations apply uangku-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply uangku-db --remote",
+    "deploy": "vinext-cloudflare deploy --config dist/server/wrangler.json",
+    "dev": "vite dev",
+    "format": "ultracite fix",
+    "lint": "ultracite check",
+    "start": "wrangler dev --local --config dist/server/wrangler.json",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "latest",
+    "@prisma/adapter-d1": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@vinext/cloudflare": "latest",
+    "better-auth": "latest",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "react-server-dom-webpack": "latest",
+    "vinext": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/vite-plugin": "1",
+    "@tailwindcss/postcss": "latest",
+    "@types/bun": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "latest",
+    "@vitejs/plugin-rsc": "latest",
+    "prisma": "7.10.1",
+    "tailwindcss": "latest",
+    "typescript": "latest",
+    "ultracite": "latest",
+    "vite": "^8",
+    "wrangler": "latest"
+  },
+  "packageManager": "bun@1.5.0"
+}

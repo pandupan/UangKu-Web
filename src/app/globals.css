@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+:root {
+  --uangku-bg: #161618;
+  --uangku-plum: #372c44;
+  --uangku-navy: #1e1c36;
+  --uangku-yellow: #ffd54f;
+  --uangku-orange: #e85d26;
+  --uangku-mint: #8ae8a8;
+  --uangku-ink: #111111;
+  --uangku-surface: #faf8f5;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  color: var(--uangku-surface);
+  background-color: var(--uangku-bg);
+}
