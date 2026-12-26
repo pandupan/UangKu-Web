@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.*
+
+# Builds
+.next/
+out/
+dist/
+build/
+.open-next/
+.vinext/
+
+# Cloudflare / Wrangler
+.wrangler/
+.dev.vars
+.dev.vars.*
+worker-configuration.d.ts
+
+# Env & Secrets
+.env
+.env.*
+!.env.example
+
+# Testing
+playwright-report/
+test-results/
+coverage/
+
+# Misc
+.DS_Store
+*.log
+.stitch/
