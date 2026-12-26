@@ -2,24 +2,25 @@
 
 import {
   CheckCircle2,
-  Cpu,
   Mic,
+  NotebookPen,
   ShieldAlert,
-  Sparkles,
   Square,
-  Wand2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
-import { ThinkingLoader } from "@/components/ui/thinking-loader";
-import type { ToolCallStatus } from "@/components/ui/tool-call-card";
-import { ToolCallCard } from "@/components/ui/tool-call-card";
-import { apiFetch, dispatchUangkuRefresh, getTodayDateInput } from "./api";
+import {
+  apiFetch,
+  dispatchUangkuRefresh,
+  getTodayDateInput,
+  splitEqualIDR,
+  useModalEntered,
+} from "./api";
 import type {
   CategoryItem,
+  CreateTransactionInput,
+  PartnerWalletBrief,
   VoiceCategorizeResponse,
   VoiceDraftItem,
   VoiceTranscribeResponse,
@@ -33,6 +34,7 @@ interface VoiceModalProps {
     name: string;
     partnerId: string | null;
     partnerName: string | null;
+    partnerWallets: PartnerWalletBrief[];
   } | null;
   categories: readonly CategoryItem[];
   onClose: () => void;
@@ -41,19 +43,12 @@ interface VoiceModalProps {
   wallets: readonly WalletItem[];
 }
 
-interface StageTrace {
-  durationMs?: number;
-  error?: string;
-  model?: string;
-  result?: unknown;
-  status: "idle" | ToolCallStatus;
-  summary: string;
-}
+type ProcessingPhase = "idle" | "transcribing" | "categorizing";
 
 const EXAMPLE_PROMPTS = [
-  "Beli kopi susu 25rb pakai Tunai dan makan bareng pasangan 100rb patungan 50 50",
-  "Gajian 5jt masuk Tunai, terus Budi pinjam 50rb pakai Tunai",
-  "Bayar listrik 250rb dan belanja bulanan 300rb pakai Tunai",
+  "Jajan berdua masing-masing 50rb pakai GoPay",
+  "Beli kopi susu 25rb pakai Tunai dan Budi pinjam 50rb",
+  "Gajian 5jt masuk BCA lalu bayar listrik 250rb",
 ] as const;
 
 const WAVE_BARS = [0, 120, 240, 80, 320, 160, 40, 280] as const;
@@ -74,17 +69,54 @@ function pickSupportedAudioMimeType(): string {
   return "";
 }
 
+function resolveDraftCoupleFields(
+  draft: VoiceDraftItem,
+  activeCoupleSpace: VoiceModalProps["activeCoupleSpace"]
+) {
+  const coupleId = activeCoupleSpace?.partnerId ? activeCoupleSpace.id : null;
+  const { splitMode: draftSplitMode } = draft;
+  const canShare = draft.type === "EXPENSE" && Boolean(coupleId);
+  const isEachPays = canShare && draftSplitMode === "EACH_PAYS";
+  const isTalangi =
+    canShare && (draftSplitMode === "EQUAL" || draftSplitMode === "CUSTOM");
+
+  if (!(isEachPays || isTalangi)) {
+    return {
+      isCoupleShared: draft.isCoupleShared,
+      coupleSpaceId: null,
+      splitMode: "NONE" as const,
+      payerShareAmount: null,
+      partnerShareAmount: null,
+      partnerWalletId: null,
+    };
+  }
+
+  const equalFallback = splitEqualIDR(draft.amount);
+  const resolvedSplitMode: CreateTransactionInput["splitMode"] = isEachPays
+    ? "EACH_PAYS"
+    : draftSplitMode;
+
+  return {
+    isCoupleShared: true,
+    coupleSpaceId: coupleId,
+    splitMode: resolvedSplitMode,
+    payerShareAmount: draft.payerShareAmount ?? equalFallback.payerShareAmount,
+    partnerShareAmount:
+      draft.partnerShareAmount ?? equalFallback.partnerShareAmount,
+    partnerWalletId: isEachPays
+      ? (draft.partnerWalletId ??
+        activeCoupleSpace?.partnerWallets[0]?.id ??
+        null)
+      : null,
+  };
+}
+
 function mapSingleDraftToItem(
   draft: VoiceDraftItem,
   defaultWalletId: string | null,
   activeCoupleSpace: VoiceModalProps["activeCoupleSpace"]
-) {
-  const coupleId = activeCoupleSpace?.partnerId ? activeCoupleSpace.id : null;
-  const isSplit =
-    draft.type === "EXPENSE" &&
-    Boolean(coupleId) &&
-    (draft.splitMode === "EQUAL" || draft.splitMode === "CUSTOM");
-
+): CreateTransactionInput {
+  const coupleFields = resolveDraftCoupleFields(draft, activeCoupleSpace);
   const walletId =
     draft.type === "DEBT" ? null : (draft.walletId ?? defaultWalletId);
   const categoryId =
@@ -99,92 +131,94 @@ function mapSingleDraftToItem(
   return {
     type: draft.type,
     amount: draft.amount,
-    description: draft.description.trim() || "Catatan Suara AI",
+    description: draft.description.trim() || "Catatan Suara",
     date: draft.date || getTodayDateInput(),
     walletId,
     targetWalletId: draft.type === "TRANSFER" ? draft.targetWalletId : null,
     categoryId,
     receiptKey: null,
-    isCoupleShared: isSplit || draft.isCoupleShared,
-    coupleSpaceId: isSplit ? coupleId : null,
-    splitMode: isSplit ? draft.splitMode : "NONE",
-    payerShareAmount: isSplit ? draft.payerShareAmount : null,
-    partnerShareAmount: isSplit ? draft.partnerShareAmount : null,
+    ...coupleFields,
     counterpartyName,
     counterpartyUserId: null,
   };
 }
 
-function VoicePipelineTrace({
-  sttStage,
-  llmStage,
-  draftCount,
+function VoiceRecordPanel({
+  recording,
+  recordSeconds,
+  isProcessing,
+  onToggleRecord,
 }: {
-  draftCount: number;
-  llmStage: StageTrace;
-  sttStage: StageTrace;
+  isProcessing: boolean;
+  onToggleRecord: () => void;
+  recordSeconds: number;
+  recording: boolean;
 }) {
   return (
-    <div className="space-y-2" data-testid="voice-pipeline-trace">
-      <div className="uangku-tool-card">
-        <ToolCallCard
-          duration={sttStage.durationMs}
-          error={sttStage.error}
-          icon={<Mic className="h-3.5 w-3.5 text-[#FFD54F]" />}
-          name="1. Whisper STT"
-          result={sttStage.result}
-          status={sttStage.status === "idle" ? "success" : sttStage.status}
-          summary={sttStage.summary}
-        />
-      </div>
-
-      <div className="uangku-tool-card">
-        <ToolCallCard
-          duration={llmStage.durationMs}
-          error={llmStage.error}
-          icon={<Cpu className="h-3.5 w-3.5 text-[#A78BFA]" />}
-          name="2. Gemini Flash"
-          result={llmStage.result}
-          status={llmStage.status === "idle" ? "success" : llmStage.status}
-          summary={llmStage.summary}
-        />
-      </div>
-
-      <div
-        className={`sticker-card-sm flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 ${
-          draftCount > 0
-            ? "bg-[#FFD54F] text-[#111111]"
-            : "bg-[#1E1C36] text-[#D0CCDC]"
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] border-2 border-[#111111] bg-white text-[#111111]">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-          </span>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <code className="font-mono-code shrink-0 text-[12.5px] font-bold">
-              3. Kartu Konfirmasi
-            </code>
-            <span className="text-[13px] font-medium opacity-90">
-              {draftCount > 0
-                ? `${draftCount} Draft Transaksi AI menunggu persetujuan kamu`
-                : "Menunggu Konfirmasi Kamu sebelum saldo berubah"}
-            </span>
-          </div>
-        </div>
-
-        <span
-          className={`font-mono-code shrink-0 rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${
-            draftCount > 0
-              ? "bg-white text-[#111111]"
-              : "bg-[#161618] text-[#A8A4B3]"
+    <div className="sticker-card-sm flex flex-col items-center justify-between gap-4 rounded-2xl bg-[#1E1C36] p-4 sm:flex-row sm:px-5">
+      <div className="flex items-center gap-3.5">
+        <button
+          aria-label={recording ? "Berhenti merekam" : "Rekam suara"}
+          className={`sticker-btn t-btn inline-flex min-h-12 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold text-[#111111] ${
+            recording ? "animate-pulse bg-[#E85D26]" : "bg-[#FFD54F]"
           }`}
+          data-testid="voice-record-btn"
+          disabled={isProcessing}
+          onClick={onToggleRecord}
+          type="button"
         >
-          {draftCount > 0 ? "Siap Ditinjau" : "Menunggu"}
-        </span>
+          {recording ? (
+            <Square aria-hidden="true" className="h-4 w-4 fill-current" />
+          ) : (
+            <Mic aria-hidden="true" className="h-5 w-5" />
+          )}
+          <span>{recording ? "Berhenti Merekam" : "Rekam Suara"}</span>
+        </button>
+
+        {recording ? (
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono-code rounded-full border-2 border-[#111111] bg-[#E85D26] px-2.5 py-1 text-xs font-extrabold text-[#111111] tabular-nums">
+              {formatTimer(recordSeconds)}
+            </span>
+            <div
+              aria-hidden="true"
+              className="flex h-8 items-center gap-1 rounded-full border-2 border-[#111111] bg-[#161618] px-3"
+            >
+              {WAVE_BARS.map((delayMs) => (
+                <span
+                  className="voice-wave-bar h-4 w-1 rounded-full bg-[#FFD54F]"
+                  key={delayMs}
+                  style={{ animationDelay: `${delayMs}ms` }}
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs font-medium text-[#D8D3E8]">
+            Bisa sebut beberapa transaksi sekaligus dalam satu kalimat.
+          </p>
+        )}
       </div>
     </div>
   );
+}
+
+function validateDraftItems(
+  items: readonly CreateTransactionInput[]
+): string | null {
+  for (const item of items) {
+    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) {
+      return "Pastikan setiap draf catatan memiliki nominal lebih dari Rp 0.";
+    }
+    if (item.splitMode === "EACH_PAYS" || item.splitMode === "CUSTOM") {
+      const payer = item.payerShareAmount ?? 0;
+      const partner = item.partnerShareAmount ?? 0;
+      if (payer + partner !== item.amount) {
+        return `Total porsi kamu dan pasangan pada "${item.description}" harus sama dengan nominal transaksi.`;
+      }
+    }
+  }
+  return null;
 }
 
 export function VoiceModal({
@@ -197,22 +231,15 @@ export function VoiceModal({
 }: VoiceModalProps) {
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [phase, setPhase] = useState<ProcessingPhase>("idle");
   const [transcript, setTranscript] = useState("");
   const [summaryText, setSummaryText] = useState("");
   const [drafts, setDrafts] = useState<VoiceDraftItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
-  const [sttNotice, setSttNotice] = useState<string | null>(null);
+  const [micNotice, setMicNotice] = useState<string | null>(null);
 
-  const [sttStage, setSttStage] = useState<StageTrace>({
-    status: "idle",
-    summary: "Siap merekam atau menerima teks langsung",
-  });
-  const [llmStage, setLlmStage] = useState<StageTrace>({
-    status: "idle",
-    summary: "Menunggu transkrip untuk diekstrak",
-  });
-
+  const entered = useModalEntered(open);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
@@ -236,22 +263,32 @@ export function VoiceModal({
       return;
     }
     setGlobalError(null);
-    setSttNotice(null);
+    setMicNotice(null);
   }, [open, stopRecordingStream]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !saving) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, saving, onClose]);
 
   const runCategorize = useCallback(async (inputTranscript: string) => {
     const cleaned = inputTranscript.trim();
     if (!cleaned) {
-      setGlobalError("Silakan rekam suara atau tulis catatan terlebih dahulu.");
+      setGlobalError("Rekam suara atau tulis catatan transaksi dulu.");
       transcriptInputRef.current?.focus();
       return;
     }
 
     setGlobalError(null);
-    setLlmStage({
-      status: "running",
-      summary: "Mengekstrak transaksi Bahasa Indonesia dengan Gemini Flash...",
-    });
+    setPhase("categorizing");
 
     try {
       const data = await apiFetch<VoiceCategorizeResponse>(
@@ -267,39 +304,22 @@ export function VoiceModal({
 
       setDrafts(data.drafts);
       setSummaryText(data.summary);
-      setLlmStage({
-        status: "success",
-        durationMs: data.latencyMs,
-        model: data.model,
-        summary: `${data.drafts.length} Draft Transaksi AI berhasil diekstrak (${data.model})`,
-        result: {
-          model: data.model,
-          draftCount: data.drafts.length,
-          summary: data.summary,
-        },
-      });
     } catch (err) {
-      const msg =
+      setGlobalError(
         err instanceof Error
           ? err.message
-          : "Gagal mengelompokkan transaksi dengan AI.";
-      setGlobalError(msg);
-      setLlmStage({
-        status: "error",
-        summary: "Gagal menganalisis transkrip",
-        error: msg,
-      });
+          : "Tidak bisa menyiapkan draf catatan. Coba lagi sebentar."
+      );
+    } finally {
+      setPhase("idle");
     }
   }, []);
 
   const uploadAndTranscribe = useCallback(
     async (audioBlob: Blob) => {
       setGlobalError(null);
-      setSttNotice(null);
-      setSttStage({
-        status: "running",
-        summary: "Mentranskrip audio di memori via Cloudflare Whisper...",
-      });
+      setMicNotice(null);
+      setPhase("transcribing");
 
       const formData = new FormData();
       const extension = audioBlob.type.includes("mp4") ? "mp4" : "webm";
@@ -315,30 +335,14 @@ export function VoiceModal({
         );
 
         setTranscript(result.transcript);
-        setSttStage({
-          status: "success",
-          durationMs: result.latencyMs,
-          model: result.model,
-          summary: `Transkrip selesai via ${result.model} (audio langsung dibuang)`,
-          result: {
-            provider: result.provider,
-            model: result.model,
-            transcript: result.transcript,
-          },
-        });
-
         await runCategorize(result.transcript);
       } catch (err) {
         const msg =
           err instanceof Error
             ? err.message
-            : "Transkripsi suara gagal. Silakan ketik catatan secara langsung.";
-        setSttNotice(msg);
-        setSttStage({
-          status: "error",
-          summary: "STT sedang tidak aktif — gunakan kolom teks di bawah",
-          error: msg,
-        });
+            : "Rekaman belum terbaca. Coba ulang atau ketik catatan langsung di bawah.";
+        setMicNotice(msg);
+        setPhase("idle");
         transcriptInputRef.current?.focus();
       }
     },
@@ -347,15 +351,15 @@ export function VoiceModal({
 
   async function startRecording() {
     setGlobalError(null);
-    setSttNotice(null);
+    setMicNotice(null);
 
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === "undefined"
     ) {
-      setSttNotice(
-        "Mikrofon tidak tersedia di browser ini. Kamu tetap bisa mengetik atau memilih contoh catatan di bawah!"
+      setMicNotice(
+        "Mikrofon belum tersedia di browser ini. Kamu bisa ketik catatan langsung di kolom bawah."
       );
       transcriptInputRef.current?.focus();
       return;
@@ -394,8 +398,8 @@ export function VoiceModal({
         setRecordSeconds((prev) => prev + 1);
       }, 1000);
     } catch {
-      setSttNotice(
-        "Izin mikrofon ditolak atau tidak ditemukan. Ketik langsung catatan keuanganmu di kolom teks!"
+      setMicNotice(
+        "Izin mikrofon belum aktif. Aktifkan izin mikrofon atau ketik catatan langsung di bawah."
       );
       transcriptInputRef.current?.focus();
     }
@@ -411,13 +415,9 @@ export function VoiceModal({
       mapSingleDraftToItem(draft, defaultWalletId, activeCoupleSpace)
     );
 
-    const hasInvalid = items.some(
-      (item) => !Number.isSafeInteger(item.amount) || item.amount <= 0
-    );
-    if (hasInvalid) {
-      setGlobalError(
-        "Pastikan setiap Draft Transaksi AI memiliki nominal IDR lebih dari Rp 0."
-      );
+    const validationError = validateDraftItems(items);
+    if (validationError) {
+      setGlobalError(validationError);
       return;
     }
 
@@ -431,21 +431,13 @@ export function VoiceModal({
       setDrafts([]);
       setTranscript("");
       setSummaryText("");
-      setSttStage({
-        status: "idle",
-        summary: "Siap merekam atau menerima teks langsung",
-      });
-      setLlmStage({
-        status: "idle",
-        summary: "Menunggu transkrip untuk diekstrak",
-      });
       onSaved?.();
       onClose();
     } catch (err) {
       setGlobalError(
         err instanceof Error
           ? err.message
-          : "Gagal menyimpan Draft Transaksi AI."
+          : "Tidak bisa menyimpan catatan. Periksa koneksi lalu coba lagi."
       );
     } finally {
       setSaving(false);
@@ -456,147 +448,111 @@ export function VoiceModal({
     return null;
   }
 
-  const isRunningPipeline =
-    sttStage.status === "running" || llmStage.status === "running";
-  const thinkingPhase = sttStage.status === "running" ? 0 : 1;
+  const isProcessing = phase !== "idle";
 
   return (
     <div
+      aria-labelledby="voice-modal-title"
       aria-modal="true"
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/80 p-3 sm:p-5"
+      className={`t-modal-backdrop fixed inset-0 z-[65] flex items-center justify-center bg-black/80 p-3 sm:p-5 ${entered ? "is-open" : ""}`}
       data-testid="voice-modal"
       role="dialog"
     >
-      <div className="sticker-card-lg flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-[#222226]">
-        {/* Dotted Plum Night-Sky Header */}
-        <div className="bg-plum-dots flex flex-wrap items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
-          <div className="flex items-center gap-3">
-            <button
-              aria-label={recording ? "Hentikan rekaman" : "Mulai rekam suara"}
-              className={`sticker-btn flex h-12 w-12 items-center justify-center rounded-full ${
-                recording
-                  ? "animate-pulse bg-[#E85D26] text-[#111111]"
-                  : "bg-[#FFD54F] text-[#111111]"
-              }`}
-              data-testid="voice-record-btn"
-              disabled={isRunningPipeline}
-              onClick={recording ? stopRecordingStream : startRecording}
-              type="button"
+      <div
+        className={`t-modal sticker-card-lg flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+      >
+        {/* Header */}
+        <div className="bg-plum-dots flex items-start justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+          <div>
+            <h2
+              className="font-display text-xl font-bold text-[#FAF8F4] sm:text-2xl"
+              id="voice-modal-title"
             >
-              {recording ? (
-                <Square className="h-5 w-5 fill-current" />
-              ) : (
-                <Mic className="h-5 w-5" />
-              )}
-            </button>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
-                  Catatan Suara AI
-                </h2>
-                <Badge
-                  live={recording}
-                  size="md"
-                  tone={recording ? "danger" : "purple"}
-                >
-                  {recording
-                    ? `Merekam ${formatTimer(recordSeconds)}`
-                    : "2-Tahap AI"}
-                </Badge>
-              </div>
-              <p className="text-xs text-[#D0CCDC]">
-                Cloudflare Whisper STT → Gemini Flash → Kartu Konfirmasi
-              </p>
-            </div>
+              Catat Pakai Suara
+            </h2>
+            <p className="mt-0.5 text-xs text-[#E2DCF0] sm:text-sm">
+              Ucapkan transaksi kamu secara santai, lalu cek hasilnya sebelum
+              disimpan.
+            </p>
           </div>
-
-          <div className="flex items-center gap-3">
-            {recording ? (
-              <div
-                aria-hidden="true"
-                className="flex h-8 items-center gap-1 rounded-full border-2 border-[#111111] bg-[#161618] px-3"
-              >
-                {WAVE_BARS.map((delayMs) => (
-                  <span
-                    className="voice-wave-bar h-4 w-1 rounded-full bg-[#E85D26]"
-                    key={delayMs}
-                    style={{ animationDelay: `${delayMs}ms` }}
-                  />
-                ))}
-              </div>
-            ) : null}
-            <button
-              aria-label="Tutup modal Catatan Suara"
-              className="sticker-btn flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111111]"
-              data-testid="voice-close-btn"
-              onClick={onClose}
-              type="button"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            aria-label="Tutup jendela Catat Pakai Suara"
+            className="sticker-btn t-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            data-testid="voice-close-btn"
+            onClick={onClose}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          {isRunningPipeline ? (
-            <div className="uangku-thinking flex justify-center">
-              <ThinkingLoader
-                phase={thinkingPhase}
-                phases={[
-                  "Tahap 1: Mentranskrip suara (Cloudflare Whisper)...",
-                  "Tahap 2: Mengekstrak Draft Transaksi AI (Gemini Flash)...",
-                ]}
-              />
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
+          <VoiceRecordPanel
+            isProcessing={isProcessing}
+            onToggleRecord={recording ? stopRecordingStream : startRecording}
+            recording={recording}
+            recordSeconds={recordSeconds}
+          />
+
+          {/* Friendly Animated Progress Pill */}
+          {isProcessing ? (
+            <div
+              className="sticker-card-sm space-y-2 rounded-2xl bg-[#161618] px-4 py-3.5"
+              data-testid="voice-progress-pill"
+            >
+              <div className="flex items-center gap-2.5 text-sm font-bold text-[#FFD54F]">
+                <Spinner size={15} />
+                <span>
+                  {phase === "transcribing"
+                    ? "Mendengarkan suaramu..."
+                    : "Menyiapkan draf catatan..."}
+                </span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
+                <div
+                  className={`h-full rounded-full bg-[#FFD54F] transition-all duration-500 ${
+                    phase === "transcribing" ? "w-1/2" : "w-5/6"
+                  }`}
+                />
+              </div>
             </div>
           ) : null}
 
-          {/* 3-Step Transparent Pipeline Trace (affectUI ToolCallCard) */}
-          <VoicePipelineTrace
-            draftCount={drafts.length}
-            llmStage={llmStage}
-            sttStage={sttStage}
-          />
-
-          {/* Editable Cream Transcript Sticker Box */}
+          {/* Plain-Text Input Box */}
           <div className="sticker-card-sm rounded-2xl bg-[#FAF8F4] p-4 text-[#111111]">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <label
-                className="font-display text-sm font-bold text-[#111111]"
-                htmlFor="voice-transcript-textarea"
-              >
-                Transkrip Suara / Ketik Catatan Langsung
-              </label>
-              <span className="font-mono-code rounded-full border border-[#111111] bg-[#FFD54F] px-2.5 py-0.5 text-[10px] font-bold">
-                Dukung Multi-Transaksi & Patungan
-              </span>
-            </div>
+            <label
+              className="font-display mb-2 block text-sm font-bold text-[#111111]"
+              htmlFor="voice-transcript-textarea"
+            >
+              Catatan suara (bisa diedit atau ketik langsung)
+            </label>
 
             <textarea
-              className="w-full resize-none rounded-xl border-2 border-[#111111] bg-white p-3 text-sm font-semibold text-[#111111] placeholder:text-[#787484] focus:ring-2 focus:ring-[#E85D26] focus:outline-none"
+              className="w-full resize-none rounded-xl border-2 border-[#111111] bg-white p-3 text-base font-semibold text-[#111111] placeholder:text-[#6B6778] focus:ring-2 focus:ring-[#E85D26] focus:outline-none sm:text-sm"
               data-testid="voice-transcript-input"
               id="voice-transcript-textarea"
               onChange={(e) => setTranscript(e.target.value)}
-              placeholder="Tekan tombol mikrofon di atas atau ketik langsung, misal: Beli kopi susu 25rb pakai Tunai dan makan bareng pasangan 100rb patungan 50 50"
+              placeholder="Misal: Jajan berdua masing-masing 50rb pakai GoPay, atau beli kopi susu 25rb"
               ref={transcriptInputRef}
               rows={3}
               value={transcript}
             />
 
-            {sttNotice ? (
-              <p className="mt-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-1.5 text-xs font-bold text-[#111111]">
-                {sttNotice}
+            {micNotice ? (
+              <p className="mt-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-2 text-xs font-bold text-[#111111]">
+                {micNotice}
               </p>
             ) : null}
 
             <div className="mt-3 space-y-1.5">
-              <span className="block text-[11px] font-bold text-[#524E5E]">
-                Contoh cepat (klik untuk coba):
+              <span className="block text-[11px] font-bold text-[#4C4858]">
+                Contoh cepat (pilih untuk mencoba):
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {EXAMPLE_PROMPTS.map((sample, idx) => (
                   <button
-                    className="rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1 text-left text-[11px] font-bold text-[#111111] transition hover:bg-[#FFD54F]"
+                    className="rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] transition hover:bg-[#FFD54F]"
                     data-testid={`voice-example-chip-${idx}`}
                     key={sample}
                     onClick={() => setTranscript(sample)}
@@ -608,23 +564,27 @@ export function VoiceModal({
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5">
               <p className="text-[11px] font-medium text-[#524E5E]">
-                Audio hanya diproses di memori & tidak pernah disimpan ke R2.
+                Rekaman suara hanya dipakai untuk menulis catatan ini dan tidak
+                disimpan.
               </p>
               <button
-                className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-bold text-white"
+                className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
                 data-testid="voice-categorize-btn"
-                disabled={isRunningPipeline || !transcript.trim()}
+                disabled={isProcessing || !transcript.trim()}
                 onClick={() => void runCategorize(transcript)}
                 type="button"
               >
-                {llmStage.status === "running" ? (
+                {phase === "categorizing" ? (
                   <Spinner size={13} />
                 ) : (
-                  <Wand2 className="h-3.5 w-3.5 text-[#FFD54F]" />
+                  <NotebookPen
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-[#FFD54F]"
+                  />
                 )}
-                Analisis dengan AI
+                <span>Buat Draf Catatan</span>
               </button>
             </div>
           </div>
@@ -633,37 +593,47 @@ export function VoiceModal({
             <div
               className="flex items-start gap-2 rounded-2xl border-2 border-[#111111] bg-[#E85D26] p-3 text-xs font-bold text-[#111111]"
               data-testid="voice-error-banner"
+              role="alert"
             >
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+              <ShieldAlert
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0"
+              />
               <span>{globalError}</span>
             </div>
           ) : null}
 
-          {/* Kartu Konfirmasi (Approval Card Section) */}
+          {/* Confirmation Cards Section */}
           <div className="space-y-3" data-testid="voice-approval-section">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
-                  Kartu Konfirmasi (Draft Transaksi AI)
+                  Cek Draf Catatan
                 </h3>
                 {summaryText ? (
                   <p className="text-xs text-[#C8C3D6]">{summaryText}</p>
                 ) : null}
               </div>
               {drafts.length > 0 ? (
-                <Badge size="md" tone="warning">
-                  {drafts.length} Draft Siap Ditinjau
-                </Badge>
+                <span className="rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
+                  {drafts.length} draf siap dicek
+                </span>
               ) : null}
             </div>
 
             {drafts.length === 0 ? (
-              <div className="uangku-empty">
-                <EmptyState
-                  icon={<Sparkles className="h-5 w-5" />}
-                  text="Rekam suara atau ketik beberapa transaksi sekaligus dalam satu kalimat, lalu klik Analisis dengan AI."
-                  title="Belum ada Draft Transaksi AI"
-                />
+              <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
+                <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#FFD54F]">
+                  <Mic aria-hidden="true" className="h-5 w-5" />
+                </div>
+                <p className="font-display text-base font-bold text-[#FAF8F4]">
+                  Belum ada draf catatan
+                </p>
+                <p className="mx-auto mt-1 max-w-md text-xs text-[#A8A4B3]">
+                  Rekam suara atau ketik transaksi kamu di atas, lalu tekan Buat
+                  Draf Catatan. Kamu masih bisa mengubah semua rincian sebelum
+                  disimpan.
+                </p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -694,14 +664,14 @@ export function VoiceModal({
           </div>
         </div>
 
-        {/* Sticky Footer with Trust Guarantee */}
+        {/* Sticky Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] border-[#111111] bg-[#161618] px-5 py-3.5">
           <p className="text-xs font-semibold text-[#FFD54F]">
-            Saldo Dompet tidak berubah sebelum kamu konfirmasi.
+            Saldo dompet belum berubah sebelum kamu tekan Simpan Semua.
           </p>
           <div className="flex items-center gap-2.5">
             <button
-              className="sticker-btn rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={saving}
               onClick={onClose}
               type="button"
@@ -709,18 +679,22 @@ export function VoiceModal({
               Batal
             </button>
             <button
-              className="sticker-btn inline-flex items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
-              data-testid="voice-save-drafts-btn"
-              disabled={saving || drafts.length === 0 || isRunningPipeline}
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              data-testid="voice-save-all-btn"
+              disabled={saving || drafts.length === 0 || isProcessing}
               onClick={() => void handleSaveAllDrafts()}
               type="button"
             >
               {saving ? (
                 <Spinner size={14} />
               ) : (
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
               )}
-              Simpan Semua ({drafts.length})
+              <span>
+                {drafts.length > 0
+                  ? `Simpan Semua (${drafts.length})`
+                  : "Simpan Semua"}
+              </span>
             </button>
           </div>
         </div>

@@ -5,10 +5,11 @@
  * Follows GLOSSARY.md and ADR 0005 (Expense-Oriented Debt, Receivable, and Split Accounting Model).
  */
 
-export type WalletTypeValue = "CASH" | "BANK" | "EWALLET" | "SHARED";
+export type WalletTypeValue =
+  "CASH" | "BANK" | "EWALLET" | "INVESTMENT" | "SHARED";
 export type TransactionTypeValue =
   "INCOME" | "EXPENSE" | "TRANSFER" | "DEBT" | "RECEIVABLE";
-export type SplitModeValue = "NONE" | "EQUAL" | "CUSTOM";
+export type SplitModeValue = "NONE" | "EQUAL" | "CUSTOM" | "EACH_PAYS";
 export type DebtStatusValue = "UNPAID" | "PENDING_CONFIRMATION" | "SETTLED";
 export type CoupleSpaceStatusValue = "ACTIVE" | "ARCHIVED";
 
@@ -30,6 +31,7 @@ export interface TransactionAccountingInput {
   isCoupleShared?: boolean;
   linkedTransactionId?: string | null;
   partnerShareAmount?: number | null;
+  partnerWalletId?: string | null;
   payerShareAmount?: number | null;
   settlementWalletId?: string | null;
   splitMode?: SplitModeValue | null;
@@ -158,6 +160,54 @@ export function formatIDRCompact(amount: number): string {
   return `${sign}Rp ${abs}`;
 }
 
+function calculateEachPaysSplit(
+  totalAmount: number,
+  customPayerShare?: number | null,
+  customPartnerShare?: number | null
+): PatunganSplitResult {
+  if (isDefined(customPayerShare) && isDefined(customPartnerShare)) {
+    assertNonNegativeIntegerIDR(customPayerShare, "Porsi pembayar");
+    assertNonNegativeIntegerIDR(customPartnerShare, "Porsi pasangan");
+    if (customPayerShare + customPartnerShare !== totalAmount) {
+      throw new Error(
+        `Total porsi (${formatIDR(customPayerShare + customPartnerShare)}) harus sama dengan nominal transaksi (${formatIDR(totalAmount)}).`
+      );
+    }
+    return {
+      payerShareAmount: customPayerShare,
+      partnerShareAmount: customPartnerShare,
+    };
+  }
+
+  if (isDefined(customPayerShare)) {
+    assertNonNegativeIntegerIDR(customPayerShare, "Porsi pembayar");
+    if (customPayerShare > totalAmount) {
+      throw new Error("Porsi pembayar tidak boleh melebihi nominal transaksi.");
+    }
+    return {
+      payerShareAmount: customPayerShare,
+      partnerShareAmount: totalAmount - customPayerShare,
+    };
+  }
+
+  if (isDefined(customPartnerShare)) {
+    assertNonNegativeIntegerIDR(customPartnerShare, "Porsi pasangan");
+    if (customPartnerShare > totalAmount) {
+      throw new Error("Porsi pasangan tidak boleh melebihi nominal transaksi.");
+    }
+    return {
+      payerShareAmount: totalAmount - customPartnerShare,
+      partnerShareAmount: customPartnerShare,
+    };
+  }
+
+  const partnerShareAmount = Math.floor(totalAmount / 2);
+  return {
+    payerShareAmount: totalAmount - partnerShareAmount,
+    partnerShareAmount,
+  };
+}
+
 /**
  * Computes payer and partner integer IDR shares for a Patungan (split bill) expense.
  *
@@ -185,6 +235,14 @@ export function calculatePatunganSplit(
     return { payerShareAmount, partnerShareAmount };
   }
 
+  if (splitMode === "EACH_PAYS") {
+    return calculateEachPaysSplit(
+      totalAmount,
+      customPayerShare,
+      customPartnerShare
+    );
+  }
+
   // CUSTOM split
   if (!(isDefined(customPayerShare) && isDefined(customPartnerShare))) {
     throw new Error(
@@ -206,12 +264,55 @@ export function calculatePatunganSplit(
   };
 }
 
+function calculateExpenseCreationDeltas(
+  tx: TransactionAccountingInput
+): WalletDelta[] {
+  if (tx.splitMode !== "EACH_PAYS") {
+    if (!tx.walletId) {
+      throw new Error("Dompet wajib dipilih untuk Pengeluaran.");
+    }
+    return [{ walletId: tx.walletId, delta: -tx.amount }];
+  }
+
+  const { payerShareAmount, partnerShareAmount } = calculatePatunganSplit(
+    tx.amount,
+    "EACH_PAYS",
+    tx.payerShareAmount,
+    tx.partnerShareAmount
+  );
+  const deltas: WalletDelta[] = [];
+
+  if (payerShareAmount > 0) {
+    if (!tx.walletId) {
+      throw new Error(
+        "Dompet pembayar wajib dipilih untuk pengeluaran bayar masing-masing."
+      );
+    }
+    deltas.push({ walletId: tx.walletId, delta: -payerShareAmount });
+  }
+
+  if (partnerShareAmount > 0) {
+    if (!tx.partnerWalletId) {
+      throw new Error(
+        "Dompet pasangan wajib dipilih untuk pengeluaran bayar masing-masing."
+      );
+    }
+    deltas.push({
+      walletId: tx.partnerWalletId,
+      delta: -partnerShareAmount,
+    });
+  }
+
+  return mergeWalletDeltas(deltas);
+}
+
 /**
  * Returns wallet balance deltas when a transaction is initially created.
  *
  * Rules (PRD 3.2, 3.3, 3.4 & ADR 0005):
  * - INCOME: +amount on walletId.
  * - EXPENSE (regular or Patungan parent): -amount on walletId.
+ * - EXPENSE (EACH_PAYS): -payerShareAmount on walletId, -partnerShareAmount on partnerWalletId.
  * - TRANSFER: -amount on walletId, +amount on targetWalletId (different wallets).
  * - DEBT: 0 (no wallet mutation on creation; deducts only upon settlement).
  * - RECEIVABLE (standalone external): -amount on walletId immediately.
@@ -232,10 +333,7 @@ export function calculateCreationDeltas(
     }
 
     case "EXPENSE": {
-      if (!tx.walletId) {
-        throw new Error("Dompet wajib dipilih untuk Pengeluaran.");
-      }
-      return [{ walletId: tx.walletId, delta: -tx.amount }];
+      return calculateExpenseCreationDeltas(tx);
     }
 
     case "TRANSFER": {
@@ -512,6 +610,21 @@ export function calculatePersonalCashflow(
   let unpaidReceivableTotal = 0;
 
   for (const tx of transactions) {
+    if (tx.type === "EXPENSE" && tx.splitMode === "EACH_PAYS") {
+      const shares = calculatePatunganSplit(
+        tx.amount,
+        "EACH_PAYS",
+        tx.payerShareAmount,
+        tx.partnerShareAmount
+      );
+      if (tx.userId === userId) {
+        totalExpense += shares.payerShareAmount;
+      } else if (tx.counterpartyUserId === userId) {
+        totalExpense += shares.partnerShareAmount;
+      }
+      continue;
+    }
+
     if (tx.userId !== userId) {
       continue;
     }
@@ -581,6 +694,37 @@ function collectSharedWallets(
   return { sharedWalletIds, totalSharedBalance };
 }
 
+function accumulateEachPaysShares(params: {
+  effectiveShareByMember: Record<string, number>;
+  memberSet: ReadonlySet<string>;
+  paidByMember: Record<string, number>;
+  partnerId: string | undefined;
+  tx: TransactionAccountingInput;
+}): void {
+  const { effectiveShareByMember, memberSet, paidByMember, partnerId, tx } =
+    params;
+  const shares = calculatePatunganSplit(
+    tx.amount,
+    "EACH_PAYS",
+    tx.payerShareAmount,
+    tx.partnerShareAmount
+  );
+
+  if (memberSet.has(tx.userId)) {
+    paidByMember[tx.userId] =
+      (paidByMember[tx.userId] ?? 0) + shares.payerShareAmount;
+    effectiveShareByMember[tx.userId] =
+      (effectiveShareByMember[tx.userId] ?? 0) + shares.payerShareAmount;
+  }
+
+  if (partnerId) {
+    paidByMember[partnerId] =
+      (paidByMember[partnerId] ?? 0) + shares.partnerShareAmount;
+    effectiveShareByMember[partnerId] =
+      (effectiveShareByMember[partnerId] ?? 0) + shares.partnerShareAmount;
+  }
+}
+
 function accumulateCoupleExpenseShares(params: {
   effectiveShareByMember: Record<string, number>;
   memberIds: readonly string[];
@@ -590,6 +734,22 @@ function accumulateCoupleExpenseShares(params: {
 }): void {
   const { effectiveShareByMember, memberIds, memberSet, paidByMember, tx } =
     params;
+
+  const partnerId =
+    tx.counterpartyUserId && memberSet.has(tx.counterpartyUserId)
+      ? tx.counterpartyUserId
+      : memberIds.find((id) => id !== tx.userId);
+
+  if (tx.splitMode === "EACH_PAYS") {
+    accumulateEachPaysShares({
+      effectiveShareByMember,
+      memberSet,
+      paidByMember,
+      partnerId,
+      tx,
+    });
+    return;
+  }
 
   if (memberSet.has(tx.userId)) {
     paidByMember[tx.userId] = (paidByMember[tx.userId] ?? 0) + tx.amount;
@@ -614,11 +774,6 @@ function accumulateCoupleExpenseShares(params: {
     effectiveShareByMember[tx.userId] =
       (effectiveShareByMember[tx.userId] ?? 0) + tx.payerShareAmount;
   }
-
-  const partnerId =
-    tx.counterpartyUserId && memberSet.has(tx.counterpartyUserId)
-      ? tx.counterpartyUserId
-      : memberIds.find((id) => id !== tx.userId);
 
   if (partnerId && isDefined(tx.partnerShareAmount)) {
     effectiveShareByMember[partnerId] =

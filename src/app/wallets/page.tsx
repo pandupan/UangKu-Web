@@ -13,16 +13,18 @@ import {
   apiFetch,
   dispatchUangkuRefresh,
   getCurrentMonthKey,
+  getWalletTypeInfo,
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
 import { MonthPicker } from "@/components/uangku/month-picker";
-import { DomainIcon, WALLET_TYPE_META } from "@/components/uangku/stickers";
+import { DomainIcon } from "@/components/uangku/stickers";
 import type {
   BudgetItem,
   CategoryItem,
   WalletItem,
 } from "@/components/uangku/types";
+import { WalletIcon } from "@/components/uangku/wallet-icons";
 import {
   BudgetFormModal,
   CategoryFormModal,
@@ -75,8 +77,8 @@ function WalletCardFooter({
   if (isSharedType) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-1 text-[11px] font-extrabold text-[#111111]">
-        <Users className="h-3.5 w-3.5" />
-        Dompet Bersama
+        <Users aria-hidden="true" className="h-3.5 w-3.5" />
+        <span>Dompet Bersama</span>
       </span>
     );
   }
@@ -147,7 +149,7 @@ function WalletsContent() {
       setError(
         err instanceof Error
           ? err.message
-          : "Gagal memuat data Dompet & Anggaran."
+          : "Gagal memuat data dompet dan anggaran."
       );
     } finally {
       setLoading(false);
@@ -201,7 +203,7 @@ function WalletsContent() {
       setError(
         err instanceof Error
           ? err.message
-          : "Gagal mengubah status berbagi Dompet."
+          : "Gagal mengubah status berbagi dompet."
       );
     }
   }
@@ -215,7 +217,7 @@ function WalletsContent() {
       await loadAll();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal mengarsipkan Dompet."
+        err instanceof Error ? err.message : "Gagal mengarsipkan dompet."
       );
     }
   }
@@ -228,7 +230,7 @@ function WalletsContent() {
       await loadAll();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal menghapus Anggaran."
+        err instanceof Error ? err.message : "Gagal menghapus anggaran."
       );
     }
   }
@@ -242,7 +244,7 @@ function WalletsContent() {
       await loadAll();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal menghapus Kategori."
+        err instanceof Error ? err.message : "Gagal menghapus kategori."
       );
     }
   }
@@ -262,17 +264,17 @@ function WalletsContent() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#C4B5FD] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="wallets-transfer-btn"
             disabled={activeWallets.length < 2}
             onClick={() => setTransferOpen(true)}
             type="button"
           >
-            <ArrowLeftRight className="h-4 w-4" />
-            Transfer antar Dompet
+            <ArrowLeftRight aria-hidden="true" className="h-4 w-4" />
+            <span>Transfer antar Dompet</span>
           </button>
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="wallets-add-btn"
             onClick={() => {
               setEditingWallet(null);
@@ -280,14 +282,17 @@ function WalletsContent() {
             }}
             type="button"
           >
-            <Plus className="h-4 w-4" />
-            Tambah Dompet
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            <span>Tambah Dompet</span>
           </button>
         </div>
       </div>
 
       {error ? (
-        <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+        <div
+          className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+          role="alert"
+        >
           {error}
         </div>
       ) : null}
@@ -297,7 +302,7 @@ function WalletsContent() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="sticker-card-sm flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFD54F] text-[#111111]">
-              <Wallet className="h-4 w-4" />
+              <Wallet aria-hidden="true" className="h-4 w-4" />
             </span>
             <div>
               <h2 className="font-display text-2xl font-bold text-[#FAF8F4]">
@@ -325,7 +330,7 @@ function WalletsContent() {
             data-testid="wallets-grid"
           >
             {activeWallets.map((wallet) => {
-              const meta = WALLET_TYPE_META[wallet.type];
+              const meta = getWalletTypeInfo(wallet.type);
               const isSharedType = wallet.type === "SHARED";
               const isOwnWallet = wallet.userId === currentUserId;
               const topStripColor = wallet.color || meta.accent;
@@ -338,7 +343,7 @@ function WalletsContent() {
                   data-testid={`wallet-card-${wallet.id}`}
                   key={wallet.id}
                 >
-                  {/* 12px Top Color Strip (DESIGN.md) */}
+                  {/* 12px Top Color Strip */}
                   <div
                     className="h-3 border-b-2 border-[#111111]"
                     style={{ backgroundColor: topStripColor }}
@@ -347,18 +352,14 @@ function WalletsContent() {
                   <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
-                            style={{ backgroundColor: topStripColor }}
-                          >
-                            <DomainIcon
-                              className="h-4 w-4"
-                              name={wallet.icon || meta.icon}
-                            />
-                          </span>
-                          <div>
-                            <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <WalletIcon
+                            icon={wallet.icon}
+                            size="md"
+                            type={wallet.type}
+                          />
+                          <div className="min-w-0">
+                            <h3 className="font-display truncate text-lg font-bold text-[#FAF8F4]">
                               {wallet.name}
                             </h3>
                             <span className="font-mono-code inline-block rounded-full border border-[#111111] bg-[#161618] px-2 py-0.5 text-[10px] font-bold text-[#FFD54F]">
@@ -367,11 +368,11 @@ function WalletsContent() {
                           </div>
                         </div>
 
-                        {isOwnWallet && (
-                          <div className="flex items-center gap-1">
+                        {isOwnWallet ? (
+                          <div className="flex shrink-0 items-center gap-1">
                             <button
                               aria-label={`Edit ${wallet.name}`}
-                              className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+                              className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
                               data-testid={`wallet-edit-btn-${wallet.id}`}
                               onClick={() => {
                                 setEditingWallet(wallet);
@@ -379,19 +380,25 @@ function WalletsContent() {
                               }}
                               type="button"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5"
+                              />
                             </button>
                             <button
                               aria-label={`Arsipkan ${wallet.name}`}
-                              className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                              className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
                               data-testid={`wallet-delete-btn-${wallet.id}`}
                               onClick={() => void handleDeleteWallet(wallet)}
                               type="button"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5"
+                              />
                             </button>
                           </div>
-                        )}
+                        ) : null}
                       </div>
 
                       <p
@@ -402,7 +409,6 @@ function WalletsContent() {
                       </p>
                     </div>
 
-                    {/* Footer: Shared Badge or Bagikan ke Pasangan Switch */}
                     <div className="mt-4 border-t border-white/10 pt-3">
                       <WalletCardFooter
                         isOwnWallet={isOwnWallet}
@@ -418,7 +424,7 @@ function WalletsContent() {
               );
             })}
 
-            {/* Dashed '+' Add Wallet Slot (Pelesir ref 1) */}
+            {/* Dashed '+' Add Wallet Slot */}
             <button
               className="flex min-h-[190px] flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-[#7F7B8F] bg-[#1C1C22]/70 p-6 text-center transition hover:border-[#FFD54F] hover:bg-[#22222A]"
               data-testid="wallets-dashed-add-slot"
@@ -429,14 +435,14 @@ function WalletsContent() {
               type="button"
             >
               <span className="sticker-card-sm flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#111111]">
-                <Plus className="h-6 w-6" />
+                <Plus aria-hidden="true" className="h-6 w-6" />
               </span>
               <div>
                 <p className="font-display text-base font-bold text-[#FAF8F4]">
                   Tambah Dompet Baru
                 </p>
                 <p className="text-xs text-[#A8A4B3]">
-                  Tunai, Bank, E-Wallet, atau Dompet Bersama
+                  Tunai, Bank, E-Wallet, Investasi, atau Dompet Bersama
                 </p>
               </div>
             </button>
@@ -452,14 +458,14 @@ function WalletsContent() {
               Anggaran Bulanan
             </h2>
             <p className="text-xs text-[#A8A4B3]">
-              Hijau (&lt;75%) · Kuning (75–99%) · Oranye (&ge;100%)
+              Hijau (&lt;75%) · Kuning (75-99%) · Oranye (&ge;100%)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <MonthPicker month={month} onChange={setMonth} />
             <button
-              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
               data-testid="budgets-add-btn"
               onClick={() => {
                 setEditingBudget(null);
@@ -467,8 +473,8 @@ function WalletsContent() {
               }}
               type="button"
             >
-              <Plus className="h-4 w-4" />
-              Atur Anggaran
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              <span>Atur Anggaran</span>
             </button>
           </div>
         </div>
@@ -478,7 +484,7 @@ function WalletsContent() {
             <EmptyState
               action={
                 <button
-                  className="sticker-btn rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                  className="sticker-btn t-btn rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
                   onClick={() => {
                     setEditingBudget(null);
                     setBudgetModalOpen(true);
@@ -488,7 +494,7 @@ function WalletsContent() {
                   + Atur Anggaran Pertama
                 </button>
               }
-              text="Tetapkan batas bulanan per Kategori pengeluaran untuk memantau kondisi keuanganmu."
+              text="Tetapkan batas bulanan per kategori pengeluaran untuk memantau kondisi keuanganmu."
               title="Belum ada Anggaran untuk bulan ini"
             />
           </div>
@@ -531,22 +537,22 @@ function WalletsContent() {
                     <div className="flex items-center gap-1">
                       <button
                         aria-label={`Edit anggaran ${budget.category.name}`}
-                        className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+                        className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
                         onClick={() => {
                           setEditingBudget(budget);
                           setBudgetModalOpen(true);
                         }}
                         type="button"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
                       <button
                         aria-label={`Hapus anggaran ${budget.category.name}`}
-                        className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                        className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
                         onClick={() => void handleDeleteBudget(budget.id)}
                         type="button"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -587,7 +593,7 @@ function WalletsContent() {
               Kelola Kategori
             </h2>
             <p className="text-xs text-[#A8A4B3]">
-              Tambah atau hapus Kategori kustom untuk Pengeluaran dan Pemasukan
+              Tambah atau hapus kategori kustom untuk pengeluaran dan pemasukan
             </p>
           </div>
 
@@ -603,13 +609,13 @@ function WalletsContent() {
               value={catTab}
             />
             <button
-              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
               data-testid="categories-add-btn"
               onClick={() => setCatModalOpen(true)}
               type="button"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Tambah Kategori
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Tambah Kategori</span>
             </button>
           </div>
         </div>
@@ -625,14 +631,14 @@ function WalletsContent() {
                 style={{ backgroundColor: cat.color || "#FFD54F" }}
               />
               <span>{cat.name}</span>
-              {!cat.isDefault && (
+              {cat.isDefault ? null : (
                 <button
                   aria-label={`Hapus kategori ${cat.name}`}
                   className="ml-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
                   onClick={() => void handleDeleteCategory(cat.id)}
                   type="button"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 aria-hidden="true" className="h-3 w-3" />
                 </button>
               )}
             </div>

@@ -3,7 +3,13 @@ import { z } from "zod";
 export const MONTH_PARAM_REGEX = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
 export const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u;
 
-export const walletTypeSchema = z.enum(["CASH", "BANK", "EWALLET", "SHARED"]);
+export const walletTypeSchema = z.enum([
+  "CASH",
+  "BANK",
+  "EWALLET",
+  "INVESTMENT",
+  "SHARED",
+]);
 export const categoryKindSchema = z.enum(["EXPENSE", "INCOME"]);
 export const transactionTypeSchema = z.enum([
   "INCOME",
@@ -12,7 +18,7 @@ export const transactionTypeSchema = z.enum([
   "DEBT",
   "RECEIVABLE",
 ]);
-export const splitModeSchema = z.enum(["NONE", "EQUAL", "CUSTOM"]);
+export const splitModeSchema = z.enum(["NONE", "EQUAL", "CUSTOM", "EACH_PAYS"]);
 export const debtStatusSchema = z.enum([
   "UNPAID",
   "PENDING_CONFIRMATION",
@@ -28,10 +34,23 @@ export const updateProfileSchema = z
       .max(100, "Nama maksimal 100 karakter.")
       .optional(),
     image: z.string().trim().max(500).nullable().optional(),
+    emailWeeklyRecap: z.boolean().optional(),
+    emailMonthlyRecap: z.boolean().optional(),
   })
-  .refine((data) => data.name !== undefined || data.image !== undefined, {
-    message: "Minimal satu kolom profil harus diubah.",
-  });
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.image !== undefined ||
+      data.emailWeeklyRecap !== undefined ||
+      data.emailMonthlyRecap !== undefined,
+    {
+      message: "Minimal satu kolom profil harus diubah.",
+    }
+  );
+
+export const sendRecapSchema = z.object({
+  period: z.enum(["weekly", "monthly"]),
+});
 
 export const createWalletSchema = z.object({
   name: z
@@ -42,7 +61,7 @@ export const createWalletSchema = z.object({
   type: walletTypeSchema.default("CASH"),
   balance: z.number().int("Saldo harus berupa bilangan bulat IDR.").default(0),
   color: z.string().trim().regex(HEX_COLOR_REGEX).optional(),
-  icon: z.string().trim().min(1).max(40).optional(),
+  icon: z.string().trim().min(1).max(320).optional(),
   isSharedWithPartner: z.boolean().optional(),
   coupleSpaceId: z.string().trim().min(1).nullable().optional(),
 });
@@ -52,7 +71,7 @@ export const updateWalletSchema = z.object({
   type: walletTypeSchema.optional(),
   balance: z.number().int("Saldo harus berupa bilangan bulat IDR.").optional(),
   color: z.string().trim().regex(HEX_COLOR_REGEX).optional(),
-  icon: z.string().trim().min(1).max(40).optional(),
+  icon: z.string().trim().min(1).max(320).optional(),
   isSharedWithPartner: z.boolean().optional(),
   isArchived: z.boolean().optional(),
 });
@@ -100,6 +119,7 @@ export const createTransactionItemSchema = z.object({
   date: z.string().trim().min(1).optional(),
   walletId: z.string().trim().min(1).nullable().optional(),
   targetWalletId: z.string().trim().min(1).nullable().optional(),
+  partnerWalletId: z.string().trim().min(1).nullable().optional(),
   categoryId: z.string().trim().min(1).nullable().optional(),
   receiptKey: z.string().trim().min(1).max(300).nullable().optional(),
   isCoupleShared: z.boolean().optional(),
@@ -128,6 +148,7 @@ export const updateTransactionSchema = z.object({
   date: z.string().trim().min(1).optional(),
   walletId: z.string().trim().min(1).nullable().optional(),
   targetWalletId: z.string().trim().min(1).nullable().optional(),
+  partnerWalletId: z.string().trim().min(1).nullable().optional(),
   categoryId: z.string().trim().min(1).nullable().optional(),
   receiptKey: z.string().trim().min(1).max(300).nullable().optional(),
   isCoupleShared: z.boolean().optional(),

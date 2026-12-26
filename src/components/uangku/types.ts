@@ -1,19 +1,56 @@
 import type {
+  SplitModeValue as AccountingSplitModeValue,
+  WalletTypeValue as AccountingWalletTypeValue,
   BudgetStatusLevel,
   CoupleNetDebt,
   CoupleSpaceStatusValue,
   DebtStatusValue,
   PersonalCashflowSummary,
-  SplitModeValue,
   TransactionTypeValue,
-  WalletTypeValue,
 } from "@/lib/accounting";
+
+export type WalletTypeValue = AccountingWalletTypeValue | "INVESTMENT";
+export type SplitModeValue = AccountingSplitModeValue | "EACH_PAYS";
 
 export interface UserSummary {
   email: string;
+  emailMonthlyRecap?: boolean;
+  emailVerified?: boolean;
+  emailWeeklyRecap?: boolean;
   id: string;
   image: string | null;
   name: string;
+}
+
+export interface ProfileResponse {
+  linkedProviders?: string[];
+  user: UserSummary;
+}
+
+export interface RecapTopCategory {
+  amount: number;
+  name: string;
+}
+
+export interface RecapResponse {
+  error?: string;
+  preview?: {
+    netCashflow: number;
+    periodLabel: string;
+    topCategories: RecapTopCategory[];
+    totalExpense: number;
+    totalIncome: number;
+  };
+  provider?: string;
+  sent: boolean;
+}
+
+export interface PartnerWalletBrief {
+  icon: string;
+  id: string;
+  isSharedWithPartner: boolean;
+  name: string;
+  type: string;
 }
 
 export interface WalletItem {
@@ -69,6 +106,8 @@ export interface TransactionItem {
   isCoupleShared: boolean;
   linkedTransactionId: string | null;
   partnerShareAmount: number | null;
+  partnerWallet?: PartnerWalletBrief | WalletItem | null;
+  partnerWalletId?: string | null;
   payerShareAmount: number | null;
   receiptKey: string | null;
   settledAt: string | null;
@@ -83,6 +122,25 @@ export interface TransactionItem {
   userId: string;
   wallet?: WalletItem | null;
   walletId: string | null;
+}
+
+export interface CreateTransactionInput {
+  amount: number;
+  categoryId?: string | null;
+  counterpartyName?: string | null;
+  counterpartyUserId?: string | null;
+  coupleSpaceId?: string | null;
+  date: string;
+  description: string;
+  isCoupleShared?: boolean;
+  partnerShareAmount?: number | null;
+  partnerWalletId?: string | null;
+  payerShareAmount?: number | null;
+  receiptKey?: string | null;
+  splitMode?: SplitModeValue;
+  targetWalletId?: string | null;
+  type: TransactionTypeValue;
+  walletId?: string | null;
 }
 
 export interface SpendingByCategoryItem {
@@ -100,10 +158,12 @@ export interface DailyTrendItem {
 
 export interface DashboardCoupleSummary {
   hasActiveSpace: boolean;
+  hasAnySpace?: boolean;
   inviteCode?: string;
   memberCount?: number;
   netDebtText?: string;
   partnerName?: string | null;
+  partnerWallets?: PartnerWalletBrief[];
   pendingConfirmationsCount: number;
   spaceId?: string;
   spaceName?: string;
@@ -151,6 +211,7 @@ export interface CoupleSpaceDetail {
   inviteCode: string;
   members: CoupleMemberItem[];
   name: string;
+  partnerWallets?: PartnerWalletBrief[];
   pendingConfirmations: TransactionItem[];
   status: CoupleSpaceStatusValue;
   summary: CoupleSpaceSummary;
@@ -168,14 +229,15 @@ export interface VoiceDraftItem {
   amount: number;
   categoryId: string | null;
   categoryName: string | null;
-  confidence: number;
+  confidence?: number;
   counterpartyName: string | null;
   date: string;
   description: string;
   isCoupleShared: boolean;
   partnerShareAmount: number | null;
+  partnerWalletId?: string | null;
   payerShareAmount: number | null;
-  reasoning: string;
+  reasoning?: string;
   splitMode: SplitModeValue;
   targetWalletId: string | null;
   tempId: string;

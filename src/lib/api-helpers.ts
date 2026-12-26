@@ -1,12 +1,25 @@
 import { ZodError } from "zod";
-import type { WalletDelta } from "./accounting";
-import { formatIDR, mergeWalletDeltas } from "./accounting";
+import type { SplitModeValue, WalletDelta, WalletSnapshot } from "./accounting";
+import {
+  calculateCoupleDashboardSummary,
+  calculatePatunganSplit,
+  formatIDR,
+  mergeWalletDeltas,
+} from "./accounting";
 import { MONTH_PARAM_REGEX } from "./api-types";
+import type {
+  EmailRuntimeEnv,
+  RecapCategoryItem,
+  RecapCoupleSummary,
+} from "./email";
+import { buildRecapEmail, sendEmail } from "./email";
 import type { AppPrismaClient } from "./prisma";
 import type { StorageFolder } from "./storage";
 import { getFilePublicUrl } from "./storage";
+import { shiftIsoDate } from "./voice";
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/u;
+const TRAILING_SLASHES_REGEX = /\/+$/u;
 
 export class ApiError extends Error {
   readonly code?: string;
@@ -46,9 +59,32 @@ export const PUBLIC_USER_SELECT = {
   image: true,
 } as const;
 
+export const PROFILE_USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  image: true,
+  emailVerified: true,
+  emailWeeklyRecap: true,
+  emailMonthlyRecap: true,
+} as const;
+
+export const PARTNER_WALLET_SAFE_SELECT = {
+  id: true,
+  userId: true,
+  coupleSpaceId: true,
+  name: true,
+  type: true,
+  color: true,
+  icon: true,
+  isSharedWithPartner: true,
+  isArchived: true,
+} as const;
+
 export const TRANSACTION_INCLUDE = {
   wallet: true,
   targetWallet: true,
+  partnerWallet: { select: PARTNER_WALLET_SAFE_SELECT },
   settlementWallet: true,
   category: true,
   user: { select: PUBLIC_USER_SELECT },
@@ -160,8 +196,8 @@ export async function applyWalletDeltasInD1(
 }
 
 /**
- * Maps API upload folder hints ("receipt" | "settlement" | "avatar") to
- * canonical StorageFolder values.
+ * Maps API upload folder hints ("receipt" | "settlement" | "avatar" | "wallet")
+ * to canonical StorageFolder values.
  */
 export function normalizeUploadFolder(input?: string | null): StorageFolder {
   switch (input?.trim().toLowerCase()) {
@@ -173,10 +209,22 @@ export function normalizeUploadFolder(input?: string | null): StorageFolder {
     case "settlements": {
       return "settlements";
     }
+    case "wallet":
+    case "wallets": {
+      return "wallets";
+    }
     default: {
       return "receipts";
     }
   }
+}
+
+/**
+ * Formats a Date into YYYY-MM-DD in Asia/Jakarta (UTC+7).
+ */
+export function toWibDateKey(date: Date): string {
+  const wibMillis = date.getTime() + 7 * 60 * 60 * 1000;
+  return new Date(wibMillis).toISOString().slice(0, 10);
 }
 
 /**
@@ -428,4 +476,800 @@ export async function findPairedPartnerTransaction(
     },
     include: TRANSACTION_INCLUDE,
   });
+}
+
+export interface SafePartnerWalletOption {
+  icon: string;
+  id: string;
+  isSharedWithPartner: boolean;
+  name: string;
+  type: "CASH" | "BANK" | "EWALLET" | "INVESTMENT" | "SHARED";
+}
+
+/**
+ * Returns non-archived wallets owned by a couple partner without exposing
+ * private balances, prioritized by `isSharedWithPartner` so index 0 matches
+ * the default auto-selected wallet for `EACH_PAYS`.
+ */
+export async function getPartnerWalletsForCouple(
+  prisma: AppPrismaClient,
+  partnerUserId: string
+): Promise<SafePartnerWalletOption[]> {
+  const personalWallets = await prisma.wallet.findMany({
+    where: {
+      userId: partnerUserId,
+      isArchived: false,
+      type: { not: "SHARED" },
+    },
+    orderBy: [{ isSharedWithPartner: "desc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      icon: true,
+      type: true,
+      isSharedWithPartner: true,
+    },
+  });
+
+  if (personalWallets.length > 0) {
+    return personalWallets;
+  }
+
+  return prisma.wallet.findMany({
+    where: {
+      userId: partnerUserId,
+      isArchived: false,
+    },
+    orderBy: [{ isSharedWithPartner: "desc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      name: true,
+      icon: true,
+      type: true,
+      isSharedWithPartner: true,
+    },
+  });
+}
+
+/**
+ * Resolves and validates the partner wallet to deduct for `EACH_PAYS`.
+ * Auto-selects the partner's first shared/active wallet when omitted.
+ */
+export async function resolvePartnerWalletForEachPays(
+  prisma: AppPrismaClient,
+  partnerUserId: string,
+  coupleSpaceId: string,
+  requestedPartnerWalletId?: string | null
+): Promise<string> {
+  if (requestedPartnerWalletId) {
+    const wallet = await prisma.wallet.findUnique({
+      where: { id: requestedPartnerWalletId },
+      include: { coupleSpace: true },
+    });
+
+    if (!wallet || wallet.isArchived) {
+      throw new ApiError(
+        404,
+        "Dompet pasangan tidak ditemukan atau sudah diarsipkan."
+      );
+    }
+
+    if (wallet.coupleSpace?.status === "ARCHIVED") {
+      throw new ApiError(
+        403,
+        "Dompet pada Arsip Ruang Pasangan bersifat baca-saja."
+      );
+    }
+
+    const belongsToPartner = wallet.userId === partnerUserId;
+    const isSpaceSharedWallet =
+      wallet.type === "SHARED" && wallet.coupleSpaceId === coupleSpaceId;
+
+    if (!(belongsToPartner || isSpaceSharedWallet)) {
+      throw new ApiError(
+        403,
+        "Dompet pasangan yang dipilih bukan milik pasangan di Ruang Pasangan aktif."
+      );
+    }
+
+    return wallet.id;
+  }
+
+  const [firstWallet] = await getPartnerWalletsForCouple(prisma, partnerUserId);
+  if (!firstWallet) {
+    throw new ApiError(
+      400,
+      "Pasangan belum memiliki Dompet aktif yang dapat dipotong."
+    );
+  }
+  return firstWallet.id;
+}
+
+// ============================================================================
+// Data Export Helpers (CSV & JSON)
+// ============================================================================
+
+export type ExportScope = "month" | "range" | "all";
+export type ExportFormat = "csv" | "json";
+
+export interface ParsedExportQuery {
+  end: Date | null;
+  endDate: string | null;
+  format: ExportFormat;
+  label: string;
+  month: string | null;
+  scope: ExportScope;
+  start: Date | null;
+  startDate: string | null;
+}
+
+export interface ExportableTransaction {
+  amount: number;
+  category?: { name: string } | null;
+  counterpartyName?: string | null;
+  counterpartyUser?: { name: string } | null;
+  counterpartyUserId?: string | null;
+  date: Date | string;
+  debtStatus?: "UNPAID" | "PENDING_CONFIRMATION" | "SETTLED" | null;
+  description: string;
+  id: string;
+  isCoupleShared: boolean;
+  partnerShareAmount?: number | null;
+  partnerWallet?: { name: string } | null;
+  payerShareAmount?: number | null;
+  receiptKey?: string | null;
+  settlementProofKey?: string | null;
+  splitMode?: "NONE" | "EQUAL" | "CUSTOM" | "EACH_PAYS" | null;
+  targetWallet?: { name: string } | null;
+  type: "INCOME" | "EXPENSE" | "TRANSFER" | "DEBT" | "RECEIVABLE";
+  userId: string;
+  wallet?: { name: string } | null;
+}
+
+const EXPORT_CSV_HEADERS = [
+  "Tanggal",
+  "Jenis",
+  "Deskripsi",
+  "Kategori",
+  "Dompet",
+  "Dompet Tujuan",
+  "Nominal (Rp)",
+  "Mode Pasangan",
+  "Pihak",
+  "Status Hutang/Piutang",
+] as const;
+
+const TX_TYPE_LABELS: Readonly<Record<ExportableTransaction["type"], string>> =
+  {
+    INCOME: "Pemasukan",
+    EXPENSE: "Pengeluaran",
+    TRANSFER: "Transfer",
+    DEBT: "Hutang",
+    RECEIVABLE: "Piutang",
+  };
+
+const DEBT_STATUS_LABELS: Readonly<
+  Record<NonNullable<ExportableTransaction["debtStatus"]>, string>
+> = {
+  UNPAID: "Belum Lunas",
+  PENDING_CONFIRMATION: "Menunggu Konfirmasi",
+  SETTLED: "Lunas",
+};
+
+function parseValidDateOnly(value: string | null, label: string): string {
+  const trimmed = value?.trim() ?? "";
+  if (!DATE_ONLY_REGEX.test(trimmed)) {
+    throw new ApiError(400, `${label} harus berformat YYYY-MM-DD.`);
+  }
+  const [y, m, d] = trimmed.split("-").map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    throw new ApiError(400, `${label} bukan tanggal kalender yang valid.`);
+  }
+  return trimmed;
+}
+
+/**
+ * Parses and validates query parameters for `GET /api/export`.
+ */
+export function parseExportQuery(url: URL): ParsedExportQuery {
+  const params = url.searchParams;
+  const rawScope = (params.get("scope")?.trim().toLowerCase() ||
+    "month") as ExportScope;
+  const rawFormat = (params.get("format")?.trim().toLowerCase() ||
+    "csv") as ExportFormat;
+
+  if (rawScope !== "month" && rawScope !== "range" && rawScope !== "all") {
+    throw new ApiError(
+      400,
+      "Parameter scope harus bernilai month, range, atau all."
+    );
+  }
+
+  if (rawFormat !== "csv" && rawFormat !== "json") {
+    throw new ApiError(400, "Parameter format harus bernilai csv atau json.");
+  }
+
+  if (rawScope === "all") {
+    return {
+      scope: "all",
+      format: rawFormat,
+      label: "semua",
+      month: null,
+      startDate: null,
+      endDate: null,
+      start: null,
+      end: null,
+    };
+  }
+
+  if (rawScope === "month") {
+    const range = parseMonthRange(params.get("month"));
+    return {
+      scope: "month",
+      format: rawFormat,
+      label: range.month,
+      month: range.month,
+      startDate: null,
+      endDate: null,
+      start: range.start,
+      end: range.end,
+    };
+  }
+
+  const startDate = parseValidDateOnly(
+    params.get("startDate"),
+    "Tanggal mulai"
+  );
+  const endDate = parseValidDateOnly(params.get("endDate"), "Tanggal selesai");
+
+  if (startDate > endDate) {
+    throw new ApiError(
+      400,
+      "Tanggal mulai tidak boleh lebih akhir dari tanggal selesai."
+    );
+  }
+
+  const [endY, endM, endD] = endDate.split("-").map(Number);
+  const start = new Date(`${startDate}T00:00:00.000Z`);
+  const end = new Date(Date.UTC(endY, endM - 1, endD + 1, 0, 0, 0, 0));
+
+  return {
+    scope: "range",
+    format: rawFormat,
+    label: `${startDate}-sd-${endDate}`,
+    month: null,
+    startDate,
+    endDate,
+    start,
+    end,
+  };
+}
+
+/**
+ * Escapes a single CSV cell per RFC 4180.
+ */
+export function escapeCsvCell(
+  value: string | number | null | undefined
+): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  const str = String(value);
+  if (
+    str.includes(",") ||
+    str.includes('"') ||
+    str.includes("\n") ||
+    str.includes("\r")
+  ) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+function formatCoupleModeLabel(tx: ExportableTransaction): string {
+  switch (tx.splitMode) {
+    case "EACH_PAYS":
+      return "Bayar Masing-Masing";
+    case "EQUAL":
+      return "Patungan 50/50";
+    case "CUSTOM":
+      return "Patungan Kustom";
+    default:
+      return tx.isCoupleShared ? "Bersama" : "";
+  }
+}
+
+function resolveExportTargetWalletName(tx: ExportableTransaction): string {
+  if (tx.type === "TRANSFER") {
+    return tx.targetWallet?.name ?? "";
+  }
+  if (tx.splitMode === "EACH_PAYS") {
+    return tx.partnerWallet?.name ?? "";
+  }
+  return "";
+}
+
+function resolveExportExpenseForUser(
+  tx: ExportableTransaction,
+  userId: string
+): number {
+  if (tx.splitMode === "EACH_PAYS") {
+    if (tx.userId === userId) {
+      return tx.payerShareAmount ?? Math.ceil(tx.amount / 2);
+    }
+    if (tx.counterpartyUserId === userId) {
+      return tx.partnerShareAmount ?? Math.floor(tx.amount / 2);
+    }
+    return 0;
+  }
+  return tx.userId === userId ? tx.amount : 0;
+}
+
+/**
+ * Generates a UTF-8 BOM CSV string of transactions for Excel and Google Sheets.
+ */
+export function buildExportCsv(
+  transactions: readonly ExportableTransaction[]
+): string {
+  const lines: string[] = [EXPORT_CSV_HEADERS.join(",")];
+
+  for (const tx of transactions) {
+    const dateObj = tx.date instanceof Date ? tx.date : new Date(tx.date);
+    const dateKey = Number.isNaN(dateObj.getTime())
+      ? ""
+      : toWibDateKey(dateObj);
+    const targetWalletName = resolveExportTargetWalletName(tx);
+    const counterparty = tx.counterpartyName || tx.counterpartyUser?.name || "";
+    const debtStatusLabel = tx.debtStatus
+      ? (DEBT_STATUS_LABELS[tx.debtStatus] ?? "")
+      : "";
+
+    const row = [
+      dateKey,
+      TX_TYPE_LABELS[tx.type] ?? tx.type,
+      tx.description,
+      tx.category?.name ?? "",
+      tx.wallet?.name ?? "",
+      targetWalletName,
+      String(tx.amount),
+      formatCoupleModeLabel(tx),
+      counterparty,
+      debtStatusLabel,
+    ].map((cell) => escapeCsvCell(cell));
+
+    lines.push(row.join(","));
+  }
+
+  return `\uFEFF${lines.join("\r\n")}`;
+}
+
+/**
+ * Generates the structured JSON export payload with summary totals.
+ */
+export function buildExportJsonPayload<
+  T extends ExportableTransaction,
+>(params: {
+  endDate: string | null;
+  exportedAt?: string;
+  label: string;
+  month: string | null;
+  scope: ExportScope;
+  startDate: string | null;
+  transactions: readonly T[];
+  userId: string;
+}) {
+  const {
+    endDate,
+    exportedAt = new Date().toISOString(),
+    label,
+    month,
+    scope,
+    startDate,
+    transactions,
+    userId,
+  } = params;
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+
+  for (const tx of transactions) {
+    if (tx.type === "INCOME" && tx.userId === userId) {
+      totalIncome += tx.amount;
+    } else if (tx.type === "EXPENSE") {
+      totalExpense += resolveExportExpenseForUser(tx, userId);
+    }
+  }
+
+  return {
+    exportedAt,
+    scope,
+    label,
+    range: {
+      month,
+      startDate,
+      endDate,
+    },
+    summary: {
+      totalIncome,
+      totalExpense,
+      netCashflow: totalIncome - totalExpense,
+      count: transactions.length,
+    },
+    transactions: transactions.map((tx) => serializeTransaction(tx)),
+  };
+}
+
+// ============================================================================
+// Weekly & Monthly Email Recap Computation & Cron Dispatcher
+// ============================================================================
+
+export type RecapPeriod = "weekly" | "monthly";
+
+const RECAP_FULL_MONTHS_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+] as const;
+
+const RECAP_SHORT_MONTHS_ID = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+] as const;
+
+function formatShortIndonesianDate(isoYmd: string): string {
+  const [year, monthStr, dayStr] = isoYmd.split("-");
+  const monthIdx = Number(monthStr) - 1;
+  const day = Number(dayStr);
+  const shortMonth = RECAP_SHORT_MONTHS_ID[monthIdx] ?? monthStr;
+  return `${day} ${shortMonth} ${year}`;
+}
+
+export function resolveRecapWindow(period: RecapPeriod, now = new Date()) {
+  if (period === "monthly") {
+    const range = parseMonthRange(getCurrentMonthWIB(now));
+    const [yearStr, monthStr] = range.month.split("-");
+    const monthName = RECAP_FULL_MONTHS_ID[Number(monthStr) - 1] ?? monthStr;
+    return {
+      start: range.start,
+      end: range.end,
+      periodLabel: `Rekap Bulanan (${monthName} ${yearStr})`,
+    };
+  }
+
+  const todayWib = toWibDateKey(now);
+  const startKey = shiftIsoDate(todayWib, -6);
+  const tomorrowKey = shiftIsoDate(todayWib, 1);
+
+  return {
+    start: new Date(`${startKey}T00:00:00.000+07:00`),
+    end: new Date(`${tomorrowKey}T00:00:00.000+07:00`),
+    periodLabel: `Rekap Mingguan (${formatShortIndonesianDate(startKey)} - ${formatShortIndonesianDate(todayWib)})`,
+  };
+}
+
+function resolvePersonalExpenseForRecap(
+  tx: {
+    amount: number;
+    counterpartyUserId: string | null;
+    partnerShareAmount: number | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
+    userId: string;
+  },
+  userId: string
+): number {
+  if (tx.splitMode === "EACH_PAYS") {
+    const shares = calculatePatunganSplit(
+      tx.amount,
+      "EACH_PAYS",
+      tx.payerShareAmount,
+      tx.partnerShareAmount
+    );
+    if (tx.userId === userId) {
+      return shares.payerShareAmount;
+    }
+    if (tx.counterpartyUserId === userId) {
+      return shares.partnerShareAmount;
+    }
+    return 0;
+  }
+  return tx.userId === userId ? tx.amount : 0;
+}
+
+async function computeCoupleRecapSummary(
+  prisma: AppPrismaClient,
+  activeSpace: NonNullable<
+    Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
+  >,
+  range: { end: Date; start: Date }
+): Promise<RecapCoupleSummary> {
+  const memberIds = activeSpace.members.map((member) => member.userId);
+  const memberNames = new Map<string, string>(
+    activeSpace.members.map((member) => [member.userId, member.user.name])
+  );
+
+  const wallets = await prisma.wallet.findMany({
+    where: {
+      isArchived: false,
+      OR: [
+        { coupleSpaceId: activeSpace.id },
+        { userId: { in: memberIds }, isSharedWithPartner: true },
+      ],
+    },
+  });
+
+  const sharedWalletIds = wallets.map((wallet) => wallet.id);
+
+  const [periodTxs, unsettledObligations] = await Promise.all([
+    prisma.transaction.findMany({
+      where: {
+        date: { gte: range.start, lt: range.end },
+        type: { in: ["INCOME", "EXPENSE"] },
+        OR: [
+          { coupleSpaceId: activeSpace.id },
+          ...(sharedWalletIds.length > 0
+            ? [{ walletId: { in: sharedWalletIds } }]
+            : []),
+        ],
+      },
+    }),
+    prisma.transaction.findMany({
+      where: {
+        coupleSpaceId: activeSpace.id,
+        type: { in: ["DEBT", "RECEIVABLE"] },
+        debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
+      },
+    }),
+  ]);
+
+  const txMap = new Map<string, (typeof periodTxs)[number]>();
+  for (const tx of periodTxs) {
+    txMap.set(tx.id, tx);
+  }
+  for (const tx of unsettledObligations) {
+    txMap.set(tx.id, tx);
+  }
+
+  const walletSnapshots: WalletSnapshot[] = wallets.map((wallet) => ({
+    id: wallet.id,
+    userId: wallet.userId,
+    coupleSpaceId: wallet.coupleSpaceId,
+    type: wallet.type,
+    balance: wallet.balance,
+    isSharedWithPartner: wallet.isSharedWithPartner,
+    isArchived: wallet.isArchived,
+  }));
+
+  const summary = calculateCoupleDashboardSummary({
+    coupleSpaceId: activeSpace.id,
+    memberIds,
+    wallets: walletSnapshots,
+    transactions: Array.from(txMap.values()).map((tx) => ({
+      userId: tx.userId,
+      walletId: tx.walletId,
+      targetWalletId: tx.targetWalletId,
+      partnerWalletId: tx.partnerWalletId,
+      coupleSpaceId: tx.coupleSpaceId,
+      isCoupleShared: tx.isCoupleShared,
+      type: tx.type,
+      amount: tx.amount,
+      splitMode: tx.splitMode,
+      payerShareAmount: tx.payerShareAmount,
+      partnerShareAmount: tx.partnerShareAmount,
+      counterpartyUserId: tx.counterpartyUserId,
+      debtStatus: tx.debtStatus,
+      linkedTransactionId: tx.linkedTransactionId,
+    })),
+  });
+
+  return {
+    spaceName: activeSpace.name,
+    totalSharedBalance: summary.totalSharedBalance,
+    totalSharedExpense: summary.totalSharedExpense,
+    netDebtText: formatNetDebtText(summary.netDebt, memberNames),
+  };
+}
+
+/**
+ * Computes a user's real weekly or monthly financial summary (personal + couple)
+ * and dispatches the formatted Indonesian recap email.
+ */
+export async function computeAndSendUserRecap(params: {
+  appOrigin: string;
+  now?: Date;
+  period: RecapPeriod;
+  prisma: AppPrismaClient;
+  runtimeEnv: EmailRuntimeEnv;
+  userId: string;
+}) {
+  const {
+    appOrigin,
+    now = new Date(),
+    period,
+    prisma,
+    runtimeEnv,
+    userId,
+  } = params;
+  const { start, end, periodLabel } = resolveRecapWindow(period, now);
+
+  const [profile, periodTransactions, activeSpace] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: PROFILE_USER_SELECT,
+    }),
+    prisma.transaction.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { userId },
+              {
+                counterpartyUserId: userId,
+                splitMode: "EACH_PAYS" as const,
+              },
+            ],
+          },
+          { date: { gte: start, lt: end } },
+          { type: { in: ["INCOME", "EXPENSE"] } },
+        ],
+      },
+      include: { category: true },
+    }),
+    getUserActiveCoupleSpace(prisma, userId),
+  ]);
+
+  if (!profile) {
+    throw new ApiError(404, "Profil pengguna tidak ditemukan.");
+  }
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  const categoryTotals = new Map<string, { amount: number; name: string }>();
+
+  for (const tx of periodTransactions) {
+    if (tx.type === "INCOME" && tx.userId === userId) {
+      totalIncome += tx.amount;
+    } else if (tx.type === "EXPENSE") {
+      const effectiveAmount = resolvePersonalExpenseForRecap(tx, userId);
+      if (effectiveAmount <= 0) {
+        continue;
+      }
+      totalExpense += effectiveAmount;
+      const catName = tx.category?.name ?? "Tanpa Kategori";
+      const current = categoryTotals.get(catName) ?? {
+        name: catName,
+        amount: 0,
+      };
+      current.amount += effectiveAmount;
+      categoryTotals.set(catName, current);
+    }
+  }
+
+  const netCashflow = totalIncome - totalExpense;
+  const topCategories: RecapCategoryItem[] = Array.from(categoryTotals.values())
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5)
+    .map((item) => ({
+      name: item.name,
+      amount: item.amount,
+      percentage:
+        totalExpense > 0 ? Math.round((item.amount / totalExpense) * 100) : 0,
+    }));
+
+  const coupleSummary = activeSpace
+    ? await computeCoupleRecapSummary(prisma, activeSpace, { start, end })
+    : null;
+
+  const normalizedOrigin = appOrigin.replace(TRAILING_SLASHES_REGEX, "");
+  const emailMessage = buildRecapEmail({
+    name: profile.name,
+    periodLabel,
+    totalIncome,
+    totalExpense,
+    netCashflow,
+    topCategories,
+    coupleSummary,
+    appUrl: `${normalizedOrigin}/dashboard`,
+  });
+
+  const sendResult = await sendEmail(runtimeEnv, {
+    to: profile.email,
+    ...emailMessage,
+  });
+
+  return {
+    sent: sendResult.ok,
+    provider: sendResult.provider,
+    preview: {
+      periodLabel,
+      totalIncome,
+      totalExpense,
+      netCashflow,
+      topCategories,
+      ...(coupleSummary ? { coupleSummary } : {}),
+    },
+    ...(sendResult.error ? { error: sendResult.error } : {}),
+  };
+}
+
+/**
+ * Dispatches scheduled weekly or monthly recap emails to all opted-in users.
+ * Invoked by Cloudflare Cron Triggers via `worker/index.ts`.
+ */
+export async function dispatchScheduledRecaps(params: {
+  appOrigin: string;
+  now?: Date;
+  period: RecapPeriod;
+  prisma: AppPrismaClient;
+  runtimeEnv: EmailRuntimeEnv;
+}): Promise<{
+  failedCount: number;
+  period: RecapPeriod;
+  sentCount: number;
+  totalEligible: number;
+}> {
+  const { appOrigin, now = new Date(), period, prisma, runtimeEnv } = params;
+
+  const optedInUsers = await prisma.user.findMany({
+    where:
+      period === "monthly"
+        ? { emailMonthlyRecap: true }
+        : { emailWeeklyRecap: true },
+    select: { id: true },
+  });
+
+  const summary = await optedInUsers.reduce<
+    Promise<{ failedCount: number; sentCount: number }>
+  >(
+    async (accPromise, recipient) => {
+      const acc = await accPromise;
+      try {
+        const result = await computeAndSendUserRecap({
+          prisma,
+          runtimeEnv,
+          userId: recipient.id,
+          period,
+          appOrigin,
+          now,
+        });
+        return result.sent
+          ? { sentCount: acc.sentCount + 1, failedCount: acc.failedCount }
+          : { sentCount: acc.sentCount, failedCount: acc.failedCount + 1 };
+      } catch {
+        return { sentCount: acc.sentCount, failedCount: acc.failedCount + 1 };
+      }
+    },
+    Promise.resolve({ sentCount: 0, failedCount: 0 })
+  );
+
+  return {
+    period,
+    totalEligible: optedInUsers.length,
+    sentCount: summary.sentCount,
+    failedCount: summary.failedCount,
+  };
 }

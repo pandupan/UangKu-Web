@@ -20,6 +20,8 @@ import {
   formatDateID,
   getCurrentMonthKey,
   getFileUrlFromKey,
+  getWalletTypeInfo,
+  useModalEntered,
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
@@ -34,13 +36,13 @@ import {
   DebtStatusBadge,
   TRANSACTION_TYPE_META,
   TransactionTypeBadge,
-  WALLET_TYPE_META,
 } from "@/components/uangku/stickers";
 import type {
   CoupleResponse,
   CoupleSpaceDetail,
   TransactionItem,
 } from "@/components/uangku/types";
+import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { NumberTicker } from "@/components/ui/number-ticker";
@@ -54,7 +56,7 @@ function getNetDebtText(space: CoupleSpaceDetail): string {
     !(netDebt.debtorUserId && netDebt.creditorUserId) ||
     netDebt.netAmount <= 0
   ) {
-    return "Sudah impas! Tidak ada sisa Patungan yang belum lunas.";
+    return "Sudah impas! Tidak ada sisa patungan yang belum lunas.";
   }
   const debtor =
     space.members.find((m) => m.userId === netDebt.debtorUserId)?.user.name ??
@@ -76,37 +78,55 @@ function CoupleUnpairModal({
   spaceName: string;
   unpairing: boolean;
 }) {
+  const entered = useModalEntered(true);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !unpairing) {
+        onCancel();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [unpairing, onCancel]);
+
   return (
     <div
+      aria-labelledby="unpair-modal-title"
       aria-modal="true"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4"
+      className={`t-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 ${entered ? "is-open" : ""}`}
       data-testid="couple-unpair-modal"
       role="dialog"
     >
-      <div className="sticker-card-lg w-full max-w-md overflow-hidden rounded-3xl bg-[#222226]">
+      <div
+        className={`t-modal sticker-card-lg max-h-[92vh] w-full max-w-md overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+      >
         <div className="bg-stripe-orange border-b-[2.5px] border-[#111111] px-5 py-4 text-white">
-          <h3 className="font-display text-xl font-bold">
+          <h3
+            className="font-display text-xl font-bold"
+            id="unpair-modal-title"
+          >
             Keluar dari Ruang Pasangan?
           </h3>
         </div>
-        <div className="space-y-4 p-5">
+        <div className="space-y-4 overflow-y-auto overscroll-contain p-5">
           <p className="text-sm leading-relaxed text-[#E2DFEB]">
             Ruang <strong>{spaceName}</strong> akan dipindahkan ke{" "}
             <strong>Arsip Ruang Pasangan</strong> (status baca-saja).
           </p>
           <ul className="space-y-1.5 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5 text-xs text-[#C8C3D6]">
             <li>
-              • Riwayat Transaksi bersama & Dompet Bersama tidak dihapus dan
+              • Riwayat transaksi bersama dan dompet bersama tidak dihapus dan
               tetap dapat dibaca oleh kedua akun.
             </li>
             <li>
-              • Sisa Hutang & Piutang yang belum lunas tetap terlihat dan dapat
-              dilunasi secara manual satu arah.
+              • Sisa hutang dan piutang yang belum lunas tetap terlihat dan
+              dapat dilunasi secara manual satu arah.
             </li>
           </ul>
           <div className="flex justify-end gap-2.5">
             <button
-              className="sticker-btn rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={unpairing}
               onClick={onCancel}
               type="button"
@@ -114,19 +134,95 @@ function CoupleUnpairModal({
               Batal
             </button>
             <button
-              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#E85D26] px-5 py-2 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#E85D26] px-5 py-2 text-xs font-extrabold text-[#111111]"
               data-testid="couple-unpair-confirm-btn"
               disabled={unpairing}
               onClick={onConfirm}
               type="button"
             >
               {unpairing ? <Spinner size={13} /> : null}
-              Ya, Arsipkan & Keluar
+              <span>Arsipkan & Keluar</span>
             </button>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function CoupleSharedTransactionRow({ tx }: { tx: TransactionItem }) {
+  const meta = TRANSACTION_TYPE_META[tx.type];
+  const isPatungan = tx.splitMode === "EQUAL" || tx.splitMode === "CUSTOM";
+  const isEachPays = tx.splitMode === "EACH_PAYS";
+  const hasShares =
+    (isPatungan || isEachPays) &&
+    tx.payerShareAmount !== null &&
+    tx.partnerShareAmount !== null;
+
+  return (
+    <li className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] px-4 py-3 sm:flex-row sm:items-start">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-bold text-[#FAF8F4]">
+          {tx.description}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#A8A4B3]">
+          <span>
+            {formatDateID(tx.date)} · Dicatat oleh{" "}
+            <strong className="text-[#FAF8F4]">
+              {tx.user?.name ?? "Pasangan"}
+            </strong>
+          </span>
+          {tx.wallet ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#D8D4E3]">
+              <WalletIcon
+                icon={tx.wallet.icon}
+                size="xs"
+                type={tx.wallet.type}
+              />
+              <span>{tx.wallet.name}</span>
+            </span>
+          ) : null}
+          {isEachPays && tx.partnerWallet ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#D8D4E3]">
+              <WalletIcon
+                icon={tx.partnerWallet.icon}
+                size="xs"
+                type={tx.partnerWallet.type}
+              />
+              <span>{tx.partnerWallet.name}</span>
+            </span>
+          ) : null}
+        </div>
+        {hasShares ? (
+          <p className="font-mono-code mt-1 text-[11px] text-[#FFD54F]">
+            Porsi pembayar {formatIDR(tx.payerShareAmount ?? 0)} · Porsi
+            pasangan {formatIDR(tx.partnerShareAmount ?? 0)}
+            {isEachPays ? " · Potong dompet berdua" : ""}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <span
+          className={`font-display text-base font-bold tabular-nums ${meta.textOnDark}`}
+        >
+          {meta.sign}
+          {formatIDR(tx.amount)}
+        </span>
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <TransactionTypeBadge isPatungan={isPatungan} type={tx.type} />
+          {isEachPays ? (
+            <span
+              className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+              data-testid={`couple-each-pays-badge-${tx.id}`}
+            >
+              Bayar Masing-Masing
+            </span>
+          ) : null}
+          <DebtStatusBadge status={tx.debtStatus} />
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -226,7 +322,10 @@ function CouplePageContent() {
     return (
       <div className="space-y-6" data-testid="couple-page">
         {error ? (
-          <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+          <div
+            className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+            role="alert"
+          >
             {error}
           </div>
         ) : null}
@@ -268,7 +367,10 @@ function CouplePageContent() {
   return (
     <div className="space-y-6" data-testid="couple-page">
       {error ? (
-        <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+        <div
+          className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+          role="alert"
+        >
           {error}
         </div>
       ) : null}
@@ -279,11 +381,11 @@ function CouplePageContent() {
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="bg-stripe-mint inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
-                <Users className="h-3.5 w-3.5" />
-                Ruang Pasangan Aktif
+                <Users aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Ruang Pasangan Aktif</span>
               </span>
               <button
-                className="sticker-btn font-mono-code inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-0.5 text-xs font-bold text-[#111111]"
+                className="sticker-btn t-btn font-mono-code inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-0.5 text-xs font-bold text-[#111111]"
                 data-testid="couple-invite-code-copy"
                 onClick={() => void handleCopyCode(activeSpace.inviteCode)}
                 title="Salin kode undangan"
@@ -291,9 +393,12 @@ function CouplePageContent() {
               >
                 <span>Kode: {activeSpace.inviteCode}</span>
                 {copiedCode ? (
-                  <Check className="h-3.5 w-3.5 text-[#1E8A4F]" />
+                  <Check
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-[#1E8A4F]"
+                  />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
                 )}
               </button>
             </div>
@@ -305,7 +410,6 @@ function CouplePageContent() {
               {activeSpace.name}
             </h1>
 
-            {/* Paired Members */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               {activeSpace.members.map((member) => (
                 <div
@@ -327,7 +431,7 @@ function CouplePageContent() {
                   </span>
                 </div>
               ))}
-              {!hasPartner && (
+              {hasPartner ? null : (
                 <span className="rounded-full border-2 border-dashed border-[#FFD54F] px-3 py-1 text-xs font-bold text-[#FFD54F]">
                   Menunggu pasangan bergabung pakai kode{" "}
                   {activeSpace.inviteCode}
@@ -338,52 +442,70 @@ function CouplePageContent() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <MonthPicker month={month} onChange={setMonth} />
-            {hasPartner && (
-              <button
-                className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
-                data-testid="couple-add-patungan-btn"
-                onClick={() =>
-                  openTransactionModal({
-                    type: "EXPENSE",
-                    enablePatungan: true,
-                    coupleSpaceId: activeSpace.id,
-                  })
-                }
-                type="button"
-              >
-                <Plus className="h-4 w-4" />
-                Catat Patungan
-              </button>
-            )}
+            {hasPartner ? (
+              <>
+                <button
+                  className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                  data-testid="couple-add-each-pays-btn"
+                  onClick={() =>
+                    openTransactionModal({
+                      type: "EXPENSE",
+                      coupleMode: "EACH_PAYS",
+                      coupleSpaceId: activeSpace.id,
+                    })
+                  }
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  <span>Bayar Masing-Masing</span>
+                </button>
+                <button
+                  className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                  data-testid="couple-add-patungan-btn"
+                  onClick={() =>
+                    openTransactionModal({
+                      type: "EXPENSE",
+                      enablePatungan: true,
+                      coupleMode: "TALANGI",
+                      coupleSpaceId: activeSpace.id,
+                    })
+                  }
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  <span>Catat Patungan</span>
+                </button>
+              </>
+            ) : null}
             <button
-              className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#E85D26] px-4 py-2 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#E85D26] px-4 py-2 text-xs font-extrabold text-[#111111]"
               data-testid="couple-unpair-open-btn"
               onClick={() => setUnpairOpen(true)}
               type="button"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              Keluar (Unpair)
+              <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Keluar (Unpair)</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* High-Visibility Konfirmasi Pelunasan Banner (Creditor View) */}
-      {incomingConfirmations.length > 0 && (
+      {/* High-Visibility Konfirmasi Pelunasan Banner */}
+      {incomingConfirmations.length > 0 ? (
         <section
           className="sticker-card bg-stripe-yellow rounded-3xl p-5 text-[#111111]"
           data-testid="couple-pending-confirmations-banner"
         >
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] text-white">
-              <BellRing className="h-4 w-4" />
+              <BellRing aria-hidden="true" className="h-4 w-4" />
             </span>
             <div>
               <h2 className="font-display text-xl font-bold">
                 Permintaan Konfirmasi Pelunasan ({incomingConfirmations.length})
               </h2>
               <p className="text-xs font-bold">
-                Pasanganmu sudah menandai pembayaran. Pilih Dompet penerima lalu
+                Pasanganmu sudah menandai pembayaran. Pilih dompet penerima lalu
                 klik Konfirmasi Terima agar saldo keduanya diperbarui.
               </p>
             </div>
@@ -414,16 +536,16 @@ function CouplePageContent() {
                 <div className="flex flex-wrap items-center gap-2">
                   {tx.settlementProofKey ? (
                     <button
-                      className="sticker-btn inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
+                      className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
                       onClick={() => setPreviewKey(tx.settlementProofKey)}
                       type="button"
                     >
-                      <ImageIcon className="h-3.5 w-3.5" />
-                      Lihat Bukti
+                      <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>Lihat Bukti</span>
                     </button>
                   ) : null}
                   <button
-                    className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                    className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
                     data-testid={`confirm-receive-btn-${tx.id}`}
                     onClick={() => {
                       setSettleMode("CONFIRM");
@@ -431,34 +553,34 @@ function CouplePageContent() {
                     }}
                     type="button"
                   >
-                    <ShieldCheck className="h-4 w-4" />
-                    Konfirmasi Terima
+                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                    <span>Konfirmasi Terima</span>
                   </button>
                 </div>
               </div>
             ))}
           </div>
         </section>
-      )}
+      ) : null}
 
       {/* Outgoing Pending Confirmations Info */}
-      {outgoingConfirmations.length > 0 && (
+      {outgoingConfirmations.length > 0 ? (
         <div className="sticker-card-sm rounded-2xl bg-[#2E2744] px-4 py-3 text-xs font-semibold text-[#EAE4FA]">
           Kamu punya <strong>{outgoingConfirmations.length}</strong> pelunasan
           yang sedang menunggu <strong>Konfirmasi Terima</strong> dari
-          pasanganmu. Saldo Dompet baru berubah setelah pasangan mengonfirmasi.
+          pasanganmu. Saldo dompet baru berubah setelah pasangan mengonfirmasi.
         </div>
-      )}
+      ) : null}
 
-      {/* 3 Hero Couple KPIs (Zero Double-Count!) */}
+      {/* 3 Hero Couple KPIs */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div
           className="sticker-card bg-batik-kawung rounded-3xl p-5 text-[#111111]"
           data-testid="couple-total-shared-balance-card"
         >
           <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-0.5 text-xs font-extrabold">
-            <Wallet className="h-3.5 w-3.5" />
-            Total Uang Bersama
+            <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Total Uang Bersama</span>
           </span>
           <div
             className="font-display mt-4 text-3xl font-bold tabular-nums sm:text-4xl"
@@ -471,8 +593,8 @@ function CouplePageContent() {
             />
           </div>
           <p className="mt-1.5 text-xs font-semibold text-[#2E291C]">
-            Gabungan Dompet Bersama + Dompet pribadi yang dibagikan (tanpa
-            hitung ganda).
+            Gabungan dompet bersama dan dompet pribadi yang dibagikan tanpa
+            hitung ganda.
           </p>
         </div>
 
@@ -490,7 +612,8 @@ function CouplePageContent() {
             {formatIDR(activeSpace.summary.totalSharedExpense)}
           </p>
           <p className="mt-1.5 text-xs font-semibold text-[#2D1106]">
-            Setiap Patungan dihitung tepat 1x sesuai nominal transaksi.
+            Setiap pengeluaran bersama dihitung tepat satu kali sesuai nominal
+            transaksi.
           </p>
         </div>
 
@@ -501,8 +624,8 @@ function CouplePageContent() {
           data-testid="couple-net-debt-card"
         >
           <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-0.5 text-xs font-extrabold">
-            <Scale className="h-3.5 w-3.5" />
-            Status Patungan Bersih
+            <Scale aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Status Patungan Bersih</span>
           </span>
           <p
             className="font-display mt-4 text-xl leading-snug font-bold sm:text-2xl"
@@ -511,7 +634,8 @@ function CouplePageContent() {
             {netDebtSentence}
           </p>
           <p className="mt-1.5 text-xs font-semibold opacity-85">
-            Otomatis terhitung dari seluruh Patungan & Hutang-Piutang pasangan.
+            Otomatis terhitung dari seluruh patungan dan hutang-piutang
+            pasangan.
           </p>
         </div>
       </div>
@@ -523,7 +647,7 @@ function CouplePageContent() {
             Perbandingan Pengeluaran Pasangan
           </h2>
           <p className="mb-4 text-xs text-[#A8A4B3]">
-            Siapa yang membayar di awal vs porsi beban efektif masing-masing
+            Siapa yang membayar di awal dibanding porsi beban masing-masing
           </p>
           <CoupleComparisonBars
             effectiveShareByMember={activeSpace.summary.effectiveShareByMember}
@@ -540,7 +664,7 @@ function CouplePageContent() {
               </h2>
               <p className="text-xs text-[#A8A4B3]">
                 Pihak yang berhutang dapat klik Tandai Sudah Bayar dengan
-                Konfirmasi Pelunasan dua arah
+                konfirmasi pelunasan dua arah
               </p>
             </div>
           </div>
@@ -548,7 +672,7 @@ function CouplePageContent() {
           {activeSpace.unsettledObligations.length === 0 ? (
             <div className="uangku-empty">
               <EmptyState
-                text="Semua Patungan & Hutang-Piutang antar pasangan sudah lunas!"
+                text="Semua patungan dan hutang-piutang antar pasangan sudah lunas."
                 title="Tidak ada kewajiban belum lunas"
               />
             </div>
@@ -592,7 +716,7 @@ function CouplePageContent() {
 
                         {canMarkPaid ? (
                           <button
-                            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                            className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
                             data-testid={`couple-mark-paid-btn-${tx.id}`}
                             onClick={() => {
                               setSettleMode("MARK_PAID");
@@ -600,14 +724,17 @@ function CouplePageContent() {
                             }}
                             type="button"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Tandai Sudah Bayar
+                            <CheckCircle2
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5"
+                            />
+                            <span>Tandai Sudah Bayar</span>
                           </button>
                         ) : null}
 
                         {canConfirm ? (
                           <button
-                            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                            className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
                             data-testid={`couple-confirm-btn-${tx.id}`}
                             onClick={() => {
                               setSettleMode("CONFIRM");
@@ -615,8 +742,11 @@ function CouplePageContent() {
                             }}
                             type="button"
                           >
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            Konfirmasi Terima
+                            <ShieldCheck
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5"
+                            />
+                            <span>Konfirmasi Terima</span>
                           </button>
                         ) : null}
                       </div>
@@ -635,40 +765,39 @@ function CouplePageContent() {
             Dompet Bersama & Dibagikan
           </h2>
           <p className="mb-4 text-xs text-[#A8A4B3]">
-            Seluruh Dompet yang masuk dalam hitungan Total Uang Bersama
+            Seluruh dompet yang masuk dalam hitungan Total Uang Bersama
           </p>
 
           {activeSpace.wallets.length === 0 ? (
             <p className="text-xs text-[#A8A4B3]">
-              Belum ada Dompet Bersama atau Dompet yang dibagikan.
+              Belum ada dompet bersama atau dompet yang dibagikan.
             </p>
           ) : (
             <div className="space-y-2.5">
               {activeSpace.wallets.map((w) => {
-                const meta = WALLET_TYPE_META[w.type];
+                const meta = getWalletTypeInfo(w.type);
                 return (
                   <div
                     className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#1E1C36] p-3.5"
                     key={w.id}
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className="h-3 w-3 rounded-full border border-[#111111]"
-                          style={{ backgroundColor: w.color || meta.accent }}
-                        />
-                        <p className="truncate text-sm font-bold text-[#FAF8F4]">
-                          {w.name}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <WalletIcon icon={w.icon} size="sm" type={w.type} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-bold text-[#FAF8F4]">
+                            {w.name}
+                          </p>
+                          <span className="font-mono-code rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
+                            {meta.code}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#A8A4B3]">
+                          {w.type === "SHARED"
+                            ? "Dompet Bersama"
+                            : `Dibagikan oleh ${w.user?.name ?? "Pasangan"}`}
                         </p>
-                        <span className="font-mono-code rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
-                          {meta.code}
-                        </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#A8A4B3]">
-                        {w.type === "SHARED"
-                          ? "Dompet Bersama"
-                          : `Dibagikan oleh ${w.user?.name ?? "Pasangan"}`}
-                      </p>
                     </div>
                     <span className="font-display shrink-0 text-base font-bold text-[#FFD54F] tabular-nums">
                       {formatIDR(w.balance)}
@@ -685,71 +814,27 @@ function CouplePageContent() {
             Transaksi Bersama
           </h2>
           <p className="mb-4 text-xs text-[#A8A4B3]">
-            Aktivitas Patungan & Dompet Bersama di bulan ini
+            Aktivitas patungan, bayar masing-masing, dan dompet bersama bulan
+            ini
           </p>
 
           {activeSpace.transactions.length === 0 ? (
             <div className="uangku-empty">
               <EmptyState
-                text="Klik Catat Patungan di atas atau gunakan Catatan Suara AI untuk mencatat transaksi bersama."
+                text="Pilih Catat Patungan, Bayar Masing-Masing, atau gunakan Catat Suara untuk mencatat transaksi bersama."
                 title="Belum ada Transaksi Bersama"
               />
             </div>
           ) : (
             <ul className="space-y-2.5">
-              {activeSpace.transactions.map((tx) => {
-                const meta = TRANSACTION_TYPE_META[tx.type];
-                const isPatungan =
-                  tx.splitMode === "EQUAL" || tx.splitMode === "CUSTOM";
-                return (
-                  <li
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] px-4 py-3"
-                    key={tx.id}
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#FAF8F4]">
-                        {tx.description}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#A8A4B3]">
-                        {formatDateID(tx.date)} · Dicatat oleh{" "}
-                        <strong className="text-[#FAF8F4]">
-                          {tx.user?.name ?? "Pasangan"}
-                        </strong>
-                        {tx.wallet ? ` · ${tx.wallet.name}` : ""}
-                      </p>
-                      {isPatungan &&
-                      tx.payerShareAmount !== null &&
-                      tx.partnerShareAmount !== null ? (
-                        <p className="font-mono-code mt-1 text-[11px] text-[#FFD54F]">
-                          Porsi pembayar {formatIDR(tx.payerShareAmount)} ·
-                          Porsi pasangan {formatIDR(tx.partnerShareAmount)}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-col items-end gap-1">
-                      <span
-                        className={`font-display text-base font-bold tabular-nums ${meta.textOnDark}`}
-                      >
-                        {meta.sign}
-                        {formatIDR(tx.amount)}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <TransactionTypeBadge
-                          isPatungan={isPatungan}
-                          type={tx.type}
-                        />
-                        <DebtStatusBadge status={tx.debtStatus} />
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
+              {activeSpace.transactions.map((tx) => (
+                <CoupleSharedTransactionRow key={tx.id} tx={tx} />
+              ))}
             </ul>
           )}
         </section>
       </div>
 
-      {/* Archived Couple Spaces (if any from past) */}
       <CoupleArchiveSection
         archivedSpaces={archivedSpaces}
         currentUserId={currentUserId}
@@ -759,7 +844,6 @@ function CouplePageContent() {
         }}
       />
 
-      {/* Unpair Confirmation Modal */}
       {unpairOpen ? (
         <CoupleUnpairModal
           onCancel={() => setUnpairOpen(false)}
@@ -769,7 +853,6 @@ function CouplePageContent() {
         />
       ) : null}
 
-      {/* Settlement & Receipt Modals */}
       <SettleModal
         mode={settleMode}
         onClose={() => setSettleTx(null)}

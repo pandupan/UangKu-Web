@@ -448,6 +448,120 @@ describe("Patungan (Split Bill) & Two-Way Konfirmasi Pelunasan (PRD 3.4 Exact Sc
       netAmount: 50_000,
     });
   });
+
+  test("EACH_PAYS deducts both wallets directly with zero debt, accurate couple dashboard, and clean reversal", () => {
+    const coupleSpaceId = "space_1";
+    const userA = "user_a";
+    const userB = "user_b";
+
+    let balances: Record<string, number> = {
+      wallet_a: 1_000_000,
+      wallet_b: 1_000_000,
+    };
+
+    const split = calculatePatunganSplit(100_000, "EACH_PAYS");
+    expect(split).toEqual({
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+    });
+
+    const customEachPays = calculatePatunganSplit(
+      100_000,
+      "EACH_PAYS",
+      60_000,
+      40_000
+    );
+    expect(customEachPays).toEqual({
+      payerShareAmount: 60_000,
+      partnerShareAmount: 40_000,
+    });
+
+    expect(() =>
+      calculatePatunganSplit(100_000, "EACH_PAYS", 70_000, 50_000)
+    ).toThrow();
+
+    const eachPaysTx: TransactionAccountingInput = {
+      userId: userA,
+      walletId: "wallet_a",
+      partnerWalletId: "wallet_b",
+      coupleSpaceId,
+      isCoupleShared: true,
+      type: "EXPENSE",
+      amount: 100_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: split.payerShareAmount,
+      partnerShareAmount: split.partnerShareAmount,
+      counterpartyUserId: userB,
+    };
+
+    const creationDeltas = calculateCreationDeltas(eachPaysTx);
+    expect(creationDeltas).toEqual([
+      { walletId: "wallet_a", delta: -50_000 },
+      { walletId: "wallet_b", delta: -50_000 },
+    ]);
+
+    balances = applyWalletDeltas(balances, creationDeltas);
+    expect(balances).toEqual({
+      wallet_a: 950_000,
+      wallet_b: 950_000,
+    });
+
+    const wallets: WalletSnapshot[] = [
+      {
+        id: "wallet_a",
+        userId: userA,
+        type: "EWALLET",
+        balance: balances.wallet_a,
+        isSharedWithPartner: true,
+      },
+      {
+        id: "wallet_b",
+        userId: userB,
+        type: "INVESTMENT",
+        balance: balances.wallet_b,
+        isSharedWithPartner: true,
+      },
+    ];
+
+    const coupleSummary = calculateCoupleDashboardSummary({
+      coupleSpaceId,
+      memberIds: [userA, userB],
+      wallets,
+      transactions: [eachPaysTx],
+    });
+
+    expect(coupleSummary.totalSharedBalance).toBe(1_900_000);
+    expect(coupleSummary.totalSharedExpense).toBe(100_000);
+    expect(coupleSummary.paidByMember[userA]).toBe(50_000);
+    expect(coupleSummary.paidByMember[userB]).toBe(50_000);
+    expect(coupleSummary.effectiveShareByMember[userA]).toBe(50_000);
+    expect(coupleSummary.effectiveShareByMember[userB]).toBe(50_000);
+    expect(coupleSummary.netDebt).toEqual({
+      debtorUserId: null,
+      creditorUserId: null,
+      netAmount: 0,
+    });
+
+    // Personal cashflow counts each member's actual share
+    expect(calculatePersonalCashflow([eachPaysTx], userA).totalExpense).toBe(
+      50_000
+    );
+    expect(calculatePersonalCashflow([eachPaysTx], userB).totalExpense).toBe(
+      50_000
+    );
+
+    // Deleting/reversing refunds BOTH wallets cleanly
+    const reversalDeltas = calculateFullReversalDeltas(eachPaysTx);
+    expect(reversalDeltas).toEqual([
+      { walletId: "wallet_a", delta: 50_000 },
+      { walletId: "wallet_b", delta: 50_000 },
+    ]);
+    balances = applyWalletDeltas(balances, reversalDeltas);
+    expect(balances).toEqual({
+      wallet_a: 1_000_000,
+      wallet_b: 1_000_000,
+    });
+  });
 });
 
 describe("Budget Progress & Invite Codes", () => {

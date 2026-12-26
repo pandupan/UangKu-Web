@@ -18,6 +18,7 @@ import {
   parseTransactionDate,
   readJsonBody,
   requireSession,
+  resolvePartnerWalletForEachPays,
   serializeTransaction,
   TRANSACTION_INCLUDE,
 } from "@/lib/api-helpers";
@@ -105,11 +106,90 @@ function assertTransactionEditable(
   }
 }
 
-async function syncPatunganSplitOnPatch(params: {
+function pickShareInput(
+  parsedValue: number | null | undefined,
+  existingValue: number | null,
+  amountUnchanged: boolean
+): number | null | undefined {
+  if (parsedValue !== undefined) {
+    return parsedValue;
+  }
+  return amountUnchanged ? existingValue : undefined;
+}
+
+async function resolveEachPaysPatchState(params: {
+  activeSpace: Awaited<ReturnType<typeof getUserActiveCoupleSpace>>;
   existing: {
-    description: string;
-    id: string;
+    amount: number;
     partnerShareAmount: number | null;
+    partnerWalletId: string | null;
+    payerShareAmount: number | null;
+  };
+  nextAmount: number;
+  parsed: UpdateTransactionInput;
+  prisma: AppPrismaClient;
+}) {
+  const { activeSpace, existing, nextAmount, parsed, prisma } = params;
+  if (!activeSpace?.partner) {
+    throw new ApiError(
+      400,
+      "Ruang Pasangan aktif bersama pasangan diperlukan untuk mode bayar masing-masing."
+    );
+  }
+
+  const requestedPartnerWalletId =
+    parsed.partnerWalletId === undefined
+      ? existing.partnerWalletId
+      : parsed.partnerWalletId;
+
+  const partnerWalletId = await resolvePartnerWalletForEachPays(
+    prisma,
+    activeSpace.partner.id,
+    activeSpace.id,
+    requestedPartnerWalletId
+  );
+
+  const amountUnchanged = nextAmount === existing.amount;
+  const payerInput = pickShareInput(
+    parsed.payerShareAmount,
+    existing.payerShareAmount,
+    amountUnchanged
+  );
+  const partnerInput = pickShareInput(
+    parsed.partnerShareAmount,
+    existing.partnerShareAmount,
+    amountUnchanged
+  );
+
+  const split = calculatePatunganSplit(
+    nextAmount,
+    "EACH_PAYS",
+    payerInput,
+    partnerInput
+  );
+
+  return {
+    splitMode: "EACH_PAYS" as const,
+    payerShareAmount: split.payerShareAmount,
+    partnerShareAmount: split.partnerShareAmount,
+    partnerWalletId,
+    isCoupleShared: true,
+    coupleSpaceId: activeSpace.id,
+    counterpartyUserId: activeSpace.partner.id,
+    counterpartyName: activeSpace.partner.name,
+  };
+}
+
+function resolveNoChildrenPatchState(params: {
+  activeSpace: Awaited<ReturnType<typeof getUserActiveCoupleSpace>>;
+  existing: {
+    amount: number;
+    coupleSpaceId: string | null;
+    counterpartyName: string | null;
+    counterpartyUserId: string | null;
+    isCoupleShared: boolean;
+    partnerShareAmount: number | null;
+    partnerWalletId: string | null;
     payerShareAmount: number | null;
     splitMode: SplitModeValue | null;
   };
@@ -118,21 +198,76 @@ async function syncPatunganSplitOnPatch(params: {
   parsed: UpdateTransactionInput;
   prisma: AppPrismaClient;
 }) {
-  const { existing, nextAmount, nextType, parsed, prisma } = params;
+  const { activeSpace, existing, nextAmount, nextType, parsed, prisma } =
+    params;
+  const requestedSplitMode =
+    nextType === "EXPENSE"
+      ? (parsed.splitMode ?? existing.splitMode ?? "NONE")
+      : null;
+
+  if (nextType === "EXPENSE" && requestedSplitMode === "EACH_PAYS") {
+    return resolveEachPaysPatchState({
+      activeSpace,
+      existing,
+      nextAmount,
+      parsed,
+      prisma,
+    });
+  }
+
+  return Promise.resolve({
+    splitMode: requestedSplitMode,
+    payerShareAmount: null,
+    partnerShareAmount: null,
+    partnerWalletId: null,
+    isCoupleShared:
+      parsed.isCoupleShared === undefined
+        ? existing.isCoupleShared
+        : parsed.isCoupleShared,
+    coupleSpaceId: existing.coupleSpaceId,
+    counterpartyUserId: existing.counterpartyUserId,
+    counterpartyName:
+      parsed.counterpartyName === undefined
+        ? existing.counterpartyName
+        : parsed.counterpartyName,
+  });
+}
+
+async function syncPatunganSplitOnPatch(params: {
+  activeSpace: Awaited<ReturnType<typeof getUserActiveCoupleSpace>>;
+  existing: {
+    amount: number;
+    coupleSpaceId: string | null;
+    counterpartyName: string | null;
+    counterpartyUserId: string | null;
+    description: string;
+    id: string;
+    isCoupleShared: boolean;
+    partnerShareAmount: number | null;
+    partnerWalletId: string | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
+  };
+  nextAmount: number;
+  nextType: string;
+  parsed: UpdateTransactionInput;
+  prisma: AppPrismaClient;
+}) {
+  const { activeSpace, existing, nextAmount, nextType, parsed, prisma } =
+    params;
   const linkedChildren = await prisma.transaction.findMany({
     where: { linkedTransactionId: existing.id },
   });
 
   if (linkedChildren.length === 0) {
-    const fallbackSplitMode =
-      nextType === "EXPENSE"
-        ? (parsed.splitMode ?? existing.splitMode ?? "NONE")
-        : null;
-    return {
-      splitMode: fallbackSplitMode,
-      payerShareAmount: existing.payerShareAmount,
-      partnerShareAmount: existing.partnerShareAmount,
-    };
+    return resolveNoChildrenPatchState({
+      activeSpace,
+      existing,
+      nextAmount,
+      nextType,
+      parsed,
+      prisma,
+    });
   }
 
   if (linkedChildren.some((child) => child.debtStatus !== "UNPAID")) {
@@ -180,6 +315,14 @@ async function syncPatunganSplitOnPatch(params: {
     splitMode: nextSplitMode,
     payerShareAmount,
     partnerShareAmount,
+    partnerWalletId: null,
+    isCoupleShared: true,
+    coupleSpaceId: existing.coupleSpaceId,
+    counterpartyUserId: existing.counterpartyUserId,
+    counterpartyName:
+      parsed.counterpartyName === undefined
+        ? existing.counterpartyName
+        : parsed.counterpartyName,
   };
 }
 
@@ -253,10 +396,23 @@ export async function PATCH(
       );
     }
 
+    const splitState = await syncPatunganSplitOnPatch({
+      prisma,
+      activeSpace,
+      existing,
+      parsed,
+      nextType,
+      nextAmount,
+    });
+
     const oldDeltas = calculateCreationDeltas({
       userId: existing.userId,
       walletId: existing.walletId,
       targetWalletId: existing.targetWalletId,
+      partnerWalletId: existing.partnerWalletId,
+      splitMode: existing.splitMode,
+      payerShareAmount: existing.payerShareAmount,
+      partnerShareAmount: existing.partnerShareAmount,
       type: existing.type,
       amount: existing.amount,
       linkedTransactionId: existing.linkedTransactionId,
@@ -266,17 +422,13 @@ export async function PATCH(
       userId: existing.userId,
       walletId: nextType === "DEBT" ? null : nextWalletId,
       targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
+      partnerWalletId: splitState.partnerWalletId,
+      splitMode: splitState.splitMode,
+      payerShareAmount: splitState.payerShareAmount,
+      partnerShareAmount: splitState.partnerShareAmount,
       type: nextType,
       amount: nextAmount,
       linkedTransactionId: existing.linkedTransactionId,
-    });
-
-    const splitState = await syncPatunganSplitOnPatch({
-      prisma,
-      existing,
-      parsed,
-      nextType,
-      nextAmount,
     });
 
     const updated = await prisma.transaction.update({
@@ -288,22 +440,19 @@ export async function PATCH(
         date: parsed.date ? parseTransactionDate(parsed.date) : existing.date,
         walletId: nextType === "DEBT" ? null : nextWalletId,
         targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
+        partnerWalletId: splitState.partnerWalletId,
         categoryId: nextType === "TRANSFER" ? null : nextCategoryId,
+        coupleSpaceId: splitState.coupleSpaceId,
         receiptKey:
           parsed.receiptKey === undefined
             ? existing.receiptKey
             : parsed.receiptKey,
-        isCoupleShared:
-          parsed.isCoupleShared === undefined
-            ? existing.isCoupleShared
-            : parsed.isCoupleShared,
+        isCoupleShared: splitState.isCoupleShared,
         splitMode: splitState.splitMode,
         payerShareAmount: splitState.payerShareAmount,
         partnerShareAmount: splitState.partnerShareAmount,
-        counterpartyName:
-          parsed.counterpartyName === undefined
-            ? existing.counterpartyName
-            : parsed.counterpartyName,
+        counterpartyUserId: splitState.counterpartyUserId,
+        counterpartyName: splitState.counterpartyName,
       },
       include: TRANSACTION_INCLUDE,
     });
@@ -378,7 +527,11 @@ export async function DELETE(
           userId: record.userId,
           walletId: record.walletId,
           targetWalletId: record.targetWalletId,
+          partnerWalletId: record.partnerWalletId,
           settlementWalletId: record.settlementWalletId,
+          splitMode: record.splitMode,
+          payerShareAmount: record.payerShareAmount,
+          partnerShareAmount: record.partnerShareAmount,
           type: record.type,
           amount: record.amount,
           debtStatus: record.debtStatus,

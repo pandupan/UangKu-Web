@@ -25,9 +25,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "UangKU — Catatan Keuangan Pribadi & Pasangan",
+  title: "UangKU: Catatan Keuangan Pribadi & Pasangan",
   description:
-    "Aplikasi pencatatan keuangan pribadi dan pasangan berbahasa Indonesia berbasis catatan suara AI, multi-dompet, hutang-piutang, dan ruang pasangan.",
+    "Aplikasi pencatatan keuangan pribadi dan pasangan berbahasa Indonesia lewat catatan suara, multi-dompet, hutang-piutang, dan ruang pasangan.",
 };
 
 export default function RootLayout({

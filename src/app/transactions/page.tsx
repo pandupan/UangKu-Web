@@ -2,6 +2,7 @@
 
 import {
   CheckCircle2,
+  Download,
   Image as ImageIcon,
   Mic,
   Pencil,
@@ -19,10 +20,13 @@ import {
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
+import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
 import type { SettleModalMode } from "@/components/uangku/settle-modal";
 import { SettleModal } from "@/components/uangku/settle-modal";
+import type { StickerSelectOption } from "@/components/uangku/sticker-select";
+import { StickerSelect } from "@/components/uangku/sticker-select";
 import {
   DebtStatusBadge,
   DomainIcon,
@@ -30,6 +34,7 @@ import {
   TransactionTypeBadge,
 } from "@/components/uangku/stickers";
 import type { TransactionItem } from "@/components/uangku/types";
+import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
@@ -79,24 +84,6 @@ function resolveSettleAction(
   return { mode: "SETTLE_EXTERNAL", label: "Tandai Lunas" };
 }
 
-function buildTransactionMetaLine(tx: TransactionItem): string {
-  const parts = [formatDateID(tx.date)];
-  if (tx.wallet) {
-    const flow = tx.targetWallet
-      ? `${tx.wallet.name} → ${tx.targetWallet.name}`
-      : tx.wallet.name;
-    parts.push(flow);
-  }
-  if (tx.category) {
-    parts.push(tx.category.name);
-  }
-  const counterpartyLabel = tx.counterpartyUser?.name ?? tx.counterpartyName;
-  if (counterpartyLabel) {
-    parts.push(`Pihak: ${counterpartyLabel}`);
-  }
-  return parts.join(" · ");
-}
-
 function TransactionRowActions({
   tx,
   isOwner,
@@ -122,19 +109,19 @@ function TransactionRowActions({
     <div className="flex flex-wrap items-center gap-1.5">
       {attachmentKey ? (
         <button
-          className="sticker-btn inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
+          className="sticker-btn t-btn inline-flex min-h-8 items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
           data-testid={`tx-view-receipt-${tx.id}`}
           onClick={() => onPreviewAttachment(attachmentKey)}
           type="button"
         >
-          <ImageIcon className="h-3.5 w-3.5" />
-          Bukti
+          <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Bukti</span>
         </button>
       ) : null}
 
       {settleAction ? (
         <button
-          className={`sticker-btn inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
+          className={`sticker-btn t-btn inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
             settleAction.mode === "MARK_PAID" ? "bg-[#FFD54F]" : "bg-[#8AE8A8]"
           }`}
           data-testid={`tx-settle-btn-${tx.id}`}
@@ -142,30 +129,30 @@ function TransactionRowActions({
           type="button"
         >
           {settleAction.mode === "CONFIRM" ? (
-            <ShieldCheck className="h-3.5 w-3.5" />
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
           ) : (
-            <CheckCircle2 className="h-3.5 w-3.5" />
+            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
           )}
-          {settleAction.label}
+          <span>{settleAction.label}</span>
         </button>
       ) : null}
 
       {isOwner && !tx.linkedTransactionId ? (
         <button
           aria-label={`Edit ${tx.description}`}
-          className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+          className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
           data-testid={`tx-edit-btn-${tx.id}`}
           onClick={() => onEdit(tx)}
           type="button"
         >
-          <Pencil className="h-3.5 w-3.5" />
+          <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       ) : null}
 
       {isOwner ? (
         <button
           aria-label={`Hapus ${tx.description}`}
-          className="sticker-btn flex h-7 w-7 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
           data-testid={`tx-delete-btn-${tx.id}`}
           disabled={deleting}
           onClick={() => onDelete(tx)}
@@ -174,10 +161,54 @@ function TransactionRowActions({
           {deleting ? (
             <Spinner size={12} />
           ) : (
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           )}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function TransactionWalletMeta({
+  tx,
+  isEachPays,
+}: {
+  isEachPays: boolean;
+  tx: TransactionItem;
+}) {
+  const counterpartyLabel = tx.counterpartyUser?.name ?? tx.counterpartyName;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A8A4B3]">
+      <span>{formatDateID(tx.date)}</span>
+      {tx.wallet ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
+          <WalletIcon icon={tx.wallet.icon} size="xs" type={tx.wallet.type} />
+          <span>{tx.wallet.name}</span>
+          {tx.targetWallet ? (
+            <>
+              <span aria-hidden="true">→</span>
+              <WalletIcon
+                icon={tx.targetWallet.icon}
+                size="xs"
+                type={tx.targetWallet.type}
+              />
+              <span>{tx.targetWallet.name}</span>
+            </>
+          ) : null}
+        </span>
+      ) : null}
+      {isEachPays && tx.partnerWallet ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
+          <WalletIcon
+            icon={tx.partnerWallet.icon}
+            size="xs"
+            type={tx.partnerWallet.type}
+          />
+          <span>{tx.partnerWallet.name}</span>
+        </span>
+      ) : null}
+      {tx.category ? <span>· {tx.category.name}</span> : null}
+      {counterpartyLabel ? <span>· Pihak: {counterpartyLabel}</span> : null}
     </div>
   );
 }
@@ -203,6 +234,7 @@ function TransactionRow({
 }) {
   const meta = TRANSACTION_TYPE_META[tx.type];
   const isPatungan = tx.splitMode === "EQUAL" || tx.splitMode === "CUSTOM";
+  const isEachPays = tx.splitMode === "EACH_PAYS";
   const settleAction = resolveSettleAction(
     tx,
     currentUserId,
@@ -211,7 +243,7 @@ function TransactionRow({
   const isOwner = tx.userId === currentUserId;
   const attachmentKey = tx.receiptKey ?? tx.settlementProofKey;
   const showShares =
-    isPatungan &&
+    (isPatungan || isEachPays) &&
     tx.payerShareAmount !== null &&
     tx.partnerShareAmount !== null;
 
@@ -233,27 +265,31 @@ function TransactionRow({
           />
         </span>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1.5">
           <p className="text-sm font-bold text-[#FAF8F4]">{tx.description}</p>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <TransactionTypeBadge isPatungan={isPatungan} type={tx.type} />
+            {isEachPays ? (
+              <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+                Bayar Masing-Masing
+              </span>
+            ) : null}
             <DebtStatusBadge status={tx.debtStatus} />
-            {tx.isCoupleShared && !isPatungan ? (
+            {tx.isCoupleShared && !(isPatungan || isEachPays) ? (
               <span className="rounded-full border border-[#111111] bg-[#C4B5FD] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
                 Bersama
               </span>
             ) : null}
           </div>
 
-          <p className="text-xs text-[#A8A4B3]">
-            {buildTransactionMetaLine(tx)}
-          </p>
+          <TransactionWalletMeta isEachPays={isEachPays} tx={tx} />
 
           {showShares ? (
             <p className="font-mono-code text-[11px] text-[#FFD54F]">
               Porsi pembayar {formatIDR(tx.payerShareAmount ?? 0)} · Porsi
               pasangan {formatIDR(tx.partnerShareAmount ?? 0)}
+              {isEachPays ? " · Potong dompet berdua" : ""}
             </p>
           ) : null}
         </div>
@@ -300,6 +336,7 @@ function TransactionsContent() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [coupleOnly, setCoupleOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
 
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -310,6 +347,34 @@ function TransactionsContent() {
   const [settleMode, setSettleMode] =
     useState<SettleModalMode>("SETTLE_EXTERNAL");
   const [previewKey, setPreviewKey] = useState<string | null>(null);
+
+  const walletFilterOptions = useMemo<StickerSelectOption[]>(
+    () => [
+      { value: "", label: "Semua Dompet" },
+      ...wallets
+        .filter((w) => !w.isArchived)
+        .map((w) => ({
+          value: w.id,
+          label: w.name,
+          subtitle: formatIDR(w.balance),
+          icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
+        })),
+    ],
+    [wallets]
+  );
+
+  const categoryFilterOptions = useMemo<StickerSelectOption[]>(
+    () => [
+      { value: "", label: "Semua Kategori" },
+      ...categories.map((c) => ({
+        value: c.id,
+        label: c.name,
+        subtitle: c.kind === "INCOME" ? "Pemasukan" : "Pengeluaran",
+        colorDot: c.color,
+      })),
+    ],
+    [categories]
+  );
 
   const queryUrl = useMemo(() => {
     const params = new URLSearchParams();
@@ -344,7 +409,7 @@ function TransactionsContent() {
       setTransactions(res.transactions);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal memuat daftar Transaksi."
+        err instanceof Error ? err.message : "Gagal memuat daftar transaksi."
       );
     } finally {
       setLoading(false);
@@ -371,7 +436,7 @@ function TransactionsContent() {
       await loadTransactions();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal menghapus Transaksi."
+        err instanceof Error ? err.message : "Gagal menghapus transaksi."
       );
     } finally {
       setDeletingId(null);
@@ -398,14 +463,14 @@ function TransactionsContent() {
           <EmptyState
             action={
               <button
-                className="sticker-btn rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                className="sticker-btn t-btn rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
                 onClick={() => openTransactionModal()}
                 type="button"
               >
                 + Catat Transaksi
               </button>
             }
-            text="Tidak ada Transaksi yang cocok dengan filter saat ini."
+            text="Tidak ada transaksi yang cocok dengan filter saat ini."
             title="Belum ada Transaksi"
           />
         </div>
@@ -449,21 +514,30 @@ function TransactionsContent() {
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthPicker allowAll month={month} onChange={setMonth} />
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            data-testid="open-export-btn"
+            onClick={() => setExportOpen(true)}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-4 w-4" />
+            <span>Ekspor Data</span>
+          </button>
+          <button
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="transactions-add-btn"
             onClick={() => openTransactionModal()}
             type="button"
           >
-            <Plus className="h-4 w-4" />
-            Catat Manual
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            <span>Catat Manual</span>
           </button>
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
             onClick={openVoiceModal}
             type="button"
           >
-            <Mic className="h-4 w-4 text-[#FFD54F]" />
-            Catat Suara
+            <Mic aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+            <span>Catat Suara</span>
           </button>
         </div>
       </div>
@@ -475,7 +549,7 @@ function TransactionsContent() {
             const active = activeFilter === pill.id;
             return (
               <button
-                className={`sticker-btn rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
                   active
                     ? "bg-[#FFD54F] text-[#111111]"
                     : "bg-[#161618] text-[#FAF8F4]"
@@ -492,7 +566,7 @@ function TransactionsContent() {
 
           {activeCoupleSpace ? (
             <button
-              className={`sticker-btn rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+              className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
                 coupleOnly
                   ? "bg-[#A78BFA] text-[#111111]"
                   : "bg-[#161618] text-[#D0CCDC]"
@@ -508,9 +582,13 @@ function TransactionsContent() {
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="relative md:col-span-6">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#524E5E]" />
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#524E5E]"
+            />
             <input
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] py-2 pr-3.5 pl-10 text-sm font-semibold text-[#111111] placeholder:text-[#787484]"
+              aria-label="Cari transaksi"
+              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-semibold text-[#111111] placeholder:text-[#787484] sm:text-sm"
               data-testid="transactions-search-input"
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari deskripsi, nama kontak, atau catatan..."
@@ -520,45 +598,34 @@ function TransactionsContent() {
           </div>
 
           <div className="md:col-span-3">
-            <select
-              aria-label="Filter Dompet"
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-sm font-bold text-[#111111]"
-              data-testid="transactions-wallet-filter"
-              onChange={(e) => setWalletFilter(e.target.value)}
+            <StickerSelect
+              id="transactions-wallet-filter"
+              onChange={setWalletFilter}
+              options={walletFilterOptions}
+              placeholder="Semua Dompet"
+              triggerTestId="transactions-wallet-filter"
               value={walletFilter}
-            >
-              <option value="">Semua Dompet</option>
-              {wallets
-                .filter((w) => !w.isArchived)
-                .map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-            </select>
+            />
           </div>
 
           <div className="md:col-span-3">
-            <select
-              aria-label="Filter Kategori"
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-sm font-bold text-[#111111]"
-              data-testid="transactions-category-filter"
-              onChange={(e) => setCategoryFilter(e.target.value)}
+            <StickerSelect
+              id="transactions-category-filter"
+              onChange={setCategoryFilter}
+              options={categoryFilterOptions}
+              placeholder="Semua Kategori"
+              triggerTestId="transactions-category-filter"
               value={categoryFilter}
-            >
-              <option value="">Semua Kategori</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.kind === "INCOME" ? "Masuk" : "Keluar"})
-                </option>
-              ))}
-            </select>
+            />
           </div>
         </div>
       </div>
 
       {error ? (
-        <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+        <div
+          className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+          role="alert"
+        >
           {error}
         </div>
       ) : null}
@@ -566,6 +633,12 @@ function TransactionsContent() {
       <div className="sticker-card rounded-3xl bg-[#222226] p-5">
         {renderTransactionBody()}
       </div>
+
+      <ExportModal
+        defaultMonth={month === "ALL" ? getCurrentMonthKey() : month}
+        onClose={() => setExportOpen(false)}
+        open={exportOpen}
+      />
 
       <SettleModal
         mode={settleMode}

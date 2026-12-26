@@ -56,6 +56,22 @@ const TEST_CONTEXT: VoiceCategorizationContext = {
     spaceName: "Ruang Kita",
     partnerUserId: "user_b",
     partnerName: "Siti",
+    defaultPartnerWalletId: "w_partner_gopay",
+    defaultPartnerWalletName: "GoPay Siti",
+    partnerWallets: [
+      {
+        id: "w_partner_gopay",
+        name: "GoPay Siti",
+        type: "EWALLET",
+        isSharedWithPartner: true,
+      },
+      {
+        id: "w_partner_tunai",
+        name: "Tunai Siti",
+        type: "CASH",
+        isSharedWithPartner: false,
+      },
+    ],
   },
 };
 
@@ -621,5 +637,95 @@ describe("Deterministic Indonesian Fallback Parser", () => {
       walletId: "w_tunai",
       categoryId: "c_makan",
     });
+    expect(result.summary).not.toContain("—");
+    expect(result.summary).not.toContain("AI");
+    expect(result.summary).not.toContain("Gemini");
+  });
+
+  test("parses EACH_PAYS utterances with per-person and total amounts and auto-populates partnerWalletId", () => {
+    const perPerson = parseTranscriptFallback(
+      "Jajan berdua masing-masing 50rb pakai GoPay",
+      TEST_CONTEXT
+    );
+    expect(perPerson.drafts).toHaveLength(1);
+    expect(perPerson.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 100_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+      isCoupleShared: true,
+      walletId: "w_gopay",
+      partnerWalletId: "w_partner_gopay",
+      partnerWalletName: "GoPay Siti",
+      counterpartyName: "Siti",
+    });
+    expect(perPerson.summary).not.toContain("—");
+    expect(perPerson.drafts[0]?.reasoning).not.toContain("—");
+
+    const totalSplit = parseTranscriptFallback(
+      "Makan berdua 100rb bayar sendiri-sendiri pakai BCA",
+      TEST_CONTEXT
+    );
+    expect(totalSplit.drafts).toHaveLength(1);
+    expect(totalSplit.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 100_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+      walletId: "w_bca",
+      partnerWalletId: "w_partner_gopay",
+    });
+
+    const potongBerdua = parseTranscriptFallback(
+      "Jajan 80rb potong dompet berdua",
+      TEST_CONTEXT
+    );
+    expect(potongBerdua.drafts).toHaveLength(1);
+    expect(potongBerdua.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 80_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 40_000,
+      partnerShareAmount: 40_000,
+      partnerWalletId: "w_partner_gopay",
+    });
+
+    const customEachPays = parseTranscriptFallback(
+      "Jajan berdua bayar masing-masing aku 60rb dia 40rb",
+      TEST_CONTEXT
+    );
+    expect(customEachPays.drafts).toHaveLength(1);
+    expect(customEachPays.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 100_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 60_000,
+      partnerShareAmount: 40_000,
+    });
+
+    const normalized = normalizeVoiceDrafts(
+      [
+        {
+          type: "EXPENSE",
+          amount: 100_000,
+          description: "Jajan berdua",
+          splitMode: "EACH_PAYS",
+          isCoupleShared: true,
+          walletName: "GoPay",
+          reasoning: "Pengeluaran berdua — langsung potong saldo.",
+        },
+      ],
+      TEST_CONTEXT
+    );
+    expect(normalized[0]).toMatchObject({
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+      partnerWalletId: "w_partner_gopay",
+      partnerWalletName: "GoPay Siti",
+    });
+    expect(normalized[0]?.reasoning).not.toContain("—");
   });
 });

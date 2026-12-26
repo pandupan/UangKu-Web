@@ -3,7 +3,7 @@
   "name": "uangku-web",
   "compatibility_date": "2026-12-26",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "vinext/server/fetch-handler",
+  "main": "./worker/index.ts",
   "observability": {
     "enabled": true,
     "traces": {
@@ -25,15 +25,15 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Optional Cloudflare R2 bucket for image attachments (avatars, receipts, settlement proofs).
-  // Uncomment after enabling R2 in the Cloudflare Dashboard (otherwise UangKU automatically
-  // falls back to the D1 `FileAttachment` table via src/lib/storage.ts):
-  // "r2_buckets": [
-  //   {
-  //     "binding": "STORAGE",
-  //     "bucket_name": "uangku-storage"
-  //   }
-  // ],
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "uangku-storage"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 12 * * 0", "0 1 1 * *"]
+  },
   "ai": {
     "binding": "AI"
   },

@@ -24,12 +24,15 @@ import { Avatar } from "@/components/ui/avatar";
 import { Spinner } from "@/components/ui/spinner";
 import { useSession } from "@/lib/auth-client";
 import { apiFetch, getFileUrlFromKey, useUangkuRefresh } from "./api";
+import { FloatingFab } from "./floating-fab";
 import { UangkuMascotSticker } from "./stickers";
 import type { TransactionModalDefaults } from "./transaction-modal";
 import { TransactionModal } from "./transaction-modal";
 import type {
   CategoryItem,
   CoupleResponse,
+  PartnerWalletBrief,
+  ProfileResponse,
   TransactionItem,
   UserSummary,
   WalletItem,
@@ -41,12 +44,15 @@ export interface ActiveCoupleContextInfo {
   name: string;
   partnerId: string | null;
   partnerName: string | null;
+  partnerWallets: PartnerWalletBrief[];
   pendingCount: number;
 }
 
 interface UangkuShellContextValue {
   activeCoupleSpace: ActiveCoupleContextInfo | null;
   categories: CategoryItem[];
+  hasAnyCoupleSpace: boolean;
+  linkedProviders: string[];
   openTransactionModal: (
     defaults?: TransactionModalDefaults | null,
     editing?: TransactionItem | null
@@ -98,8 +104,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [wallets, setWallets] = useState<WalletItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [profile, setProfile] = useState<UserSummary | null>(null);
+  const [linkedProviders, setLinkedProviders] = useState<string[]>([]);
   const [activeCoupleSpace, setActiveCoupleSpace] =
     useState<ActiveCoupleContextInfo | null>(null);
+  const [hasAnyCoupleSpace, setHasAnyCoupleSpace] = useState(false);
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [txOpen, setTxOpen] = useState(false);
@@ -125,7 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         await Promise.all([
           apiFetch<{ wallets: WalletItem[] }>("/api/wallets"),
           apiFetch<{ categories: CategoryItem[] }>("/api/categories"),
-          apiFetch<{ user: UserSummary }>("/api/profile"),
+          apiFetch<ProfileResponse>("/api/profile"),
           apiFetch<CoupleResponse>("/api/couple").catch(() => ({
             activeSpace: null,
             archivedSpaces: [],
@@ -135,18 +143,35 @@ export function AppShell({ children }: { children: ReactNode }) {
       setWallets(walletsRes.wallets ?? []);
       setCategories(categoriesRes.categories ?? []);
       setProfile(profileRes.user ?? null);
+      setLinkedProviders(profileRes.linkedProviders ?? []);
 
       const space = coupleRes.activeSpace;
+      const archivedCount = coupleRes.archivedSpaces?.length ?? 0;
+      setHasAnyCoupleSpace(Boolean(space) || archivedCount > 0);
+
       if (space) {
         const partner = space.members.find((m) => m.userId !== sessionUserId);
         const incomingPending = space.pendingConfirmations.filter(
           (tx) => tx.type === "RECEIVABLE" && tx.userId === sessionUserId
         ).length;
+        const fallbackPartnerWallets: PartnerWalletBrief[] = space.wallets
+          .filter((w) => w.userId !== sessionUserId && !w.isArchived)
+          .map((w) => ({
+            id: w.id,
+            name: w.name,
+            icon: w.icon,
+            type: w.type,
+            isSharedWithPartner: w.isSharedWithPartner,
+          }));
         setActiveCoupleSpace({
           id: space.id,
           name: space.name,
           partnerId: partner?.userId ?? null,
           partnerName: partner?.user.name ?? null,
+          partnerWallets:
+            space.partnerWallets && space.partnerWallets.length > 0
+              ? space.partnerWallets
+              : fallbackPartnerWallets,
           pendingCount: incomingPending,
         });
       } else {
@@ -195,8 +220,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       name: session.user.name,
       email: session.user.email,
       image: session.user.image ?? null,
+      emailVerified: session.user.emailVerified,
     };
   }, [profile, session]);
+
+  const visibleNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter((item) => item.href !== "/couple" || hasAnyCoupleSpace),
+    [hasAnyCoupleSpace]
+  );
 
   const contextValue = useMemo<UangkuShellContextValue>(
     () => ({
@@ -204,6 +236,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       wallets,
       categories,
       activeCoupleSpace,
+      hasAnyCoupleSpace,
+      linkedProviders,
       openVoiceModal,
       openTransactionModal,
       refreshShellMeta,
@@ -213,6 +247,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       wallets,
       categories,
       activeCoupleSpace,
+      hasAnyCoupleSpace,
+      linkedProviders,
       openVoiceModal,
       openTransactionModal,
       refreshShellMeta,
@@ -234,8 +270,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <UangkuShellContext.Provider value={contextValue}>
-      <div className="min-h-screen pb-24 md:pb-12">
-        {/* Floating White Pill Navbar (Pelesir ref 1 + DESIGN.md) */}
+      <div className="min-h-screen pb-28 md:pb-16">
+        {/* Floating White Pill Navbar */}
         <header className="sticky top-4 z-50 mx-auto w-full max-w-[1320px] px-4 sm:px-6">
           <nav
             aria-label="Navigasi utama UangKU"
@@ -243,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {/* Left: Brand Logo */}
             <Link
-              className="flex shrink-0 items-center gap-2 focus:outline-none"
+              className="flex shrink-0 items-center gap-2 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
               href="/dashboard"
             >
               <UangkuMascotSticker className="h-9 w-9 shrink-0" />
@@ -254,7 +290,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             {/* Center: Desktop Nav Links */}
             <div className="hidden items-center gap-1 md:flex">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const isActive =
                   pathname === item.href ||
                   pathname.startsWith(`${item.href}/`);
@@ -263,7 +299,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   (activeCoupleSpace?.pendingCount ?? 0) > 0;
                 return (
                   <Link
-                    className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+                    className={`relative inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
                       isActive
                         ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
                         : "border-2 border-transparent text-[#33323B] hover:bg-[#F3EFE6]"
@@ -283,31 +319,34 @@ export function AppShell({ children }: { children: ReactNode }) {
               })}
             </div>
 
-            {/* Right: Quick + Catat, Solid Black Pill "Catat Suara" CTA, User Avatar */}
+            {/* Right: Clean Desktop Quick Triggers + Profile Avatar */}
             <div className="flex shrink-0 items-center gap-2">
               <button
-                className="sticker-btn hidden items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-extrabold text-[#111111] sm:inline-flex"
+                className="sticker-btn t-btn hidden min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-extrabold text-[#111111] lg:inline-flex"
                 data-testid="nav-quick-add-btn"
                 onClick={() => openTransactionModal()}
                 type="button"
               >
-                <Plus className="h-3.5 w-3.5" />
-                Catat
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Catat</span>
               </button>
 
               <button
-                className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-3.5 py-2 text-xs font-extrabold text-white sm:px-4 sm:text-sm"
+                className="sticker-btn t-btn hidden min-h-9 items-center gap-1.5 rounded-full bg-[#111111] px-3.5 py-1.5 text-xs font-extrabold text-white lg:inline-flex"
                 data-testid="open-voice-modal-btn"
                 onClick={openVoiceModal}
                 type="button"
               >
-                <Mic className="h-4 w-4 text-[#FFD54F]" />
+                <Mic
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 text-[#FFD54F]"
+                />
                 <span>Catat Suara</span>
               </button>
 
               <Link
                 aria-label="Buka Pengaturan Profil"
-                className="flex items-center rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition hover:bg-[#FFD54F]"
+                className="flex min-h-9 min-w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition hover:bg-[#FFD54F]"
                 href="/settings"
                 title={currentUser?.name ?? "Profil"}
               >
@@ -333,30 +372,37 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile Bottom Floating White Pill Navigation */}
         <nav
           aria-label="Navigasi seluler"
-          className="fixed right-3 bottom-3 left-3 z-50 md:hidden"
+          className="fixed right-3 bottom-3 left-3 z-40 md:hidden"
         >
           <div className="sticker-card mx-auto flex max-w-md items-center justify-around rounded-full bg-white px-2 py-1.5 text-[#111111]">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
-                  className={`flex flex-col items-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-bold ${
+                  className={`flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                     isActive
                       ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111]"
                       : "text-[#42404D]"
                   }`}
+                  data-testid={`mobile-${item.testId}`}
                   href={item.href}
                   key={item.href}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon aria-hidden="true" className="h-4 w-4" />
                   <span>{item.label}</span>
                 </Link>
               );
             })}
           </div>
         </nav>
+
+        {/* Global Floating Action Button (Voice + Manual) */}
+        <FloatingFab
+          onOpenManual={() => openTransactionModal()}
+          onOpenVoice={openVoiceModal}
+        />
 
         {/* Global Modals */}
         <VoiceModal

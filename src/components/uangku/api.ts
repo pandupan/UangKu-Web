@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import type { FileUploadResponse } from "./types";
+import { useEffect, useState } from "react";
+import type { FileUploadResponse, WalletTypeValue } from "./types";
 
 const REFRESH_EVENT = "uangku:data-refresh";
 
@@ -50,7 +50,7 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 export async function uploadImageFile(
   file: File,
-  folder: "receipt" | "settlement" | "avatar"
+  folder: "receipt" | "settlement" | "avatar" | "wallet"
 ): Promise<FileUploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
@@ -90,19 +90,31 @@ export function useUangkuRefresh(handler: () => void): void {
   }, [handler]);
 }
 
-export function getCurrentMonthKey(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
-}
+const ISO_DATE_INPUT_REGEX = /^\d{4}-\d{2}-\d{2}$/u;
 
 export function getTodayDateInput(): string {
+  try {
+    const formatted = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    if (ISO_DATE_INPUT_REGEX.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Fallback to local clock when Intl timeZone is unavailable
+  }
   const now = new Date();
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+export function getCurrentMonthKey(): string {
+  return getTodayDateInput().slice(0, 7);
 }
 
 const INDONESIAN_MONTHS = [
@@ -168,8 +180,6 @@ export function formatDateID(dateStr: string): string {
   return `${day} ${month} ${year}`;
 }
 
-const ISO_DATE_INPUT_REGEX = /^\d{4}-\d{2}-\d{2}$/u;
-
 export function formatDateInputValue(dateStr: string): string {
   if (ISO_DATE_INPUT_REGEX.test(dateStr)) {
     return dateStr;
@@ -193,4 +203,82 @@ export function parseIntegerIDR(raw: string): number {
   }
   const parsed = Number.parseInt(cleaned, 10);
   return Number.isSafeInteger(parsed) ? parsed : 0;
+}
+
+export function splitEqualIDR(totalAmount: number): {
+  partnerShareAmount: number;
+  payerShareAmount: number;
+} {
+  if (totalAmount <= 0) {
+    return { payerShareAmount: 0, partnerShareAmount: 0 };
+  }
+  const partnerShareAmount = Math.floor(totalAmount / 2);
+  return {
+    payerShareAmount: totalAmount - partnerShareAmount,
+    partnerShareAmount,
+  };
+}
+
+export interface WalletTypeInfo {
+  accent: string;
+  code: string;
+  icon: string;
+  label: string;
+}
+
+export const WALLET_TYPE_INFO: Record<WalletTypeValue, WalletTypeInfo> = {
+  CASH: {
+    label: "Tunai",
+    code: "TUNAI",
+    accent: "#8AE8A8",
+    icon: "wallet",
+  },
+  BANK: {
+    label: "Bank",
+    code: "BANK",
+    accent: "#A78BFA",
+    icon: "bank",
+  },
+  EWALLET: {
+    label: "E-Wallet",
+    code: "E-WALLET",
+    accent: "#E85D26",
+    icon: "ewallet",
+  },
+  INVESTMENT: {
+    label: "Sekuritas / Investasi",
+    code: "INVESTASI",
+    accent: "#60A5FA",
+    icon: "investment",
+  },
+  SHARED: {
+    label: "Dompet Bersama",
+    code: "BERSAMA",
+    accent: "#FFD54F",
+    icon: "shared",
+  },
+};
+
+export function getWalletTypeInfo(type: string): WalletTypeInfo {
+  if (type in WALLET_TYPE_INFO) {
+    return WALLET_TYPE_INFO[type as WalletTypeValue];
+  }
+  return WALLET_TYPE_INFO.CASH;
+}
+
+export function useModalEntered(open: boolean): boolean {
+  const [entered, setEntered] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setEntered(false);
+      return;
+    }
+    const frameId = requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [open]);
+
+  return entered;
 }

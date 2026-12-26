@@ -3,13 +3,19 @@ import { ZodError, z } from "zod";
 import {
   ApiError,
   applyWalletDeltasInD1,
+  buildExportCsv,
+  buildExportJsonPayload,
+  dispatchScheduledRecaps,
+  escapeCsvCell,
   findPairedPartnerTransaction,
   formatNetDebtText,
   getCurrentMonthWIB,
   handleApiError,
   normalizeUploadFolder,
+  parseExportQuery,
   parseMonthRange,
   parseTransactionDate,
+  resolveRecapWindow,
   serializeTransaction,
 } from "../api-helpers";
 import {
@@ -18,10 +24,18 @@ import {
   createTransactionsPayloadSchema,
   createWalletSchema,
   joinCoupleSpaceSchema,
+  sendRecapSchema,
   settleTransactionSchema,
   updateProfileSchema,
   upsertBudgetSchema,
 } from "../api-types";
+import {
+  buildPasswordResetEmail,
+  buildRecapEmail,
+  buildVerificationEmail,
+  buildWelcomeEmail,
+  sendEmail,
+} from "../email";
 import type { AppPrismaClient } from "../prisma";
 
 describe("API Payload Schemas (api-types)", () => {
@@ -119,6 +133,40 @@ describe("API Payload Schemas (api-types)", () => {
       joinCoupleSpaceSchema.parse({ inviteCode: "ABCD1234" }).inviteCode
     ).toBe("ABCD1234");
     expect(() => updateProfileSchema.parse({})).toThrow();
+    expect(
+      updateProfileSchema.parse({
+        emailWeeklyRecap: false,
+        emailMonthlyRecap: true,
+      })
+    ).toEqual({
+      emailWeeklyRecap: false,
+      emailMonthlyRecap: true,
+    });
+    expect(sendRecapSchema.parse({ period: "weekly" })).toEqual({
+      period: "weekly",
+    });
+
+    const investWallet = createWalletSchema.parse({
+      name: "Bibit Reksadana",
+      type: "INVESTMENT",
+      balance: 2_500_000,
+      icon: "img:wallets/user_1234567890/550e8400-e29b-41d4-a716-446655440000.png",
+    });
+    expect(investWallet.type).toBe("INVESTMENT");
+    expect(investWallet.icon?.startsWith("img:wallets/")).toBe(true);
+
+    const eachPaysTx = createTransactionsPayloadSchema.parse({
+      type: "EXPENSE",
+      amount: 100_000,
+      description: "Jajan berdua",
+      walletId: "w_a",
+      partnerWalletId: "w_b",
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+      isCoupleShared: true,
+    });
+    expect("items" in eachPaysTx).toBe(false);
   });
 });
 
@@ -128,6 +176,8 @@ describe("API Helper Functions", () => {
     expect(normalizeUploadFolder("receipts")).toBe("receipts");
     expect(normalizeUploadFolder("settlement")).toBe("settlements");
     expect(normalizeUploadFolder("avatar")).toBe("avatars");
+    expect(normalizeUploadFolder("wallet")).toBe("wallets");
+    expect(normalizeUploadFolder("wallets")).toBe("wallets");
     expect(normalizeUploadFolder(null)).toBe("receipts");
   });
 
@@ -339,5 +389,322 @@ describe("D1 Wallet Delta & Partner Pairing Helpers", () => {
       records[4]
     );
     expect(pairedDirectRec?.id).toBe("tx_rec_direct");
+  });
+});
+
+describe("Data Export Formatting (CSV & JSON)", () => {
+  test("parses month, range, and all export queries and rejects invalid params", () => {
+    const monthQ = parseExportQuery(
+      new URL(
+        "http://localhost/api/export?scope=month&month=2026-12&format=csv"
+      )
+    );
+    expect(monthQ.scope).toBe("month");
+    expect(monthQ.format).toBe("csv");
+    expect(monthQ.label).toBe("2026-12");
+
+    const rangeQ = parseExportQuery(
+      new URL(
+        "http://localhost/api/export?scope=range&startDate=2026-12-01&endDate=2026-12-15&format=json"
+      )
+    );
+    expect(rangeQ.scope).toBe("range");
+    expect(rangeQ.format).toBe("json");
+    expect(rangeQ.label).toBe("2026-12-01-sd-2026-12-15");
+    expect(rangeQ.end?.toISOString()).toBe("2026-12-16T00:00:00.000Z");
+
+    const allQ = parseExportQuery(
+      new URL("http://localhost/api/export?scope=all&format=csv")
+    );
+    expect(allQ.label).toBe("semua");
+    expect(allQ.start).toBeNull();
+
+    expect(() =>
+      parseExportQuery(
+        new URL(
+          "http://localhost/api/export?scope=range&startDate=2026-12-20&endDate=2026-12-10"
+        )
+      )
+    ).toThrow(ApiError);
+  });
+
+  test("escapes CSV cells and builds UTF-8 BOM CSV and structured JSON", () => {
+    expect(escapeCsvCell('Bakso, "Enak"')).toBe('"Bakso, ""Enak"""');
+
+    const sampleTxs = [
+      {
+        id: "tx_1",
+        userId: "user_a",
+        type: "EXPENSE" as const,
+        amount: 100_000,
+        description: 'Jajan, "berdua" di mall',
+        date: new Date("2026-12-26T12:00:00.000Z"),
+        category: { name: "Makan & Minum" },
+        wallet: { name: "GoPay" },
+        partnerWallet: { name: "BCA Siti" },
+        isCoupleShared: true,
+        splitMode: "EACH_PAYS" as const,
+        payerShareAmount: 50_000,
+        partnerShareAmount: 50_000,
+        counterpartyName: "Siti",
+        counterpartyUserId: "user_b",
+        debtStatus: null,
+      },
+      {
+        id: "tx_2",
+        userId: "user_a",
+        type: "INCOME" as const,
+        amount: 5_000_000,
+        description: "Gaji bulanan",
+        date: new Date("2026-12-25T12:00:00.000Z"),
+        category: { name: "Gaji" },
+        wallet: { name: "BCA" },
+        isCoupleShared: false,
+        splitMode: null,
+        debtStatus: null,
+      },
+    ];
+
+    const csv = buildExportCsv(sampleTxs);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain(
+      "Tanggal,Jenis,Deskripsi,Kategori,Dompet,Dompet Tujuan,Nominal (Rp),Mode Pasangan,Pihak,Status Hutang/Piutang"
+    );
+    expect(csv).toContain('"Jajan, ""berdua"" di mall"');
+    expect(csv).toContain("Bayar Masing-Masing");
+    expect(csv).toContain("BCA Siti");
+
+    const jsonPayload = buildExportJsonPayload({
+      scope: "month",
+      label: "2026-12",
+      month: "2026-12",
+      startDate: null,
+      endDate: null,
+      transactions: sampleTxs,
+      userId: "user_a",
+      exportedAt: "2026-12-27T00:00:00.000Z",
+    });
+
+    expect(jsonPayload.summary).toEqual({
+      totalIncome: 5_000_000,
+      totalExpense: 50_000,
+      netCashflow: 4_950_000,
+      count: 2,
+    });
+    expect(jsonPayload.transactions).toHaveLength(2);
+  });
+});
+
+describe("Email Templates & Provider Routing", () => {
+  test("email templates render warm Indonesian copy with zero em dashes and safe HTML escaping", () => {
+    const verify = buildVerificationEmail({
+      name: "Andi <script>",
+      url: "https://uangku.app/verify?token=abc",
+    });
+    const welcome = buildWelcomeEmail({
+      name: "Andi",
+      appUrl: "https://uangku.app/dashboard",
+    });
+    const reset = buildPasswordResetEmail({
+      name: "Andi",
+      url: "https://uangku.app/reset-password?token=xyz",
+    });
+    const recap = buildRecapEmail({
+      name: "Andi",
+      periodLabel: "Rekap Mingguan (21 Des - 27 Des 2026)",
+      totalIncome: 5_000_000,
+      totalExpense: 1_250_000,
+      netCashflow: 3_750_000,
+      topCategories: [
+        { name: "Makan & Minum", amount: 750_000, percentage: 60 },
+        { name: "Transportasi", amount: 500_000, percentage: 40 },
+      ],
+      coupleSummary: {
+        spaceName: "Ruang Kita",
+        totalSharedBalance: 1_900_000,
+        totalSharedExpense: 200_000,
+        netDebtText: "Sudah impas!",
+      },
+      appUrl: "https://uangku.app/dashboard",
+    });
+
+    for (const msg of [verify, welcome, reset, recap]) {
+      expect(msg.subject).not.toContain("—");
+      expect(msg.html).not.toContain("—");
+      expect(msg.text).not.toContain("—");
+    }
+
+    expect(verify.html).toContain("Andi &lt;script&gt;");
+    expect(verify.html).not.toContain("<script>");
+    expect(recap.html).toContain("Rp 5.000.000");
+    expect(recap.html).toContain("Ruang Kita");
+    expect(recap.text).toContain("Makan & Minum: Rp 750.000 (60%)");
+  });
+
+  test("sendEmail routes to Cloudflare Email when verified domain + binding exist, else Resend with graceful sandbox handling", async () => {
+    const cfMessages: unknown[] = [];
+    const cfResult = await sendEmail(
+      {
+        EMAIL: {
+          send: (message) => {
+            cfMessages.push(message);
+            return Promise.resolve({ messageId: "cf_msg_1" });
+          },
+        },
+        EMAIL_FROM: "UangKU <halo@uangku.id>",
+      },
+      {
+        to: "andi@example.com",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      }
+    );
+    expect(cfResult).toEqual({
+      ok: true,
+      provider: "cloudflare",
+      id: "cf_msg_1",
+    });
+    expect(cfMessages).toHaveLength(1);
+
+    const resendOkFetch = (() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ id: "re_123" }), { status: 200 })
+      )) as unknown as typeof fetch;
+
+    const resendOk = await sendEmail(
+      {
+        RESEND_API_KEY: "re_test_key",
+        EMAIL_FROM: "UangKU <onboarding@resend.dev>",
+      },
+      {
+        to: "andi@example.com",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      },
+      resendOkFetch
+    );
+    expect(resendOk).toEqual({ ok: true, provider: "resend", id: "re_123" });
+
+    const resendSandboxFetch = (() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            message:
+              "You can only send testing emails to your own email address.",
+          }),
+          { status: 403 }
+        )
+      )) as unknown as typeof fetch;
+
+    const resendSandbox = await sendEmail(
+      {
+        RESEND_API_KEY: "re_test_key",
+      },
+      {
+        to: "other@example.com",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      },
+      resendSandboxFetch
+    );
+    expect(resendSandbox.ok).toBe(false);
+    expect(resendSandbox.provider).toBe("resend");
+    expect(resendSandbox.error).toBeDefined();
+
+    const noopRes = await sendEmail(
+      {},
+      {
+        to: "andi@example.com",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      }
+    );
+    expect(noopRes.ok).toBe(false);
+    expect(noopRes.provider).toBe("noop");
+  });
+
+  test("resolveRecapWindow and dispatchScheduledRecaps compute Indonesian labels and dispatch opted-in users", async () => {
+    const fixedNow = new Date("2026-12-27T12:00:00.000Z");
+    const weekly = resolveRecapWindow("weekly", fixedNow);
+    const monthly = resolveRecapWindow("monthly", fixedNow);
+
+    expect(weekly.periodLabel).toBe(
+      "Rekap Mingguan (21 Des 2026 - 27 Des 2026)"
+    );
+    expect(weekly.periodLabel).not.toContain("—");
+    expect(monthly.periodLabel).toBe("Rekap Bulanan (Desember 2026)");
+
+    const sentEmails: unknown[] = [];
+    const mockPrisma = {
+      user: {
+        findMany: () => Promise.resolve([{ id: "u_1" }]),
+        findUnique: () =>
+          Promise.resolve({
+            id: "u_1",
+            name: "Andi",
+            email: "andi@uangku.id",
+            image: null,
+            emailVerified: true,
+            emailWeeklyRecap: true,
+            emailMonthlyRecap: true,
+          }),
+      },
+      transaction: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              userId: "u_1",
+              type: "INCOME",
+              amount: 3_000_000,
+              splitMode: null,
+              payerShareAmount: null,
+              partnerShareAmount: null,
+              counterpartyUserId: null,
+              category: { name: "Gaji" },
+            },
+            {
+              userId: "u_1",
+              type: "EXPENSE",
+              amount: 250_000,
+              splitMode: "NONE",
+              payerShareAmount: null,
+              partnerShareAmount: null,
+              counterpartyUserId: null,
+              category: { name: "Makan & Minum" },
+            },
+          ]),
+      },
+      coupleMember: {
+        findFirst: () => Promise.resolve(null),
+      },
+    } as unknown as AppPrismaClient;
+
+    const dispatchResult = await dispatchScheduledRecaps({
+      prisma: mockPrisma,
+      runtimeEnv: {
+        EMAIL: {
+          send: (msg) => {
+            sentEmails.push(msg);
+            return Promise.resolve({ messageId: "cron_1" });
+          },
+        },
+        EMAIL_FROM: "UangKU <halo@uangku.id>",
+      },
+      period: "weekly",
+      appOrigin: "https://uangku.id/",
+      now: fixedNow,
+    });
+
+    expect(dispatchResult).toEqual({
+      period: "weekly",
+      totalEligible: 1,
+      sentCount: 1,
+      failedCount: 0,
+    });
+    expect(sentEmails).toHaveLength(1);
   });
 });

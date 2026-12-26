@@ -1,13 +1,26 @@
 "use client";
 
-import { Sparkles, Trash2, Users } from "lucide-react";
-import type { SplitModeValue, TransactionTypeValue } from "@/lib/accounting";
-import { calculatePatunganSplit, formatIDR } from "@/lib/accounting";
-import { parseIntegerIDR } from "./api";
+import { Trash2, Users } from "lucide-react";
+import { useMemo } from "react";
+import type { TransactionTypeValue } from "@/lib/accounting";
+import { formatIDR } from "@/lib/accounting";
+import { parseIntegerIDR, splitEqualIDR } from "./api";
+import { StickerDatePicker } from "./sticker-date-picker";
+import type { StickerSelectOption } from "./sticker-select";
+import { StickerSelect } from "./sticker-select";
 import { TransactionTypeBadge } from "./stickers";
-import type { CategoryItem, VoiceDraftItem, WalletItem } from "./types";
+import type {
+  CategoryItem,
+  PartnerWalletBrief,
+  SplitModeValue,
+  VoiceDraftItem,
+  WalletItem,
+} from "./types";
+import { WalletIcon } from "./wallet-icons";
 
-const DRAFT_TYPES: readonly { label: string; value: TransactionTypeValue }[] = [
+type CoupleShareUiMode = "NONE" | "EACH_PAYS" | "TALANGI";
+
+const DRAFT_TYPE_OPTIONS: StickerSelectOption[] = [
   { value: "EXPENSE", label: "Pengeluaran" },
   { value: "INCOME", label: "Pemasukan" },
   { value: "TRANSFER", label: "Transfer" },
@@ -15,46 +28,103 @@ const DRAFT_TYPES: readonly { label: string; value: TransactionTypeValue }[] = [
   { value: "RECEIVABLE", label: "Piutang" },
 ];
 
-interface DraftPatunganControlsProps {
-  draft: VoiceDraftItem;
-  isPatungan: boolean;
-  onChange: (updated: VoiceDraftItem) => void;
-  partnerName: string | null;
+const COUPLE_MODE_OPTIONS: StickerSelectOption[] = [
+  {
+    value: "NONE",
+    label: "Catat biasa (tanpa bagi)",
+    subtitle: "Pengeluaran pribadi biasa",
+  },
+  {
+    value: "EACH_PAYS",
+    label: "Bayar masing-masing (potong dompet berdua)",
+    subtitle: "Saldo dompet kamu dan pasangan langsung berkurang",
+  },
+  {
+    value: "TALANGI",
+    label: "Saya talangi dulu (patungan 50/50 atau kustom)",
+    subtitle: "Catat piutang ke pasangan dengan konfirmasi pelunasan",
+  },
+];
+
+function getCoupleUiMode(splitMode: SplitModeValue): CoupleShareUiMode {
+  if (splitMode === "EACH_PAYS") {
+    return "EACH_PAYS";
+  }
+  if (splitMode === "EQUAL" || splitMode === "CUSTOM") {
+    return "TALANGI";
+  }
+  return "NONE";
 }
 
-function DraftPatunganControls({
+interface DraftCoupleControlsProps {
+  draft: VoiceDraftItem;
+  index: number;
+  onChange: (updated: VoiceDraftItem) => void;
+  partnerName: string | null;
+  partnerWallets: readonly PartnerWalletBrief[];
+}
+
+function DraftCoupleControls({
   draft,
-  isPatungan,
+  index,
   partnerName,
+  partnerWallets,
   onChange,
-}: DraftPatunganControlsProps) {
-  function togglePatungan(nextEnabled: boolean) {
-    if (!nextEnabled) {
+}: DraftCoupleControlsProps) {
+  const uiMode = getCoupleUiMode(draft.splitMode);
+  const partnerLabel = partnerName ?? "Pasangan";
+
+  const partnerWalletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      partnerWallets.map((pw) => ({
+        value: pw.id,
+        label: pw.name,
+        subtitle: pw.isSharedWithPartner ? "Dibagikan" : "Dompet pasangan",
+        icon: <WalletIcon icon={pw.icon} size="xs" type={pw.type} />,
+      })),
+    [partnerWallets]
+  );
+
+  function handleCoupleModeChange(nextUiMode: CoupleShareUiMode) {
+    if (nextUiMode === "NONE") {
       onChange({
         ...draft,
         isCoupleShared: false,
         splitMode: "NONE",
         payerShareAmount: null,
         partnerShareAmount: null,
+        partnerWalletId: null,
       });
       return;
     }
-    const split =
-      draft.amount > 0
-        ? calculatePatunganSplit(draft.amount, "EQUAL")
-        : { payerShareAmount: 0, partnerShareAmount: 0 };
+
+    const equalSplit = splitEqualIDR(draft.amount);
+    if (nextUiMode === "EACH_PAYS") {
+      onChange({
+        ...draft,
+        isCoupleShared: true,
+        splitMode: "EACH_PAYS",
+        payerShareAmount: draft.payerShareAmount ?? equalSplit.payerShareAmount,
+        partnerShareAmount:
+          draft.partnerShareAmount ?? equalSplit.partnerShareAmount,
+        partnerWalletId: draft.partnerWalletId ?? partnerWallets[0]?.id ?? null,
+      });
+      return;
+    }
+
     onChange({
       ...draft,
       isCoupleShared: true,
       splitMode: "EQUAL",
-      payerShareAmount: split.payerShareAmount,
-      partnerShareAmount: split.partnerShareAmount,
+      payerShareAmount: equalSplit.payerShareAmount,
+      partnerShareAmount: equalSplit.partnerShareAmount,
+      partnerWalletId: null,
     });
   }
 
-  function handleSplitModeChange(mode: SplitModeValue) {
-    if (mode === "EQUAL" && draft.amount > 0) {
-      const split = calculatePatunganSplit(draft.amount, "EQUAL");
+  function handleTalangiSplitStyle(mode: "EQUAL" | "CUSTOM") {
+    if (mode === "EQUAL") {
+      const split = splitEqualIDR(draft.amount);
       onChange({
         ...draft,
         splitMode: "EQUAL",
@@ -63,64 +133,158 @@ function DraftPatunganControls({
       });
       return;
     }
-    onChange({ ...draft, splitMode: mode });
+    const split = splitEqualIDR(draft.amount);
+    onChange({
+      ...draft,
+      splitMode: "CUSTOM",
+      payerShareAmount: draft.payerShareAmount ?? split.payerShareAmount,
+      partnerShareAmount: draft.partnerShareAmount ?? split.partnerShareAmount,
+    });
   }
 
-  const payerPreview =
-    draft.payerShareAmount ?? draft.amount - Math.floor(draft.amount / 2);
+  const defaultSplit = splitEqualIDR(draft.amount);
+  const payerPreview = draft.payerShareAmount ?? defaultSplit.payerShareAmount;
   const partnerPreview =
-    draft.partnerShareAmount ?? Math.floor(draft.amount / 2);
+    draft.partnerShareAmount ?? defaultSplit.partnerShareAmount;
 
   return (
-    <div className="rounded-xl border-2 border-[#111111] bg-[#1E1C36] p-2.5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-[#FFD54F]">
-          <input
-            checked={isPatungan}
-            className="h-4 w-4 accent-[#FFD54F]"
-            onChange={(e) => togglePatungan(e.target.checked)}
-            type="checkbox"
-          />
-          <Users className="h-3.5 w-3.5" />
-          <span>Patungan dengan {partnerName ?? "Pasangan"}</span>
-        </label>
+    <div className="space-y-3 rounded-xl border-2 border-[#111111] bg-[#1E1C36] p-3 text-xs">
+      <div className="flex items-center gap-1.5 font-bold text-[#FFD54F]">
+        <Users aria-hidden="true" className="h-3.5 w-3.5" />
+        <span>Mode Ruang Pasangan ({partnerLabel})</span>
+      </div>
 
-        {isPatungan ? (
+      <StickerSelect
+        id={`draft-couple-mode-${draft.tempId}`}
+        onChange={(val) => handleCoupleModeChange(val as CoupleShareUiMode)}
+        options={COUPLE_MODE_OPTIONS}
+        triggerTestId={`voice-draft-couple-mode-${index}`}
+        value={uiMode}
+      />
+
+      {uiMode === "EACH_PAYS" ? (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                htmlFor={`draft-each-payer-${draft.tempId}`}
+              >
+                Porsi Kamu (Rp)
+              </label>
+              <input
+                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                data-testid={`voice-draft-payer-share-${index}`}
+                id={`draft-each-payer-${draft.tempId}`}
+                inputMode="numeric"
+                onChange={(e) => {
+                  const nextPayer = parseIntegerIDR(e.target.value);
+                  onChange({
+                    ...draft,
+                    payerShareAmount: nextPayer,
+                    partnerShareAmount: Math.max(0, draft.amount - nextPayer),
+                  });
+                }}
+                type="text"
+                value={draft.payerShareAmount ?? defaultSplit.payerShareAmount}
+              />
+            </div>
+
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                htmlFor={`draft-each-partner-${draft.tempId}`}
+              >
+                Porsi {partnerLabel} (Rp)
+              </label>
+              <input
+                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                data-testid={`voice-draft-partner-share-${index}`}
+                id={`draft-each-partner-${draft.tempId}`}
+                inputMode="numeric"
+                onChange={(e) => {
+                  const nextPartner = parseIntegerIDR(e.target.value);
+                  onChange({
+                    ...draft,
+                    partnerShareAmount: nextPartner,
+                    payerShareAmount: Math.max(0, draft.amount - nextPartner),
+                  });
+                }}
+                type="text"
+                value={
+                  draft.partnerShareAmount ?? defaultSplit.partnerShareAmount
+                }
+              />
+            </div>
+          </div>
+
+          {partnerWalletOptions.length > 0 ? (
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                htmlFor={`draft-partner-wallet-${draft.tempId}`}
+              >
+                Dompet {partnerLabel}
+              </label>
+              <StickerSelect
+                id={`draft-partner-wallet-${draft.tempId}`}
+                onChange={(val) =>
+                  onChange({ ...draft, partnerWalletId: val || null })
+                }
+                options={partnerWalletOptions}
+                placeholder={`Pilih dompet ${partnerLabel}`}
+                triggerTestId={`voice-draft-partner-wallet-${index}`}
+                value={draft.partnerWalletId ?? partnerWallets[0]?.id ?? ""}
+              />
+            </div>
+          ) : null}
+
+          <p className="rounded-xl border border-white/15 bg-[#161618] px-3 py-2 text-[11px] leading-relaxed text-[#8AE8A8]">
+            Saldo dompet kamu dan pasangan langsung berkurang sesuai porsi
+            masing-masing, tanpa hutang.
+          </p>
+        </div>
+      ) : null}
+
+      {uiMode === "TALANGI" ? (
+        <div className="space-y-2.5">
           <div className="flex gap-1.5">
             <button
-              className={`rounded-full border border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${
+              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "EQUAL"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#2C294A] text-[#FAF8F4]"
               }`}
-              onClick={() => handleSplitModeChange("EQUAL")}
+              onClick={() => handleTalangiSplitStyle("EQUAL")}
               type="button"
             >
-              50/50
+              Bagi Rata 50/50
             </button>
             <button
-              className={`rounded-full border border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${
+              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "CUSTOM"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#2C294A] text-[#FAF8F4]"
               }`}
-              onClick={() => handleSplitModeChange("CUSTOM")}
+              onClick={() => handleTalangiSplitStyle("CUSTOM")}
               type="button"
             >
-              Kustom
+              Porsi Kustom
             </button>
           </div>
-        ) : null}
-      </div>
 
-      {isPatungan ? (
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[#D0CCDC]">
           {draft.splitMode === "CUSTOM" ? (
-            <>
-              <label className="inline-flex items-center gap-1.5">
-                <span>Porsi Kamu:</span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label
+                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  htmlFor={`draft-talangi-payer-${draft.tempId}`}
+                >
+                  Porsi Kamu (Rp)
+                </label>
                 <input
-                  className="w-24 rounded-lg border border-[#111111] bg-[#FAF8F4] px-2 py-0.5 text-xs font-bold text-[#111111] tabular-nums"
+                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  id={`draft-talangi-payer-${draft.tempId}`}
                   inputMode="numeric"
                   onChange={(e) =>
                     onChange({
@@ -131,11 +295,17 @@ function DraftPatunganControls({
                   type="text"
                   value={draft.payerShareAmount ?? 0}
                 />
-              </label>
-              <label className="inline-flex items-center gap-1.5">
-                <span>Porsi Pasangan:</span>
+              </div>
+              <div>
+                <label
+                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  htmlFor={`draft-talangi-partner-${draft.tempId}`}
+                >
+                  Porsi {partnerLabel} (Rp)
+                </label>
                 <input
-                  className="w-24 rounded-lg border border-[#111111] bg-[#FAF8F4] px-2 py-0.5 text-xs font-bold text-[#111111] tabular-nums"
+                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  id={`draft-talangi-partner-${draft.tempId}`}
                   inputMode="numeric"
                   onChange={(e) =>
                     onChange({
@@ -146,23 +316,125 @@ function DraftPatunganControls({
                   type="text"
                   value={draft.partnerShareAmount ?? 0}
                 />
-              </label>
-            </>
+              </div>
+            </div>
           ) : (
-            <span>
+            <p className="rounded-xl border border-white/15 bg-[#161618] px-3 py-2 text-[11px] text-[#D0CCDC]">
               Porsi kamu:{" "}
-              <strong className="text-[#8AE8A8]">
+              <strong className="text-[#8AE8A8] tabular-nums">
                 {formatIDR(payerPreview)}
               </strong>{" "}
-              · Piutang ke pasangan:{" "}
-              <strong className="text-[#FFD54F]">
+              · Piutang ke {partnerLabel}:{" "}
+              <strong className="text-[#FFD54F] tabular-nums">
                 {formatIDR(partnerPreview)}
               </strong>
-            </span>
+            </p>
           )}
         </div>
       ) : null}
     </div>
+  );
+}
+
+function DraftConditionalFields({
+  draft,
+  index,
+  walletOptions,
+  categoryOptions,
+  firstWalletId,
+  firstCategoryId,
+  onChange,
+}: {
+  categoryOptions: StickerSelectOption[];
+  draft: VoiceDraftItem;
+  firstCategoryId: string;
+  firstWalletId: string;
+  index: number;
+  onChange: (updated: VoiceDraftItem) => void;
+  walletOptions: StickerSelectOption[];
+}) {
+  return (
+    <>
+      {draft.type === "DEBT" ? null : (
+        <div>
+          <label
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            htmlFor={`draft-wallet-${draft.tempId}`}
+          >
+            {draft.type === "TRANSFER" ? "Dompet Asal" : "Dompet"}
+          </label>
+          <StickerSelect
+            id={`draft-wallet-${draft.tempId}`}
+            onChange={(val) => onChange({ ...draft, walletId: val || null })}
+            options={walletOptions}
+            placeholder="Pilih dompet"
+            triggerTestId={`voice-draft-wallet-${index}`}
+            value={draft.walletId ?? firstWalletId}
+          />
+        </div>
+      )}
+
+      {draft.type === "TRANSFER" ? (
+        <div>
+          <label
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            htmlFor={`draft-target-${draft.tempId}`}
+          >
+            Dompet Tujuan
+          </label>
+          <StickerSelect
+            id={`draft-target-${draft.tempId}`}
+            onChange={(val) =>
+              onChange({ ...draft, targetWalletId: val || null })
+            }
+            options={walletOptions}
+            placeholder="Pilih dompet tujuan"
+            triggerTestId={`voice-draft-target-wallet-${index}`}
+            value={draft.targetWalletId ?? ""}
+          />
+        </div>
+      ) : null}
+
+      {draft.type === "EXPENSE" || draft.type === "INCOME" ? (
+        <div>
+          <label
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            htmlFor={`draft-cat-${draft.tempId}`}
+          >
+            Kategori
+          </label>
+          <StickerSelect
+            id={`draft-cat-${draft.tempId}`}
+            onChange={(val) => onChange({ ...draft, categoryId: val || null })}
+            options={categoryOptions}
+            placeholder="Pilih kategori"
+            triggerTestId={`voice-draft-category-${index}`}
+            value={draft.categoryId ?? firstCategoryId}
+          />
+        </div>
+      ) : null}
+
+      {draft.type === "DEBT" || draft.type === "RECEIVABLE" ? (
+        <div>
+          <label
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            htmlFor={`draft-party-${draft.tempId}`}
+          >
+            Kontak / Pihak
+          </label>
+          <input
+            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            id={`draft-party-${draft.tempId}`}
+            onChange={(e) =>
+              onChange({ ...draft, counterpartyName: e.target.value || null })
+            }
+            placeholder="Nama kontak"
+            type="text"
+            value={draft.counterpartyName ?? ""}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -172,6 +444,7 @@ interface VoiceDraftCardProps {
     name: string;
     partnerId: string | null;
     partnerName: string | null;
+    partnerWallets: PartnerWalletBrief[];
   } | null;
   categories: readonly CategoryItem[];
   draft: VoiceDraftItem;
@@ -190,12 +463,42 @@ export function VoiceDraftCard({
   onChange,
   onRemove,
 }: VoiceDraftCardProps) {
-  const usableWallets = wallets.filter((w) => !w.isArchived);
-  const matchingCategories = categories.filter(
-    (c) => c.kind === (draft.type === "INCOME" ? "INCOME" : "EXPENSE")
+  const usableWallets = useMemo(
+    () => wallets.filter((w) => !w.isArchived),
+    [wallets]
   );
+  const matchingCategories = useMemo(
+    () =>
+      categories.filter(
+        (c) => c.kind === (draft.type === "INCOME" ? "INCOME" : "EXPENSE")
+      ),
+    [categories, draft.type]
+  );
+
+  const walletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      usableWallets.map((w) => ({
+        value: w.id,
+        label: w.name,
+        subtitle: formatIDR(w.balance),
+        icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
+      })),
+    [usableWallets]
+  );
+
+  const categoryOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      matchingCategories.map((c) => ({
+        value: c.id,
+        label: c.name,
+        colorDot: c.color,
+      })),
+    [matchingCategories]
+  );
+
   const canSplit =
     draft.type === "EXPENSE" && Boolean(activeCoupleSpace?.partnerId);
+  const isEachPays = canSplit && draft.splitMode === "EACH_PAYS";
   const isPatungan =
     canSplit && (draft.splitMode === "EQUAL" || draft.splitMode === "CUSTOM");
 
@@ -223,13 +526,17 @@ export function VoiceDraftCard({
           : null,
       splitMode: nextType === "EXPENSE" ? draft.splitMode : "NONE",
       isCoupleShared: nextType === "EXPENSE" ? draft.isCoupleShared : false,
+      partnerWalletId: nextType === "EXPENSE" ? draft.partnerWalletId : null,
     });
   }
 
   function handleAmountChange(raw: string) {
     const nextAmount = parseIntegerIDR(raw);
-    if (draft.splitMode === "EQUAL" && nextAmount > 0) {
-      const split = calculatePatunganSplit(nextAmount, "EQUAL");
+    if (
+      (draft.splitMode === "EQUAL" || draft.splitMode === "EACH_PAYS") &&
+      nextAmount > 0
+    ) {
+      const split = splitEqualIDR(nextAmount);
       onChange({
         ...draft,
         amount: nextAmount,
@@ -241,10 +548,6 @@ export function VoiceDraftCard({
     onChange({ ...draft, amount: nextAmount });
   }
 
-  const confidencePct = Math.round(
-    Math.min(1, Math.max(0, draft.confidence || 0.85)) * 100
-  );
-
   return (
     <div
       className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
@@ -252,64 +555,58 @@ export function VoiceDraftCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2 py-0.5 text-[11px] font-bold text-[#FFD54F]">
-            Draft #{index + 1}
+          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+            Catatan #{index + 1}
           </span>
           <TransactionTypeBadge isPatungan={isPatungan} type={draft.type} />
-          <span className="font-mono-code inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[11px] text-[#8AE8A8]">
-            <Sparkles className="h-3 w-3" />
-            {confidencePct}% yakin
-          </span>
+          {isEachPays ? (
+            <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+              Bayar Masing-Masing
+            </span>
+          ) : null}
         </div>
         <button
-          aria-label={`Hapus draft ${index + 1}`}
-          className="sticker-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          aria-label={`Hapus catatan ${index + 1}`}
+          className="sticker-btn t-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
           data-testid={`voice-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label
-            className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
             htmlFor={`draft-type-${draft.tempId}`}
           >
             Jenis
           </label>
-          <select
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-            data-testid={`voice-draft-type-${index}`}
+          <StickerSelect
             id={`draft-type-${draft.tempId}`}
-            onChange={(e) =>
-              handleTypeChange(e.target.value as TransactionTypeValue)
-            }
+            onChange={(val) => handleTypeChange(val as TransactionTypeValue)}
+            options={DRAFT_TYPE_OPTIONS}
+            triggerTestId={`voice-draft-type-${index}`}
             value={draft.type}
-          >
-            {DRAFT_TYPES.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div>
           <label
-            className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
             htmlFor={`draft-amount-${draft.tempId}`}
           >
             Nominal (Rp)
           </label>
           <input
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-extrabold text-[#111111] tabular-nums"
+            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
             data-testid={`voice-draft-amount-${index}`}
             id={`draft-amount-${draft.tempId}`}
             inputMode="numeric"
             onChange={(e) => handleAmountChange(e.target.value)}
+            placeholder="50000"
             type="text"
             value={draft.amount > 0 ? String(draft.amount) : ""}
           />
@@ -317,152 +614,58 @@ export function VoiceDraftCard({
 
         <div className="sm:col-span-2">
           <label
-            className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
             htmlFor={`draft-desc-${draft.tempId}`}
           >
             Deskripsi
           </label>
           <input
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-semibold text-[#111111]"
+            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
             data-testid={`voice-draft-description-${index}`}
             id={`draft-desc-${draft.tempId}`}
             onChange={(e) =>
               onChange({ ...draft, description: e.target.value })
             }
+            placeholder="Mis. Kopi susu, Makan berdua"
             type="text"
             value={draft.description}
           />
         </div>
 
-        {draft.type === "DEBT" ? null : (
-          <div>
-            <label
-              className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
-              htmlFor={`draft-wallet-${draft.tempId}`}
-            >
-              {draft.type === "TRANSFER" ? "Dompet Asal" : "Dompet"}
-            </label>
-            <select
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-              data-testid={`voice-draft-wallet-${index}`}
-              id={`draft-wallet-${draft.tempId}`}
-              onChange={(e) =>
-                onChange({ ...draft, walletId: e.target.value || null })
-              }
-              value={draft.walletId ?? usableWallets[0]?.id ?? ""}
-            >
-              {usableWallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {draft.type === "TRANSFER" ? (
-          <div>
-            <label
-              className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
-              htmlFor={`draft-target-${draft.tempId}`}
-            >
-              Dompet Tujuan
-            </label>
-            <select
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-              id={`draft-target-${draft.tempId}`}
-              onChange={(e) =>
-                onChange({ ...draft, targetWalletId: e.target.value || null })
-              }
-              value={draft.targetWalletId ?? ""}
-            >
-              {usableWallets.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-
-        {draft.type === "EXPENSE" || draft.type === "INCOME" ? (
-          <div>
-            <label
-              className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
-              htmlFor={`draft-cat-${draft.tempId}`}
-            >
-              Kategori
-            </label>
-            <select
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-              data-testid={`voice-draft-category-${index}`}
-              id={`draft-cat-${draft.tempId}`}
-              onChange={(e) =>
-                onChange({ ...draft, categoryId: e.target.value || null })
-              }
-              value={draft.categoryId ?? matchingCategories[0]?.id ?? ""}
-            >
-              {matchingCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-
-        {draft.type === "DEBT" || draft.type === "RECEIVABLE" ? (
-          <div>
-            <label
-              className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
-              htmlFor={`draft-party-${draft.tempId}`}
-            >
-              Kontak / Pihak
-            </label>
-            <input
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-              id={`draft-party-${draft.tempId}`}
-              onChange={(e) =>
-                onChange({ ...draft, counterpartyName: e.target.value || null })
-              }
-              placeholder="Nama pihak"
-              type="text"
-              value={draft.counterpartyName ?? ""}
-            />
-          </div>
-        ) : null}
+        <DraftConditionalFields
+          categoryOptions={categoryOptions}
+          draft={draft}
+          firstCategoryId={matchingCategories[0]?.id ?? ""}
+          firstWalletId={usableWallets[0]?.id ?? ""}
+          index={index}
+          onChange={onChange}
+          walletOptions={walletOptions}
+        />
 
         <div>
           <label
-            className="mb-1 block text-[11px] font-bold text-[#A8A4B3]"
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
             htmlFor={`draft-date-${draft.tempId}`}
           >
             Tanggal
           </label>
-          <input
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
+          <StickerDatePicker
             id={`draft-date-${draft.tempId}`}
-            onChange={(e) => onChange({ ...draft, date: e.target.value })}
-            type="date"
+            onChange={(nextDate) => onChange({ ...draft, date: nextDate })}
+            testId={`voice-draft-date-${index}`}
             value={draft.date}
           />
         </div>
       </div>
 
       {canSplit ? (
-        <DraftPatunganControls
+        <DraftCoupleControls
           draft={draft}
-          isPatungan={isPatungan}
+          index={index}
           onChange={onChange}
           partnerName={activeCoupleSpace?.partnerName ?? null}
+          partnerWallets={activeCoupleSpace?.partnerWallets ?? []}
         />
-      ) : null}
-
-      {draft.reasoning ? (
-        <p className="rounded-xl bg-[#22222B] px-3 py-1.5 text-[11px] text-[#C8C3D6]">
-          <strong className="text-[#FFD54F]">Alasan AI:</strong>{" "}
-          {draft.reasoning}
-        </p>
       ) : null}
     </div>
   );

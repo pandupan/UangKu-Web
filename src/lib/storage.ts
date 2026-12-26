@@ -10,7 +10,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = new Set([
 export const MAX_R2_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB (PRD 4)
 export const MAX_D1_FALLBACK_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB fallback cap
 
-export type StorageFolder = "avatars" | "receipts" | "settlements";
+export type StorageFolder = "avatars" | "receipts" | "settlements" | "wallets";
 
 export interface StoredFileMetadata {
   backend: "r2" | "d1";

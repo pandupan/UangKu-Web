@@ -1,33 +1,31 @@
 import { env } from "cloudflare:workers";
-import type { WalletSnapshot } from "@/lib/accounting";
+import type { SplitModeValue, WalletSnapshot } from "@/lib/accounting";
 import {
   calculateBudgetProgress,
   calculateCoupleDashboardSummary,
+  calculatePatunganSplit,
   calculatePersonalCashflow,
 } from "@/lib/accounting";
 import {
   formatNetDebtText,
-  getUserActiveCoupleSpace,
+  getPartnerWalletsForCouple,
+  getUserAllCoupleSpaces,
   handleApiError,
-  PUBLIC_USER_SELECT,
+  PROFILE_USER_SELECT,
   parseMonthRange,
   requireSession,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  toWibDateKey,
 } from "@/lib/api-helpers";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
-function toWibDateKey(date: Date): string {
-  const wibMillis = date.getTime() + 7 * 60 * 60 * 1000;
-  return new Date(wibMillis).toISOString().slice(0, 10);
-}
+type AllSpacesItem = Awaited<ReturnType<typeof getUserAllCoupleSpaces>>[number];
 
 async function buildCoupleQuickSummary(
   prisma: AppPrismaClient,
-  activeSpace: NonNullable<
-    Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
-  >,
+  activeSpace: AllSpacesItem,
   currentUserId: string,
   monthRange: { end: Date; start: Date }
 ) {
@@ -35,16 +33,24 @@ async function buildCoupleQuickSummary(
   const memberNames = new Map<string, string>(
     activeSpace.members.map((member) => [member.userId, member.user.name])
   );
+  const partnerMember =
+    activeSpace.members.find((member) => member.userId !== currentUserId) ??
+    null;
 
-  const wallets = await prisma.wallet.findMany({
-    where: {
-      isArchived: false,
-      OR: [
-        { coupleSpaceId: activeSpace.id },
-        { userId: { in: memberIds }, isSharedWithPartner: true },
-      ],
-    },
-  });
+  const [wallets, partnerWallets] = await Promise.all([
+    prisma.wallet.findMany({
+      where: {
+        isArchived: false,
+        OR: [
+          { coupleSpaceId: activeSpace.id },
+          { userId: { in: memberIds }, isSharedWithPartner: true },
+        ],
+      },
+    }),
+    partnerMember
+      ? getPartnerWalletsForCouple(prisma, partnerMember.userId)
+      : Promise.resolve([]),
+  ]);
 
   const sharedWalletIds = wallets.map((wallet) => wallet.id);
 
@@ -96,6 +102,7 @@ async function buildCoupleQuickSummary(
       userId: tx.userId,
       walletId: tx.walletId,
       targetWalletId: tx.targetWalletId,
+      partnerWalletId: tx.partnerWalletId,
       coupleSpaceId: tx.coupleSpaceId,
       isCoupleShared: tx.isCoupleShared,
       type: tx.type,
@@ -118,11 +125,13 @@ async function buildCoupleQuickSummary(
 
   return {
     hasActiveSpace: true,
+    hasAnySpace: true,
     spaceId: activeSpace.id,
     spaceName: activeSpace.name,
     inviteCode: activeSpace.inviteCode,
     memberCount: activeSpace.members.length,
-    partnerName: activeSpace.partner?.name ?? null,
+    partnerName: partnerMember?.user.name ?? null,
+    partnerWallets,
     totalSharedBalance: summary.totalSharedBalance,
     totalSharedExpense: summary.totalSharedExpense,
     pendingConfirmationsCount: incomingConfirmationsCount,
@@ -130,14 +139,90 @@ async function buildCoupleQuickSummary(
   };
 }
 
+function resolveUserExpenseAmount(
+  tx: {
+    amount: number;
+    counterpartyUserId: string | null;
+    partnerShareAmount: number | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
+    userId: string;
+  },
+  userId: string
+): number {
+  if (tx.splitMode === "EACH_PAYS") {
+    const shares = calculatePatunganSplit(
+      tx.amount,
+      "EACH_PAYS",
+      tx.payerShareAmount,
+      tx.partnerShareAmount
+    );
+    if (tx.userId === userId) {
+      return shares.payerShareAmount;
+    }
+    if (tx.counterpartyUserId === userId) {
+      return shares.partnerShareAmount;
+    }
+    return 0;
+  }
+  return tx.userId === userId ? tx.amount : 0;
+}
+
+function accumulateExpenseCategory(params: {
+  categoryTotals: Map<
+    string,
+    {
+      amount: number;
+      categoryId: string | null;
+      color: string;
+      icon: string;
+      name: string;
+    }
+  >;
+  effectiveAmount: number;
+  spentByCategoryId: Map<string, number>;
+  tx: {
+    category: { color: string; icon: string; name: string } | null;
+    categoryId: string | null;
+    userId: string;
+  };
+  userId: string;
+}): void {
+  const { categoryTotals, effectiveAmount, spentByCategoryId, tx, userId } =
+    params;
+  const catKey = tx.categoryId ?? "__uncategorized__";
+  const existingCat = categoryTotals.get(catKey) ?? {
+    categoryId: tx.categoryId,
+    name: tx.category?.name ?? "Tanpa Kategori",
+    color: tx.category?.color ?? "#94A3B8",
+    icon: tx.category?.icon ?? "tag",
+    amount: 0,
+  };
+  existingCat.amount += effectiveAmount;
+  categoryTotals.set(catKey, existingCat);
+
+  if (tx.categoryId && tx.userId === userId) {
+    spentByCategoryId.set(
+      tx.categoryId,
+      (spentByCategoryId.get(tx.categoryId) ?? 0) + effectiveAmount
+    );
+  }
+}
+
 function aggregateMonthlyStats(
   monthTransactions: ReadonlyArray<{
     amount: number;
     category: { color: string; icon: string; name: string } | null;
     categoryId: string | null;
+    counterpartyUserId: string | null;
     date: Date;
+    partnerShareAmount: number | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
     type: string;
-  }>
+    userId: string;
+  }>,
+  userId: string
 ) {
   const categoryTotals = new Map<
     string,
@@ -167,28 +252,22 @@ function aggregateMonthlyStats(
       expense: 0,
     };
 
-    if (tx.type === "INCOME") {
+    if (tx.type === "INCOME" && tx.userId === userId) {
       dayEntry.income += tx.amount;
     } else if (tx.type === "EXPENSE") {
-      dayEntry.expense += tx.amount;
-
-      const catKey = tx.categoryId ?? "__uncategorized__";
-      const existingCat = categoryTotals.get(catKey) ?? {
-        categoryId: tx.categoryId,
-        name: tx.category?.name ?? "Tanpa Kategori",
-        color: tx.category?.color ?? "#94A3B8",
-        icon: tx.category?.icon ?? "tag",
-        amount: 0,
-      };
-      existingCat.amount += tx.amount;
-      categoryTotals.set(catKey, existingCat);
-
-      if (tx.categoryId) {
-        spentByCategoryId.set(
-          tx.categoryId,
-          (spentByCategoryId.get(tx.categoryId) ?? 0) + tx.amount
-        );
+      const effectiveAmount = resolveUserExpenseAmount(tx, userId);
+      if (effectiveAmount <= 0) {
+        continue;
       }
+
+      dayEntry.expense += effectiveAmount;
+      accumulateExpenseCategory({
+        categoryTotals,
+        spentByCategoryId,
+        tx,
+        effectiveAmount,
+        userId,
+      });
     }
 
     dailyMap.set(dayKey, dayEntry);
@@ -214,7 +293,17 @@ export async function GET(request: Request): Promise<Response> {
     );
 
     const prisma = createPrismaClient(env.DB);
-    const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
+    const allSpaces = await getUserAllCoupleSpaces(prisma, user.id);
+    const hasAnySpace = allSpaces.length > 0;
+    const activeSpace =
+      allSpaces.find((space) => space.status === "ACTIVE") ?? null;
+
+    const personalTxScope = {
+      OR: [
+        { userId: user.id },
+        { counterpartyUserId: user.id, splitMode: "EACH_PAYS" as const },
+      ],
+    };
 
     const [
       profile,
@@ -229,7 +318,7 @@ export async function GET(request: Request): Promise<Response> {
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: user.id },
-        select: PUBLIC_USER_SELECT,
+        select: PROFILE_USER_SELECT,
       }),
       prisma.wallet.findMany({
         where: { userId: user.id, isArchived: false },
@@ -256,9 +345,11 @@ export async function GET(request: Request): Promise<Response> {
       }),
       prisma.transaction.findMany({
         where: {
-          userId: user.id,
-          date: { gte: start, lt: end },
-          type: { in: ["INCOME", "EXPENSE", "TRANSFER"] },
+          AND: [
+            personalTxScope,
+            { date: { gte: start, lt: end } },
+            { type: { in: ["INCOME", "EXPENSE", "TRANSFER"] } },
+          ],
         },
         include: { category: true },
         orderBy: { date: "asc" },
@@ -271,7 +362,7 @@ export async function GET(request: Request): Promise<Response> {
         },
       }),
       prisma.transaction.findMany({
-        where: { userId: user.id },
+        where: personalTxScope,
         include: TRANSACTION_INCLUDE,
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         take: 10,
@@ -280,6 +371,8 @@ export async function GET(request: Request): Promise<Response> {
         ? buildCoupleQuickSummary(prisma, activeSpace, user.id, { start, end })
         : Promise.resolve({
             hasActiveSpace: false,
+            hasAnySpace,
+            partnerWallets: [],
             totalSharedBalance: 0,
             totalSharedExpense: 0,
             pendingConfirmationsCount: 0,
@@ -318,12 +411,16 @@ export async function GET(request: Request): Promise<Response> {
         type: tx.type,
         amount: tx.amount,
         debtStatus: tx.debtStatus,
+        splitMode: tx.splitMode,
+        payerShareAmount: tx.payerShareAmount,
+        partnerShareAmount: tx.partnerShareAmount,
+        counterpartyUserId: tx.counterpartyUserId,
       })),
       user.id
     );
 
     const { spentByCategoryId, spendingByCategory, dailyTrend } =
-      aggregateMonthlyStats(monthTransactions);
+      aggregateMonthlyStats(monthTransactions, user.id);
 
     const enrichedBudgets = budgets.map((budget) => {
       const spent = spentByCategoryId.get(budget.categoryId) ?? 0;
@@ -336,7 +433,12 @@ export async function GET(request: Request): Promise<Response> {
 
     return Response.json({
       month,
-      user: profile ?? user,
+      user: profile ?? {
+        ...user,
+        emailVerified: false,
+        emailWeeklyRecap: true,
+        emailMonthlyRecap: true,
+      },
       totalPersonalBalance,
       sharedWalletsBalance,
       cashflow,

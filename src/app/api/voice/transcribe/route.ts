@@ -9,7 +9,7 @@ import {
 } from "@/lib/voice";
 
 /**
- * Stage 1 — Ephemeral Speech-to-Text via Cloudflare Workers AI Whisper.
+ * Stage 1: Ephemeral Speech-to-Text via Cloudflare Workers AI Whisper.
  *
  * Per ADR 0001:
  * - Audio bytes are processed strictly in memory and discarded immediately.

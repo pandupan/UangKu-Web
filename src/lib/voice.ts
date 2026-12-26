@@ -20,7 +20,7 @@ export const LOCAL_FALLBACK_MODEL = "local-fallback" as const;
 export const STT_UNAVAILABLE_CODE = "STT_UNAVAILABLE" as const;
 export const EMPTY_TRANSCRIPT_CODE = "EMPTY_TRANSCRIPT" as const;
 export const STT_UNAVAILABLE_MESSAGE =
-  "Layanan transkripsi suara Cloudflare Workers AI sedang tidak aktif di mode lokal offline. Kamu bisa langsung mengetik atau mengedit catatan di bawah.";
+  "Transkripsi suara otomatis sedang tidak aktif saat ini. Kamu bisa langsung mengetik atau mengedit catatan di bawah.";
 
 export const ALLOWED_AUDIO_MIME_TYPES = new Set([
   "audio/webm",
@@ -59,7 +59,12 @@ const VALID_TRANSACTION_TYPES = new Set<TransactionTypeValue>([
   "RECEIVABLE",
 ]);
 
-const VALID_SPLIT_MODES = new Set<SplitModeValue>(["NONE", "EQUAL", "CUSTOM"]);
+const VALID_SPLIT_MODES = new Set<SplitModeValue>([
+  "NONE",
+  "EQUAL",
+  "CUSTOM",
+  "EACH_PAYS",
+]);
 
 // ============================================================================
 // Top-Level Regular Expressions (Biome useTopLevelRegex & useNamedCaptureGroup)
@@ -106,6 +111,13 @@ const EQUAL_SPLIT_REGEX =
   /\b(?:50\s*[/-]\s*50|50\s+50|fifty\s+fifty|bagi\s+(?:dua|2|rata)|patungan\s+rata)\b/iu;
 const PATUNGAN_KEYWORD_REGEX =
   /\b(?:patungan|split(?:\s+bill)?|bagi\s+(?:dua|2|rata)|50\s*[/-]\s*50|50\s+50)\b/iu;
+const EACH_PAYS_KEYWORD_REGEX =
+  /\b(?:masing[\s-]*masing|bayar\s+sendiri[\s-]*sendiri|sendiri[\s-]*sendiri|potong\s+dompet\s+berdua|potong\s+berdua|dompet\s+masing[\s-]*masing)\b/iu;
+const EACH_PAYS_PER_PERSON_AFTER_REGEX =
+  /\b(?:masing[\s-]*masing|per\s+orang|tiap\s+orang)\s+(?:bayar\s+|keluar\s+)?(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban)\b)/iu;
+const EACH_PAYS_PER_PERSON_BEFORE_REGEX =
+  /(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban)\b)\s+masing[\s-]*masing\b/iu;
+const EM_DASH_REGEX = /\s*[—–]\s*/gu;
 const COUPLE_KEYWORD_REGEX =
   /\b(?:pasangan|pacar|istri|suami|berdua|bareng pasangan|ruang pasangan|dompet bersama)\b/iu;
 const PERCENT_SPLIT_REGEX =
@@ -158,7 +170,7 @@ export interface VoiceWalletContext {
   id: string;
   isSharedWithPartner?: boolean;
   name: string;
-  type: "CASH" | "BANK" | "EWALLET" | "SHARED";
+  type: "CASH" | "BANK" | "EWALLET" | "INVESTMENT" | "SHARED";
 }
 
 export interface VoiceCategoryContext {
@@ -169,8 +181,11 @@ export interface VoiceCategoryContext {
 
 export interface VoicePartnerContext {
   coupleSpaceId: string;
+  defaultPartnerWalletId?: string | null;
+  defaultPartnerWalletName?: string | null;
   partnerName: string | null;
   partnerUserId: string | null;
+  partnerWallets?: readonly VoiceWalletContext[];
   spaceName?: string | null;
 }
 
@@ -191,6 +206,8 @@ export interface VoiceDraftTransaction {
   description: string;
   isCoupleShared: boolean;
   partnerShareAmount: number | null;
+  partnerWalletId: string | null;
+  partnerWalletName: string | null;
   payerShareAmount: number | null;
   reasoning: string;
   splitMode: SplitModeValue;
@@ -226,6 +243,8 @@ export interface RawVoiceDraft {
   description?: string | null;
   isCoupleShared?: boolean | null;
   partnerShareAmount?: number | string | null;
+  partnerWalletId?: string | null;
+  partnerWalletName?: string | null;
   payerShareAmount?: number | string | null;
   reasoning?: string | null;
   splitMode?: string | null;
@@ -1215,12 +1234,12 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
     summary: {
       type: Type.STRING,
       description:
-        "Ringkasan singkat 1 kalimat dalam Bahasa Indonesia mengenai seluruh draft transaksi yang berhasil diekstrak.",
+        "Ringkasan hangat dan sederhana 1 kalimat dalam Bahasa Indonesia sehari-hari tanpa istilah teknis dan tanpa tanda pisah panjang.",
     },
     drafts: {
       type: Type.ARRAY,
       description:
-        "Daftar Draft Transaksi AI. Pecah menjadi beberapa item terpisah jika transkrip menyebut lebih dari satu transaksi.",
+        "Daftar draf catatan transaksi. Pecah menjadi beberapa item terpisah jika transkrip menyebut lebih dari satu transaksi.",
       items: {
         type: Type.OBJECT,
         properties: {
@@ -1228,17 +1247,17 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
             type: Type.STRING,
             enum: ["INCOME", "EXPENSE", "TRANSFER", "DEBT", "RECEIVABLE"],
             description:
-              "Jenis transaksi: EXPENSE (pengeluaran/beli/bayar/patungan), INCOME (pemasukan/gajian/bonus), TRANSFER (pindah dana antar dompet sendiri/top up/tarik tunai), DEBT (pengguna berhutang ke orang lain/paylater), RECEIVABLE (orang lain meminjam dari pengguna atau pengguna menalangi orang lain).",
+              "Jenis transaksi: EXPENSE (pengeluaran/beli/bayar/patungan/bayar masing-masing), INCOME (pemasukan/gajian/bonus), TRANSFER (pindah dana antar dompet sendiri/top up/tarik tunai), DEBT (pengguna berhutang ke orang lain/paylater), RECEIVABLE (orang lain meminjam dari pengguna atau pengguna menalangi orang lain).",
           },
           amount: {
             type: Type.INTEGER,
             description:
-              "Nominal total dalam bilangan bulat positif IDR (contoh: 25000 untuk 25rb, 1500000 untuk 1,5jt).",
+              "Nominal total dalam bilangan bulat positif IDR (contoh: 25000 untuk 25rb, 100000 untuk jajan berdua masing-masing 50rb, 1500000 untuk 1,5jt).",
           },
           description: {
             type: Type.STRING,
             description:
-              "Deskripsi singkat dan rapi dalam Bahasa Indonesia (contoh: 'Beli kopi susu', 'Makan siang berdua pasangan').",
+              "Deskripsi singkat dan rapi dalam Bahasa Indonesia (contoh: 'Beli kopi susu', 'Jajan berdua pasangan').",
           },
           date: {
             type: Type.STRING,
@@ -1269,6 +1288,18 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
             description:
               "Khusus TRANSFER: nama Dompet tujuan jika disebutkan. Untuk selain TRANSFER wajib null.",
           },
+          partnerWalletId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "Khusus splitMode EACH_PAYS: ID Dompet pasangan dari daftar Dompet pasangan jika tersedia, atau null untuk selain EACH_PAYS.",
+          },
+          partnerWalletName: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "Khusus splitMode EACH_PAYS: nama Dompet pasangan jika disebutkan atau cocok, atau null untuk selain EACH_PAYS.",
+          },
           categoryId: {
             type: Type.STRING,
             nullable: true,
@@ -1284,31 +1315,31 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
           isCoupleShared: {
             type: Type.BOOLEAN,
             description:
-              "true jika transaksi untuk Ruang Pasangan / Patungan / Dompet Bersama, false selain itu.",
+              "true jika transaksi untuk Ruang Pasangan, Patungan, Bayar Masing-Masing, atau Dompet Bersama, false selain itu.",
           },
           splitMode: {
             type: Type.STRING,
-            enum: ["NONE", "EQUAL", "CUSTOM"],
+            enum: ["NONE", "EQUAL", "CUSTOM", "EACH_PAYS"],
             description:
-              "Khusus EXPENSE Patungan bersama pasangan: EQUAL untuk 50/50 atau bagi rata, CUSTOM untuk porsi kustom, NONE untuk transaksi non-patungan.",
+              "Khusus EXPENSE bersama pasangan: EACH_PAYS jika masing-masing bayar dari dompet sendiri tanpa hutang, EQUAL untuk talangan patungan 50/50, CUSTOM untuk talangan porsi kustom, NONE untuk transaksi non-patungan.",
           },
           payerShareAmount: {
             type: Type.INTEGER,
             nullable: true,
             description:
-              "Porsi pembayar dalam IDR bulat jika splitMode EQUAL atau CUSTOM, null jika NONE.",
+              "Porsi pembayar dalam IDR bulat jika splitMode EQUAL, CUSTOM, atau EACH_PAYS, null jika NONE.",
           },
           partnerShareAmount: {
             type: Type.INTEGER,
             nullable: true,
             description:
-              "Porsi pasangan dalam IDR bulat jika splitMode EQUAL atau CUSTOM, null jika NONE.",
+              "Porsi pasangan dalam IDR bulat jika splitMode EQUAL, CUSTOM, atau EACH_PAYS, null jika NONE.",
           },
           counterpartyName: {
             type: Type.STRING,
             nullable: true,
             description:
-              "Nama pihak lawan untuk DEBT/RECEIVABLE (misal 'Budi') atau nama pasangan untuk Patungan, atau null jika tidak ada.",
+              "Nama pihak lawan untuk DEBT/RECEIVABLE (misal 'Budi') atau nama pasangan untuk transaksi bersama, atau null jika tidak ada.",
           },
           confidence: {
             type: Type.NUMBER,
@@ -1317,7 +1348,7 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
           reasoning: {
             type: Type.STRING,
             description:
-              "Penjelasan singkat 1 kalimat dalam Bahasa Indonesia tentang jenis, nominal, dompet, kategori, atau porsi Patungan.",
+              "Penjelasan ramah dan ringkas 1 kalimat dalam Bahasa Indonesia sehari-hari tanpa istilah teknis dan tanpa tanda pisah panjang.",
           },
         },
         required: [
@@ -1377,13 +1408,23 @@ export function buildVoiceCategorizationPrompt(
       : ["- (Kosong)"]),
   ].join("\n");
 
+  const partnerWalletLines =
+    context.partner?.partnerWallets && context.partner.partnerWallets.length > 0
+      ? [
+          "Daftar Dompet Pasangan (khusus mode bayar masing-masing EACH_PAYS):",
+          ...context.partner.partnerWallets.map(
+            (w) => `- id: "${w.id}", nama: "${w.name}", tipe: ${w.type}`
+          ),
+        ].join("\n")
+      : "";
+
   const partnerLine = context.partner
     ? `Pengguna memiliki Ruang Pasangan aktif (coupleSpaceId: "${context.partner.coupleSpaceId}", nama ruang: "${context.partner.spaceName ?? "Ruang Pasangan"}", nama pasangan: "${context.partner.partnerName ?? "Pasangan"}").`
-    : "Pengguna belum terhubung ke Ruang Pasangan aktif (tetap deteksi Patungan jika disebutkan agar pengguna bisa meninjau di Kartu Konfirmasi).";
+    : "Pengguna belum terhubung ke Ruang Pasangan aktif (tetap deteksi Patungan atau bayar masing-masing jika disebutkan agar pengguna bisa meninjau di kartu konfirmasi).";
 
   const systemInstruction = [
-    "Kamu adalah asisten AI ekstraksi pencatatan keuangan UangKU berbahasa Indonesia.",
-    "Tugasmu adalah mengubah transkrip Catatan Suara santai/slang Bahasa Indonesia menjadi daftar Draft Transaksi AI terstruktur dalam JSON sesuai skema.",
+    "Kamu adalah asisten pencatatan keuangan UangKU berbahasa Indonesia yang ramah dan ringkas.",
+    "Tugasmu adalah mengubah catatan suara santai Bahasa Indonesia menjadi draf transaksi terstruktur dalam JSON sesuai skema.",
     "",
     "ATURAN WAJIB:",
     "1. Mata uang selalu Rupiah (IDR) bilangan bulat positif tanpa desimal. Pahami angka slang Indonesia:",
@@ -1392,14 +1433,16 @@ export function buildVoiceCategorizationPrompt(
     "   - 'ceban' = 10000, 'goceng' = 5000, 'gopek' = 500, 'seceng' = 1000, 'noban' = 20000, 'goban' = 50000, 'cepek' = 100",
     "2. Multi-transaksi: Jika satu kalimat berisi lebih dari satu transaksi (dipisahkan 'terus', 'lalu', 'sama', 'dan', koma, dll.), ekstrak SEMUANYA sebagai item terpisah dalam array `drafts`.",
     "3. Pemilihan jenis transaksi:",
-    "   - EXPENSE: beli, bayar, makan, minum, jajan, ongkos, belanja, tagihan, atau pengeluaran Patungan bersama pasangan.",
+    "   - EXPENSE: beli, bayar, makan, minum, jajan, ongkos, belanja, tagihan, atau pengeluaran bersama pasangan.",
     "   - INCOME: gajian, gaji, bonus, hadiah, refund, cashback, dapat/terima uang.",
     "   - TRANSFER: pindah dana antar Dompet milik sendiri, 'top up' e-wallet dari bank, 'tarik tunai' (Bank -> Tunai), 'setor tunai' (Tunai -> Bank). Isi walletId (asal) dan targetWalletId (tujuan).",
     "   - DEBT (Hutang): pengguna yang berhutang/meminjam dari orang lain atau pakai paylater (contoh: 'aku pinjem 50rb dari Budi', 'hutang ke Rina 30rb', 'paylater 100rb').",
     "   - RECEIVABLE (Piutang): orang lain meminjam dari pengguna atau pengguna menalangi orang lain (contoh: 'Budi pinjem 50rb', 'minjemin Andi 100rb', 'nalangin Dika 75rb').",
-    "4. Patungan (Split Bill bersama pasangan):",
-    "   - Jika menyebut 'patungan', 'split', '50 50', '50/50', 'bagi dua', 'bagi rata' dengan pasangan -> type='EXPENSE', isCoupleShared=true, splitMode='EQUAL', payerShareAmount + partnerShareAmount == amount.",
-    "   - Jika menyebut porsi khusus (misal 'aku 60rb dia 40rb' atau '70/30') -> splitMode='CUSTOM' dengan porsi bulat yang totalnya persis sama dengan amount.",
+    "4. Patungan dan Bayar Masing-Masing bersama pasangan:",
+    "   - Bayar Masing-Masing (EACH_PAYS): Jika menyebut 'masing-masing 50rb', 'bayar sendiri-sendiri', 'bayar masing-masing', atau 'potong dompet berdua' -> type='EXPENSE', isCoupleShared=true, splitMode='EACH_PAYS'.",
+    "     PENTING: Jika pengguna menyebut nominal per orang seperti 'jajan berdua masing-masing 50rb', maka amount total = 100000, payerShareAmount = 50000, partnerShareAmount = 50000! Isi partnerWalletId dengan dompet pasangan pertama jika tersedia.",
+    "   - Patungan Talangan 50/50 (EQUAL): Jika menyebut 'patungan', 'split', '50 50', '50/50', 'bagi dua', 'bagi rata' (satu orang bayar dulu) -> type='EXPENSE', isCoupleShared=true, splitMode='EQUAL', payerShareAmount + partnerShareAmount == amount.",
+    "   - Patungan Porsi Kustom (CUSTOM): Jika menyebut porsi khusus (misal 'aku 60rb dia 40rb' atau '70/30') -> splitMode='CUSTOM' dengan porsi bulat yang totalnya persis sama dengan amount.",
     "   - Isi counterpartyName dengan nama pasangan jika diketahui.",
     "5. Dompet & Kategori:",
     "   - Gunakan HANYA id Dompet dan id Kategori yang tersedia di konteks pengguna; JANGAN mengarang ID.",
@@ -1409,7 +1452,7 @@ export function buildVoiceCategorizationPrompt(
     "   - Jika Kategori tidak jelas pada EXPENSE/INCOME, gunakan Kategori 'Lainnya' dengan kind yang sesuai.",
     "6. Tanggal: gunakan tanggal referensi YYYY-MM-DD. 'tadi'/'hari ini' = tanggal referensi; 'kemarin' = -1 hari; 'kemarin lusa'/'2 hari lalu' = -2 hari.",
     "7. Jika transkrip tidak mengandung informasi keuangan sama sekali, kembalikan drafts: [] dan jelaskan singkat di summary.",
-    "8. Gunakan istilah kanonik Bahasa Indonesia di summary & reasoning: Dompet, Kategori, Transaksi, Transfer, Patungan, Hutang, Piutang, Ruang Pasangan.",
+    "8. Gaya bahasa summary & reasoning: Gunakan Bahasa Indonesia sehari-hari yang hangat, singkat, dan ramah. JANGAN gunakan tanda pisah panjang (em dash), JANGAN gunakan kata teknis seperti AI, Gemini, model, parser, JSON, atau fallback.",
   ].join("\n");
 
   const userPrompt = [
@@ -1421,6 +1464,7 @@ export function buildVoiceCategorizationPrompt(
     categoryLines,
     "",
     partnerLine,
+    ...(partnerWalletLines ? ["", partnerWalletLines] : []),
     "",
     `Transkrip Catatan Suara: """${transcript.trim()}"""`,
   ].join("\n");
@@ -1494,6 +1538,39 @@ function parseOptionalShare(
   return parseIndonesianAmount(trimmed);
 }
 
+function sanitizeFriendlyCopy(text: string): string {
+  return text.replace(EM_DASH_REGEX, ", ").trim();
+}
+
+function computeEachPaysSharesForDraft(
+  amount: number,
+  rawPayerShare: number | string | null | undefined,
+  rawPartnerShare: number | string | null | undefined
+) {
+  const payerShare = parseOptionalShare(rawPayerShare);
+  const partnerShare = parseOptionalShare(rawPartnerShare);
+
+  if (
+    payerShare !== null &&
+    partnerShare !== null &&
+    payerShare + partnerShare === amount
+  ) {
+    return calculatePatunganSplit(
+      amount,
+      "EACH_PAYS",
+      payerShare,
+      partnerShare
+    );
+  }
+  if (payerShare !== null && payerShare <= amount) {
+    return calculatePatunganSplit(amount, "EACH_PAYS", payerShare, null);
+  }
+  if (partnerShare !== null && partnerShare <= amount) {
+    return calculatePatunganSplit(amount, "EACH_PAYS", null, partnerShare);
+  }
+  return calculatePatunganSplit(amount, "EACH_PAYS");
+}
+
 function resolveDraftSplit(params: {
   amount: number;
   isCoupleShared: boolean;
@@ -1534,6 +1611,22 @@ function resolveDraftSplit(params: {
   }
 
   const counterpartyName = rawCounterpartyName ?? partnerName ?? null;
+
+  if (rawSplitMode === "EACH_PAYS") {
+    const split = computeEachPaysSharesForDraft(
+      amount,
+      rawPayerShare,
+      rawPartnerShare
+    );
+    return {
+      isCoupleShared: true,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: split.payerShareAmount,
+      partnerShareAmount: split.partnerShareAmount,
+      counterpartyName,
+      splitAdjustmentNote: null,
+    };
+  }
 
   if (rawSplitMode === "EQUAL") {
     const split = calculatePatunganSplit(amount, "EQUAL");
@@ -1589,7 +1682,7 @@ function resolveDraftSplit(params: {
     partnerShareAmount: fallbackEqual.partnerShareAmount,
     counterpartyName,
     splitAdjustmentNote:
-      "Porsi kustom tidak cocok dengan total nominal sehingga disesuaikan menjadi Patungan 50/50.",
+      "Porsi kustom belum cocok dengan total nominal sehingga disesuaikan menjadi Patungan 50/50.",
   };
 }
 
@@ -1612,6 +1705,11 @@ function buildFallbackDescription(params: {
         ? `Piutang dari ${counterpartyName}`
         : "Piutang baru";
     case "EXPENSE":
+      if (splitMode === "EACH_PAYS") {
+        return counterpartyName
+          ? `Bayar masing-masing bersama ${counterpartyName}`
+          : "Pengeluaran bayar masing-masing";
+      }
       if (splitMode !== "NONE") {
         return counterpartyName
           ? `Patungan bersama ${counterpartyName}`
@@ -1650,6 +1748,9 @@ function buildDefaultReasoning(draft: {
   if (draft.type === "INCOME") {
     const cat = draft.categoryName ? ` Kategori ${draft.categoryName}` : "";
     return `Terdeteksi sebagai Pemasukan${cat} ${walletLabel}.`;
+  }
+  if (draft.splitMode === "EACH_PAYS") {
+    return `Pengeluaran bayar masing-masing ${walletLabel}, memotong dompet kamu dan pasangan tanpa hutang.`;
   }
   if (draft.splitMode !== "NONE") {
     const modeLabel =
@@ -1697,6 +1798,44 @@ function resolveWalletsForDraft(params: {
   return { sourceWallet, targetWallet };
 }
 
+function resolvePartnerWalletForDraft(params: {
+  partner?: VoicePartnerContext | null;
+  raw: RawVoiceDraft;
+  splitMode: SplitModeValue;
+}): { id: string | null; name: string | null } {
+  const { partner, raw, splitMode } = params;
+  if (splitMode !== "EACH_PAYS" || !partner) {
+    return { id: null, name: null };
+  }
+
+  const partnerWallets = partner.partnerWallets ?? [];
+  const matched = matchWalletByIdOrName(
+    partnerWallets,
+    raw.partnerWalletId,
+    raw.partnerWalletName
+  );
+  if (matched) {
+    return { id: matched.id, name: matched.name };
+  }
+
+  if (partner.defaultPartnerWalletId) {
+    const defaultFromList = partnerWallets.find(
+      (w) => w.id === partner.defaultPartnerWalletId
+    );
+    return {
+      id: partner.defaultPartnerWalletId,
+      name: defaultFromList?.name ?? partner.defaultPartnerWalletName ?? null,
+    };
+  }
+
+  const [firstPartnerWallet] = partnerWallets;
+  if (firstPartnerWallet) {
+    return { id: firstPartnerWallet.id, name: firstPartnerWallet.name };
+  }
+
+  return { id: null, name: null };
+}
+
 function normalizeSingleDraft(
   raw: RawVoiceDraft,
   index: number,
@@ -1739,6 +1878,12 @@ function normalizeSingleDraft(
     partnerName: context.partner?.partnerName ?? null,
   });
 
+  const resolvedPartnerWallet = resolvePartnerWalletForDraft({
+    raw,
+    splitMode: splitInfo.splitMode,
+    partner: context.partner,
+  });
+
   const description =
     rawDescription ||
     buildFallbackDescription({
@@ -1748,15 +1893,16 @@ function normalizeSingleDraft(
       splitMode: splitInfo.splitMode,
     });
 
-  const baseReasoning =
+  const baseReasoning = sanitizeFriendlyCopy(
     raw.reasoning?.trim() ||
-    buildDefaultReasoning({
-      type,
-      walletName: sourceWallet?.name ?? null,
-      categoryName: matchedCategory?.name ?? null,
-      counterpartyName: splitInfo.counterpartyName,
-      splitMode: splitInfo.splitMode,
-    });
+      buildDefaultReasoning({
+        type,
+        walletName: sourceWallet?.name ?? null,
+        categoryName: matchedCategory?.name ?? null,
+        counterpartyName: splitInfo.counterpartyName,
+        splitMode: splitInfo.splitMode,
+      })
+  );
 
   const reasoning = splitInfo.splitAdjustmentNote
     ? `${baseReasoning} ${splitInfo.splitAdjustmentNote}`
@@ -1775,6 +1921,8 @@ function normalizeSingleDraft(
     walletId: sourceWallet?.id ?? null,
     walletName: sourceWallet?.name ?? null,
     targetWalletId: targetWallet?.id ?? null,
+    partnerWalletId: resolvedPartnerWallet.id,
+    partnerWalletName: resolvedPartnerWallet.name,
     categoryId: matchedCategory?.id ?? null,
     categoryName: matchedCategory?.name ?? null,
     isCoupleShared: splitInfo.isCoupleShared,
@@ -2183,8 +2331,182 @@ function cleanClauseDescription(clause: string): string {
   return capitalizeWord(desc);
 }
 
+function detectEachPaysInClause(clause: string): {
+  amount: number;
+  partnerShareAmount: number;
+  payerShareAmount: number;
+} | null {
+  const hasEachPaysKeyword = EACH_PAYS_KEYWORD_REGEX.test(clause);
+  const perPersonMatch =
+    EACH_PAYS_PER_PERSON_AFTER_REGEX.exec(clause) ??
+    EACH_PAYS_PER_PERSON_BEFORE_REGEX.exec(clause);
+
+  if (!(hasEachPaysKeyword || perPersonMatch)) {
+    return null;
+  }
+
+  const namedCustom = CUSTOM_NAMED_SPLIT_REGEX.exec(clause);
+  if (namedCustom?.groups?.payer && namedCustom.groups.partner) {
+    const payer = parseIndonesianAmount(namedCustom.groups.payer);
+    const partner = parseIndonesianAmount(namedCustom.groups.partner);
+    if (payer !== null && partner !== null) {
+      return {
+        amount: payer + partner,
+        payerShareAmount: payer,
+        partnerShareAmount: partner,
+      };
+    }
+  }
+
+  if (perPersonMatch?.groups?.eachAmount) {
+    const eachVal = parseIndonesianAmount(perPersonMatch.groups.eachAmount);
+    if (eachVal !== null && eachVal > 0) {
+      const withoutPerPerson = clause.replace(perPersonMatch[0], " ");
+      const separateTotal = extractAmountFromClause(
+        stripSplitPatternsForAmountScan(withoutPerPerson)
+      );
+      const total =
+        separateTotal !== null && separateTotal === eachVal * 2
+          ? separateTotal
+          : eachVal * 2;
+      return {
+        amount: total,
+        payerShareAmount: eachVal,
+        partnerShareAmount: total - eachVal,
+      };
+    }
+  }
+
+  const totalAmount = extractAmountFromClause(
+    stripSplitPatternsForAmountScan(clause)
+  );
+  if (totalAmount === null || totalAmount <= 0) {
+    return null;
+  }
+  const split = calculatePatunganSplit(totalAmount, "EACH_PAYS");
+  return {
+    amount: totalAmount,
+    payerShareAmount: split.payerShareAmount,
+    partnerShareAmount: split.partnerShareAmount,
+  };
+}
+
+function resolveFallbackPartnerMeta(params: {
+  clause: string;
+  context: VoiceCategorizationContext;
+  splitMode: SplitModeValue;
+  type: TransactionTypeValue;
+}): {
+  counterpartyName: string | null;
+  partnerWalletId: string | null;
+  partnerWalletName: string | null;
+} {
+  const { clause, context, splitMode, type } = params;
+  const needsCounterparty =
+    type === "DEBT" || type === "RECEIVABLE" || splitMode !== "NONE";
+  let counterpartyName: string | null = null;
+
+  if (needsCounterparty) {
+    counterpartyName = extractCounterpartyName(
+      clause,
+      context.partner?.partnerName ?? null,
+      context.wallets
+    );
+    if (!counterpartyName && splitMode === "EACH_PAYS") {
+      counterpartyName = context.partner?.partnerName ?? "Pasangan";
+    }
+  }
+
+  if (splitMode !== "EACH_PAYS") {
+    return {
+      counterpartyName,
+      partnerWalletId: null,
+      partnerWalletName: null,
+    };
+  }
+
+  const [firstWallet] = context.partner?.partnerWallets ?? [];
+  return {
+    counterpartyName,
+    partnerWalletId:
+      context.partner?.defaultPartnerWalletId ?? firstWallet?.id ?? null,
+    partnerWalletName:
+      context.partner?.defaultPartnerWalletName ?? firstWallet?.name ?? null,
+  };
+}
+
+function buildFallbackRawDraftFromClause(
+  clause: string,
+  context: VoiceCategorizationContext,
+  referenceDate: string
+): RawVoiceDraft | null {
+  const eachPays = detectEachPaysInClause(clause);
+  const amount =
+    eachPays?.amount ??
+    extractAmountFromClause(stripSplitPatternsForAmountScan(clause));
+  if (amount === null || amount <= 0) {
+    return null;
+  }
+
+  const transfer = eachPays
+    ? { isTransfer: false, sourceWallet: null, targetWallet: null }
+    : detectTransferWallets(clause, context.wallets);
+  const split = eachPays
+    ? {
+        isCoupleShared: true,
+        splitMode: "EACH_PAYS" as const,
+        payerShareAmount: eachPays.payerShareAmount,
+        partnerShareAmount: eachPays.partnerShareAmount,
+      }
+    : detectSplitIntent(clause, amount);
+  const type = classifyFallbackType(
+    clause,
+    split.splitMode !== "NONE",
+    transfer.isTransfer
+  );
+  const date = resolveDateFromClause(clause, referenceDate);
+  const mentionedWallet = transfer.isTransfer
+    ? transfer.sourceWallet
+    : findWalletMentionedInText(clause, context.wallets);
+  const partnerMeta = resolveFallbackPartnerMeta({
+    clause,
+    context,
+    splitMode: split.splitMode,
+    type,
+  });
+
+  return {
+    type,
+    amount,
+    description: cleanClauseDescription(clause),
+    date,
+    walletId: mentionedWallet?.id ?? null,
+    walletName: mentionedWallet?.name ?? null,
+    targetWalletId: transfer.isTransfer
+      ? (transfer.targetWallet?.id ?? null)
+      : null,
+    targetWalletName: transfer.isTransfer
+      ? (transfer.targetWallet?.name ?? null)
+      : null,
+    partnerWalletId: partnerMeta.partnerWalletId,
+    partnerWalletName: partnerMeta.partnerWalletName,
+    categoryId: null,
+    categoryName: null,
+    isCoupleShared: split.isCoupleShared,
+    splitMode: split.splitMode,
+    payerShareAmount: split.payerShareAmount,
+    partnerShareAmount: split.partnerShareAmount,
+    counterpartyName: partnerMeta.counterpartyName,
+    confidence: 0.78,
+    reasoning:
+      split.splitMode === "EACH_PAYS"
+        ? "Pengeluaran berdua bayar masing-masing, langsung memotong dompet kamu dan pasangan tanpa hutang."
+        : "Catatan disiapkan otomatis dari teks kamu. Periksa nominal dan dompet sebelum disimpan.",
+  };
+}
+
 /**
- * Deterministic Indonesian rule-based fallback parser used ONLY when Gemini
+ * Deterministic Indonesian rule-based fallback parser used when Gemini
  * is unavailable, rate-limited, or unconfigured during offline testing.
  */
 export function parseTranscriptFallback(
@@ -2195,7 +2517,7 @@ export function parseTranscriptFallback(
   if (!trimmed) {
     return {
       drafts: [],
-      summary: "Transkrip kosong sehingga tidak ada Draft Transaksi AI.",
+      summary: "Catatan masih kosong. Ucapkan atau ketik transaksi kamu dulu.",
     };
   }
 
@@ -2204,65 +2526,21 @@ export function parseTranscriptFallback(
   const rawDrafts: RawVoiceDraft[] = [];
 
   for (const clause of clauses) {
-    const cleanedForAmount = stripSplitPatternsForAmountScan(clause);
-    const amount = extractAmountFromClause(cleanedForAmount);
-    if (amount === null || amount <= 0) {
-      continue;
-    }
-
-    const transfer = detectTransferWallets(clause, context.wallets);
-    const split = detectSplitIntent(clause, amount);
-    const type = classifyFallbackType(
+    const rawDraft = buildFallbackRawDraftFromClause(
       clause,
-      split.splitMode !== "NONE",
-      transfer.isTransfer
+      context,
+      referenceDate
     );
-    const date = resolveDateFromClause(clause, referenceDate);
-
-    const mentionedWallet = transfer.isTransfer
-      ? transfer.sourceWallet
-      : findWalletMentionedInText(clause, context.wallets);
-
-    const counterpartyName =
-      type === "DEBT" || type === "RECEIVABLE" || split.splitMode !== "NONE"
-        ? extractCounterpartyName(
-            clause,
-            context.partner?.partnerName ?? null,
-            context.wallets
-          )
-        : null;
-
-    rawDrafts.push({
-      type,
-      amount,
-      description: cleanClauseDescription(clause),
-      date,
-      walletId: mentionedWallet?.id ?? null,
-      walletName: mentionedWallet?.name ?? null,
-      targetWalletId: transfer.isTransfer
-        ? (transfer.targetWallet?.id ?? null)
-        : null,
-      targetWalletName: transfer.isTransfer
-        ? (transfer.targetWallet?.name ?? null)
-        : null,
-      categoryId: null,
-      categoryName: null,
-      isCoupleShared: split.isCoupleShared,
-      splitMode: split.splitMode,
-      payerShareAmount: split.payerShareAmount,
-      partnerShareAmount: split.partnerShareAmount,
-      counterpartyName,
-      confidence: 0.72,
-      reasoning:
-        "Diekstrak dengan parser aturan lokal Bahasa Indonesia karena layanan Gemini sedang tidak tersedia.",
-    });
+    if (rawDraft) {
+      rawDrafts.push(rawDraft);
+    }
   }
 
   const drafts = normalizeVoiceDrafts(rawDrafts, context);
   const summary =
     drafts.length > 0
-      ? `Ditemukan ${drafts.length} Draft Transaksi AI (mode fallback lokal; silakan tinjau sebelum menyimpan).`
-      : "Belum ditemukan nominal transaksi yang jelas dari catatan ini (mode fallback lokal).";
+      ? `Berhasil menyiapkan ${drafts.length} catatan transaksi. Cek detailnya dulu sebelum disimpan, ya.`
+      : "Belum ada nominal transaksi yang terbaca dari catatan ini. Coba sebutkan nominalnya, misalnya 25rb.";
 
   return { drafts, summary };
 }
@@ -2332,11 +2610,13 @@ async function requestGeminiStructuredDrafts(params: {
     }
 
     const drafts = normalizeVoiceDrafts(payload.drafts ?? [], context);
-    const summary =
-      payload.summary ||
-      (drafts.length > 0
-        ? `Berhasil mengekstrak ${drafts.length} Draft Transaksi AI. Silakan periksa sebelum menyimpan.`
-        : "Tidak ditemukan transaksi keuangan pada catatan suara ini.");
+    const defaultSummary =
+      drafts.length > 0
+        ? `Berhasil menyiapkan ${drafts.length} catatan transaksi. Cek detailnya dulu sebelum disimpan, ya.`
+        : "Belum ada transaksi keuangan yang terbaca dari catatan ini.";
+    const summary = payload.summary
+      ? sanitizeFriendlyCopy(payload.summary)
+      : defaultSummary;
 
     return {
       transcript,

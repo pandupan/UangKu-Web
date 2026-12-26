@@ -7,6 +7,7 @@ import {
 import {
   ApiError,
   formatNetDebtText,
+  getPartnerWalletsForCouple,
   getUserActiveCoupleSpace,
   getUserAllCoupleSpaces,
   handleApiError,
@@ -35,23 +36,30 @@ async function buildCoupleSpacePayload(
   const memberNames = new Map<string, string>(
     space.members.map((member) => [member.userId, member.user.name])
   );
+  const partnerMember =
+    space.members.find((member) => member.userId !== currentUserId) ?? null;
 
   // Collect SHARED wallets belonging to this space + shared personal wallets of members
-  const wallets = await prisma.wallet.findMany({
-    where: {
-      isArchived: false,
-      OR: [
-        { coupleSpaceId: space.id },
-        ...(space.status === "ACTIVE"
-          ? [{ userId: { in: memberIds }, isSharedWithPartner: true }]
-          : []),
-      ],
-    },
-    include: {
-      user: { select: PUBLIC_USER_SELECT },
-    },
-    orderBy: [{ type: "desc" }, { createdAt: "asc" }],
-  });
+  const [wallets, partnerWallets] = await Promise.all([
+    prisma.wallet.findMany({
+      where: {
+        isArchived: false,
+        OR: [
+          { coupleSpaceId: space.id },
+          ...(space.status === "ACTIVE"
+            ? [{ userId: { in: memberIds }, isSharedWithPartner: true }]
+            : []),
+        ],
+      },
+      include: {
+        user: { select: PUBLIC_USER_SELECT },
+      },
+      orderBy: [{ type: "desc" }, { createdAt: "asc" }],
+    }),
+    space.status === "ACTIVE" && partnerMember
+      ? getPartnerWalletsForCouple(prisma, partnerMember.userId)
+      : Promise.resolve([]),
+  ]);
 
   const sharedWalletIds = wallets.map((wallet) => wallet.id);
 
@@ -116,6 +124,7 @@ async function buildCoupleSpacePayload(
       userId: tx.userId,
       walletId: tx.walletId,
       targetWalletId: tx.targetWalletId,
+      partnerWalletId: tx.partnerWalletId,
       coupleSpaceId: tx.coupleSpaceId,
       isCoupleShared: tx.isCoupleShared,
       type: tx.type,
@@ -177,6 +186,7 @@ async function buildCoupleSpacePayload(
       ...wallet,
       isOwner: wallet.userId === currentUserId,
     })),
+    partnerWallets,
     transactions: visibleTransactions,
     pendingConfirmations,
     unsettledObligations,

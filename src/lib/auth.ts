@@ -2,12 +2,21 @@ import { env } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { DEFAULT_CATEGORIES, DEFAULT_WALLET } from "./defaults";
+import type { EmailRuntimeEnv } from "./email";
+import {
+  buildPasswordResetEmail,
+  buildVerificationEmail,
+  buildWelcomeEmail,
+  sendEmail,
+} from "./email";
 import type { AppPrismaClient } from "./prisma";
 import { createPrismaClient } from "./prisma";
 
-export interface AuthRuntimeEnv {
+export interface AuthRuntimeEnv extends EmailRuntimeEnv {
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 /**
@@ -104,8 +113,8 @@ function buildTrustedOrigins(
 /**
  * Instantiates Better Auth per request against Cloudflare D1 (ADR 0003).
  *
- * Explicitly disables database transactions (`transaction: false`) because
- * Cloudflare D1 does not support interactive SQL transactions.
+ * Supports Email/Password, Google OAuth, account linking, email verification,
+ * and password reset while explicitly disabling database transactions for D1.
  */
 export function createAuth(
   db: D1Database,
@@ -115,6 +124,18 @@ export function createAuth(
   const prisma = createPrismaClient(db);
   const baseURL =
     requestOrigin || runtimeEnv.BETTER_AUTH_URL || "http://localhost:5173";
+
+  const googleClientId = runtimeEnv.GOOGLE_CLIENT_ID?.trim();
+  const googleClientSecret = runtimeEnv.GOOGLE_CLIENT_SECRET?.trim();
+  const socialProviders =
+    googleClientId && googleClientSecret
+      ? {
+          google: {
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+          },
+        }
+      : undefined;
 
   return betterAuth({
     appName: "UangKU",
@@ -128,10 +149,53 @@ export function createAuth(
       provider: "sqlite",
       transaction: false,
     }),
+    ...(socialProviders ? { socialProviders } : {}),
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+        allowDifferentEmails: false,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       autoSignIn: true,
       minPasswordLength: 8,
+      requireEmailVerification: false,
+      sendResetPassword: async ({ user, url }) => {
+        const message = buildPasswordResetEmail({
+          name: user.name || "Teman UangKU",
+          url,
+        });
+        await sendEmail(runtimeEnv, {
+          to: user.email,
+          ...message,
+        });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        const message = buildVerificationEmail({
+          name: user.name || "Teman UangKU",
+          url,
+        });
+        await sendEmail(runtimeEnv, {
+          to: user.email,
+          ...message,
+        });
+      },
+      afterEmailVerification: async (user) => {
+        const message = buildWelcomeEmail({
+          name: user.name || "Teman UangKU",
+          appUrl: `${baseURL}/dashboard`,
+        });
+        await sendEmail(runtimeEnv, {
+          to: user.email,
+          ...message,
+        });
+      },
     },
     advanced: {
       ipAddress: {
@@ -143,6 +207,16 @@ export function createAuth(
         create: {
           after: async (user) => {
             await seedUserDefaults(prisma, user.id);
+            if (user.emailVerified) {
+              const message = buildWelcomeEmail({
+                name: user.name || "Teman UangKU",
+                appUrl: `${baseURL}/dashboard`,
+              });
+              await sendEmail(runtimeEnv, {
+                to: user.email,
+                ...message,
+              });
+            }
           },
         },
       },

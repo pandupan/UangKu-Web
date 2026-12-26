@@ -4,8 +4,8 @@ import { ImagePlus, Trash2, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import type { SplitModeValue, TransactionTypeValue } from "@/lib/accounting";
-import { calculatePatunganSplit, formatIDR } from "@/lib/accounting";
+import type { TransactionTypeValue } from "@/lib/accounting";
+import { formatIDR } from "@/lib/accounting";
 import {
   apiFetch,
   dispatchUangkuRefresh,
@@ -13,11 +13,27 @@ import {
   getFileUrlFromKey,
   getTodayDateInput,
   parseIntegerIDR,
+  splitEqualIDR,
   uploadImageFile,
+  useModalEntered,
 } from "./api";
-import type { CategoryItem, TransactionItem, WalletItem } from "./types";
+import { StickerDatePicker } from "./sticker-date-picker";
+import type { StickerSelectOption } from "./sticker-select";
+import { StickerSelect } from "./sticker-select";
+import type {
+  CategoryItem,
+  CreateTransactionInput,
+  PartnerWalletBrief,
+  SplitModeValue,
+  TransactionItem,
+  WalletItem,
+} from "./types";
+import { WalletIcon } from "./wallet-icons";
+
+export type CoupleModeChoice = "NONE" | "EACH_PAYS" | "TALANGI";
 
 export interface TransactionModalDefaults {
+  coupleMode?: CoupleModeChoice;
   coupleSpaceId?: string | null;
   enablePatungan?: boolean;
   type?: TransactionTypeValue;
@@ -28,6 +44,7 @@ interface ActiveCoupleBrief {
   name: string;
   partnerId: string | null;
   partnerName: string | null;
+  partnerWallets: PartnerWalletBrief[];
 }
 
 interface TransactionModalProps {
@@ -52,6 +69,28 @@ const TX_TYPE_OPTIONS: readonly {
   { value: "RECEIVABLE", label: "Piutang" },
 ];
 
+const COUPLE_MODE_ITEMS: readonly {
+  desc: string;
+  id: CoupleModeChoice;
+  label: string;
+}[] = [
+  {
+    id: "NONE",
+    label: "Catat biasa (tanpa bagi)",
+    desc: "Pengeluaran pribadi seperti biasa",
+  },
+  {
+    id: "EACH_PAYS",
+    label: "Bayar masing-masing (potong dompet berdua)",
+    desc: "Saldo dompet kamu dan pasangan langsung berkurang tanpa hutang",
+  },
+  {
+    id: "TALANGI",
+    label: "Saya talangi dulu (patungan 50/50 atau kustom)",
+    desc: "Catat piutang ke pasangan dengan konfirmasi pelunasan",
+  },
+];
+
 function getWalletFieldLabel(type: TransactionTypeValue): string {
   if (type === "TRANSFER") {
     return "Dompet Asal";
@@ -62,33 +101,53 @@ function getWalletFieldLabel(type: TransactionTypeValue): string {
   return "Dompet";
 }
 
-function computeSplitPreview(
-  enabled: boolean,
-  amount: number,
-  splitMode: SplitModeValue,
-  payerShareInput: string,
-  partnerShareInput: string
-): {
+function computeSplitPreview(params: {
+  amount: number;
+  coupleMode: CoupleModeChoice;
+  enabled: boolean;
+  partnerShareInput: string;
+  payerShareInput: string;
+  talangiSplitStyle: "EQUAL" | "CUSTOM";
+}): {
   error: string | null;
   preview: { partnerShareAmount: number; payerShareAmount: number } | null;
 } {
-  if (!enabled || amount <= 0) {
+  const {
+    amount,
+    coupleMode,
+    enabled,
+    partnerShareInput,
+    payerShareInput,
+    talangiSplitStyle,
+  } = params;
+
+  if (!enabled || coupleMode === "NONE" || amount <= 0) {
     return { preview: null, error: null };
   }
-  try {
-    const preview = calculatePatunganSplit(
-      amount,
-      splitMode,
-      splitMode === "CUSTOM" ? parseIntegerIDR(payerShareInput) : undefined,
-      splitMode === "CUSTOM" ? parseIntegerIDR(partnerShareInput) : undefined
-    );
-    return { preview, error: null };
-  } catch (err) {
+
+  if (coupleMode === "TALANGI" && talangiSplitStyle === "EQUAL") {
+    return { preview: splitEqualIDR(amount), error: null };
+  }
+
+  const hasInputs =
+    payerShareInput.trim().length > 0 || partnerShareInput.trim().length > 0;
+  if (coupleMode === "EACH_PAYS" && !hasInputs) {
+    return { preview: splitEqualIDR(amount), error: null };
+  }
+
+  const payer = parseIntegerIDR(payerShareInput);
+  const partner = parseIntegerIDR(partnerShareInput);
+  if (payer + partner !== amount) {
     return {
       preview: null,
-      error: err instanceof Error ? err.message : "Porsi tidak valid.",
+      error: `Total porsi (${formatIDR(payer + partner)}) harus sama dengan nominal transaksi (${formatIDR(amount)}).`,
     };
   }
+
+  return {
+    preview: { payerShareAmount: payer, partnerShareAmount: partner },
+    error: null,
+  };
 }
 
 function validateTransactionForm(params: {
@@ -102,26 +161,26 @@ function validateTransactionForm(params: {
   withPartnerDebt: boolean;
 }): string | null {
   if (params.amount <= 0) {
-    return "Nominal harus berupa bilangan bulat lebih dari Rp 0.";
+    return "Masukkan nominal lebih dari Rp 0.";
   }
   if (!params.description.trim()) {
     return "Deskripsi transaksi wajib diisi.";
   }
   if (params.type !== "DEBT" && !params.walletId) {
-    return "Silakan pilih Dompet terlebih dahulu.";
+    return "Pilih dompet terlebih dahulu.";
   }
   if (
     params.type === "TRANSFER" &&
     (!params.targetWalletId || params.targetWalletId === params.walletId)
   ) {
-    return "Dompet asal dan Dompet tujuan harus berbeda.";
+    return "Dompet asal dan dompet tujuan harus berbeda.";
   }
   if (
     (params.type === "DEBT" || params.type === "RECEIVABLE") &&
     !params.withPartnerDebt &&
     !params.counterpartyName.trim()
   ) {
-    return "Nama kontak/pihak wajib diisi untuk Hutang atau Piutang.";
+    return "Nama kontak atau pihak wajib diisi untuk hutang dan piutang.";
   }
   return params.splitError;
 }
@@ -141,39 +200,95 @@ function resolveCounterpartyName(
   return null;
 }
 
+function resolveCouplePayloadFields(params: {
+  activeCoupleSpace: ActiveCoupleBrief | null;
+  canUseCoupleSharing: boolean;
+  coupleMode: CoupleModeChoice;
+  isPartnerObligation: boolean;
+  partnerWalletId: string;
+  selectedWallet: WalletItem | undefined;
+  splitPreview: { partnerShareAmount: number; payerShareAmount: number } | null;
+  talangiSplitStyle: "EQUAL" | "CUSTOM";
+}) {
+  const {
+    activeCoupleSpace,
+    canUseCoupleSharing,
+    coupleMode,
+    isPartnerObligation,
+    partnerWalletId,
+    selectedWallet,
+    splitPreview,
+    talangiSplitStyle,
+  } = params;
+
+  const isEachPays = canUseCoupleSharing && coupleMode === "EACH_PAYS";
+  const isTalangi = canUseCoupleSharing && coupleMode === "TALANGI";
+  const isSharedSplit = isEachPays || isTalangi;
+
+  let splitMode: SplitModeValue = "NONE";
+  if (isEachPays) {
+    splitMode = "EACH_PAYS";
+  } else if (isTalangi) {
+    splitMode = talangiSplitStyle;
+  }
+
+  return {
+    isCoupleShared: Boolean(
+      isSharedSplit ||
+        isPartnerObligation ||
+        selectedWallet?.coupleSpaceId ||
+        selectedWallet?.isSharedWithPartner
+    ),
+    coupleSpaceId:
+      isSharedSplit || isPartnerObligation
+        ? (activeCoupleSpace?.id ?? null)
+        : (selectedWallet?.coupleSpaceId ?? null),
+    splitMode,
+    payerShareAmount:
+      isSharedSplit && splitPreview ? splitPreview.payerShareAmount : null,
+    partnerShareAmount:
+      isSharedSplit && splitPreview ? splitPreview.partnerShareAmount : null,
+    partnerWalletId: isEachPays
+      ? partnerWalletId || activeCoupleSpace?.partnerWallets[0]?.id || null
+      : null,
+  };
+}
+
 function buildTransactionPayload(params: {
   activeCoupleSpace: ActiveCoupleBrief | null;
   amount: number;
-  canUsePatungan: boolean;
+  canUseCoupleSharing: boolean;
   categoryId: string;
   counterpartyName: string;
+  coupleMode: CoupleModeChoice;
   date: string;
   description: string;
-  isPatungan: boolean;
+  partnerWalletId: string;
   receiptKey: string | null;
   selectedWallet: WalletItem | undefined;
-  splitMode: SplitModeValue;
   splitPreview: { partnerShareAmount: number; payerShareAmount: number } | null;
+  talangiSplitStyle: "EQUAL" | "CUSTOM";
   targetWalletId: string;
   type: TransactionTypeValue;
   walletId: string;
   withPartnerDebt: boolean;
-}): Record<string, unknown> {
-  const {
-    activeCoupleSpace,
-    canUsePatungan,
-    isPatungan,
-    selectedWallet,
-    splitPreview,
-    type,
-    withPartnerDebt,
-  } = params;
-
-  const patunganActive = canUsePatungan && isPatungan;
+}): CreateTransactionInput {
+  const { activeCoupleSpace, type, withPartnerDebt } = params;
   const isPartnerObligation =
     (type === "DEBT" || type === "RECEIVABLE") &&
     withPartnerDebt &&
     Boolean(activeCoupleSpace?.partnerId);
+
+  const coupleFields = resolveCouplePayloadFields({
+    activeCoupleSpace,
+    canUseCoupleSharing: params.canUseCoupleSharing,
+    coupleMode: params.coupleMode,
+    isPartnerObligation,
+    partnerWalletId: params.partnerWalletId,
+    selectedWallet: params.selectedWallet,
+    splitPreview: params.splitPreview,
+    talangiSplitStyle: params.talangiSplitStyle,
+  });
 
   return {
     type,
@@ -187,21 +302,7 @@ function buildTransactionPayload(params: {
         ? params.categoryId || null
         : null,
     receiptKey: params.receiptKey,
-    isCoupleShared: Boolean(
-      patunganActive ||
-        isPartnerObligation ||
-        selectedWallet?.coupleSpaceId ||
-        selectedWallet?.isSharedWithPartner
-    ),
-    coupleSpaceId:
-      patunganActive || isPartnerObligation
-        ? (activeCoupleSpace?.id ?? null)
-        : (selectedWallet?.coupleSpaceId ?? null),
-    splitMode: patunganActive ? params.splitMode : "NONE",
-    payerShareAmount:
-      patunganActive && splitPreview ? splitPreview.payerShareAmount : null,
-    partnerShareAmount:
-      patunganActive && splitPreview ? splitPreview.partnerShareAmount : null,
+    ...coupleFields,
     counterpartyName: resolveCounterpartyName(
       type,
       isPartnerObligation,
@@ -214,100 +315,235 @@ function buildTransactionPayload(params: {
   };
 }
 
-function PatunganSplitSection({
+function CoupleSharingSection({
   activeCoupleSpace,
-  isPatungan,
-  onTogglePatungan,
-  splitMode,
-  onChangeSplitMode,
+  coupleMode,
+  talangiSplitStyle,
   parsedAmount,
   payerShareInput,
-  onChangePayerShare,
   partnerShareInput,
-  onChangePartnerShare,
+  partnerWalletId,
   splitPreview,
   splitError,
+  onSelectCoupleMode,
+  onChangeTalangiSplitStyle,
+  onChangePayerShare,
+  onChangePartnerShare,
+  onResetHalfSplit,
+  onChangePartnerWallet,
 }: {
   activeCoupleSpace: ActiveCoupleBrief;
-  isPatungan: boolean;
+  coupleMode: CoupleModeChoice;
   onChangePartnerShare: (value: string) => void;
+  onChangePartnerWallet: (walletId: string) => void;
   onChangePayerShare: (value: string) => void;
-  onChangeSplitMode: (mode: SplitModeValue) => void;
-  onTogglePatungan: (checked: boolean) => void;
+  onChangeTalangiSplitStyle: (mode: "EQUAL" | "CUSTOM") => void;
+  onResetHalfSplit: () => void;
+  onSelectCoupleMode: (mode: CoupleModeChoice) => void;
   parsedAmount: number;
   partnerShareInput: string;
+  partnerWalletId: string;
   payerShareInput: string;
   splitError: string | null;
-  splitMode: SplitModeValue;
   splitPreview: { partnerShareAmount: number; payerShareAmount: number } | null;
+  talangiSplitStyle: "EQUAL" | "CUSTOM";
 }) {
+  const partnerLabel = activeCoupleSpace.partnerName ?? "Pasangan";
+  const partnerWalletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      activeCoupleSpace.partnerWallets.map((pw) => ({
+        value: pw.id,
+        label: pw.name,
+        subtitle: pw.isSharedWithPartner ? "Dibagikan" : "Dompet pasangan",
+        icon: <WalletIcon icon={pw.icon} size="xs" type={pw.type} />,
+      })),
+    [activeCoupleSpace.partnerWallets]
+  );
+
   return (
     <div className="bg-topo-navy space-y-3 rounded-2xl border-2 border-[#111111] p-4">
-      <div className="uangku-switch">
-        <Switch
-          checked={isPatungan}
-          data-testid="tx-patungan-toggle"
-          description={`Bagi pengeluaran ini bersama ${activeCoupleSpace.partnerName ?? "Pasangan"} di ${activeCoupleSpace.name}`}
-          label={
-            <span className="inline-flex items-center gap-1.5 font-bold text-[#FFD54F]">
-              <Users className="h-4 w-4" />
-              Patungan (Ruang Pasangan)
-            </span>
-          }
-          onChange={(e) => onTogglePatungan(e.target.checked)}
-          placement="end"
-        />
+      <div className="flex items-center gap-2">
+        <Users aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+        <div>
+          <p className="text-xs font-extrabold text-[#FFD54F]">
+            Ruang Pasangan ({activeCoupleSpace.name})
+          </p>
+          <p className="text-[11px] text-[#D0CCDC]">
+            Pilih cara pembagian pengeluaran bersama {partnerLabel}
+          </p>
+        </div>
       </div>
 
-      {isPatungan ? (
+      {/* 3 Clear Mode Options */}
+      <fieldset className="m-0 space-y-2 border-0 p-0">
+        <legend className="sr-only">Mode pembagian Ruang Pasangan</legend>
+        {COUPLE_MODE_ITEMS.map((item) => {
+          const active = coupleMode === item.id;
+          return (
+            <label
+              className={`block w-full cursor-pointer rounded-2xl border-2 border-[#111111] px-3.5 py-2.5 text-left transition focus-within:ring-2 focus-within:ring-[#FFD54F] ${
+                active
+                  ? "bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
+                  : "bg-[#161618] text-[#FAF8F4] hover:bg-[#23232A]"
+              }`}
+              data-testid={`tx-couple-mode-${item.id}`}
+              key={item.id}
+            >
+              <input
+                checked={active}
+                className="sr-only"
+                name="tx-couple-mode"
+                onChange={() => onSelectCoupleMode(item.id)}
+                type="radio"
+                value={item.id}
+              />
+              <span className="block text-xs font-extrabold">{item.label}</span>
+              <span
+                className={`mt-0.5 block text-[11px] ${
+                  active ? "text-[#2E291C]" : "text-[#A8A4B3]"
+                }`}
+              >
+                {item.desc}
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+
+      {/* Mode 2: EACH_PAYS */}
+      {coupleMode === "EACH_PAYS" ? (
+        <div className="space-y-3 border-t border-white/10 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#FAF8F4]">
+              Rincian porsi masing-masing
+            </span>
+            {parsedAmount > 0 ? (
+              <button
+                className="rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F] hover:bg-[#3A3848]"
+                onClick={onResetHalfSplit}
+                type="button"
+              >
+                Bagi 50/50
+              </button>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                htmlFor="tx-payer-share"
+              >
+                Porsi Kamu (Rp)
+              </label>
+              <input
+                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                data-testid="tx-payer-share-input"
+                id="tx-payer-share"
+                inputMode="numeric"
+                onChange={(e) => onChangePayerShare(e.target.value)}
+                placeholder="50000"
+                type="text"
+                value={payerShareInput}
+              />
+            </div>
+            <div>
+              <label
+                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                htmlFor="tx-partner-share"
+              >
+                Porsi {partnerLabel} (Rp)
+              </label>
+              <input
+                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                data-testid="tx-partner-share-input"
+                id="tx-partner-share"
+                inputMode="numeric"
+                onChange={(e) => onChangePartnerShare(e.target.value)}
+                placeholder="50000"
+                type="text"
+                value={partnerShareInput}
+              />
+            </div>
+          </div>
+
+          {partnerWalletOptions.length > 0 ? (
+            <div>
+              <label
+                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                htmlFor="tx-partner-wallet"
+              >
+                Dompet {partnerLabel}
+              </label>
+              <StickerSelect
+                id="tx-partner-wallet"
+                onChange={onChangePartnerWallet}
+                options={partnerWalletOptions}
+                placeholder={`Pilih dompet ${partnerLabel}`}
+                triggerTestId="tx-partner-wallet-select"
+                value={partnerWalletId}
+              />
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#C8C3D6]">
+              Dompet utama {partnerLabel} akan dipilih otomatis saat disimpan.
+            </p>
+          )}
+
+          <p className="rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2 text-xs font-semibold text-[#8AE8A8]">
+            Saldo dompet kamu dan pasangan langsung berkurang sesuai porsi
+            masing-masing, tanpa hutang.
+          </p>
+
+          {splitError ? (
+            <p className="text-xs font-bold text-[#E85D26]">{splitError}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Mode 3: TALANGI (EQUAL / CUSTOM) */}
+      {coupleMode === "TALANGI" ? (
         <div className="space-y-3 border-t border-white/10 pt-3">
           <div className="flex gap-2">
             <button
-              className={`sticker-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
-                splitMode === "EQUAL"
+              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-2 text-xs font-bold ${
+                talangiSplitStyle === "EQUAL"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
               }`}
               data-testid="tx-split-equal-btn"
-              onClick={() => onChangeSplitMode("EQUAL")}
+              onClick={() => onChangeTalangiSplitStyle("EQUAL")}
               type="button"
             >
               Bagi Rata 50/50
             </button>
             <button
-              className={`sticker-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
-                splitMode === "CUSTOM"
+              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-2 text-xs font-bold ${
+                talangiSplitStyle === "CUSTOM"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
               }`}
               data-testid="tx-split-custom-btn"
-              onClick={() => {
-                onChangeSplitMode("CUSTOM");
-                if (parsedAmount > 0 && !payerShareInput) {
-                  const half = Math.floor(parsedAmount / 2);
-                  onChangePayerShare(String(parsedAmount - half));
-                  onChangePartnerShare(String(half));
-                }
-              }}
+              onClick={() => onChangeTalangiSplitStyle("CUSTOM")}
               type="button"
             >
               Porsi Kustom
             </button>
           </div>
 
-          {splitMode === "CUSTOM" ? (
-            <div className="grid grid-cols-2 gap-3">
+          {talangiSplitStyle === "CUSTOM" ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
                   className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
-                  htmlFor="tx-payer-share"
+                  htmlFor="tx-talangi-payer-share"
                 >
                   Porsi Kamu (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-sm font-bold text-[#111111] tabular-nums"
+                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
                   data-testid="tx-payer-share-input"
-                  id="tx-payer-share"
+                  id="tx-talangi-payer-share"
                   inputMode="numeric"
                   onChange={(e) => onChangePayerShare(e.target.value)}
                   type="text"
@@ -317,14 +553,14 @@ function PatunganSplitSection({
               <div>
                 <label
                   className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
-                  htmlFor="tx-partner-share"
+                  htmlFor="tx-talangi-partner-share"
                 >
-                  Porsi {activeCoupleSpace.partnerName ?? "Pasangan"} (Rp)
+                  Porsi {partnerLabel} (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-sm font-bold text-[#111111] tabular-nums"
+                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
                   data-testid="tx-partner-share-input"
-                  id="tx-partner-share"
+                  id="tx-talangi-partner-share"
                   inputMode="numeric"
                   onChange={(e) => onChangePartnerShare(e.target.value)}
                   type="text"
@@ -346,7 +582,7 @@ function PatunganSplitSection({
               </div>
               <div>
                 <span className="block text-[11px] text-[#A8A4B3]">
-                  Piutang ke {activeCoupleSpace.partnerName ?? "Pasangan"}
+                  Piutang ke {partnerLabel}
                 </span>
                 <span className="font-bold text-[#FFD54F] tabular-nums">
                   {formatIDR(splitPreview.partnerShareAmount)}
@@ -368,17 +604,47 @@ interface TxFormState {
   amountInput: string;
   categoryId: string;
   counterpartyName: string;
+  coupleMode: CoupleModeChoice;
+  customShareTouched: boolean;
   date: string;
   description: string;
-  isPatungan: boolean;
   partnerShareInput: string;
+  partnerWalletId: string;
   payerShareInput: string;
   receiptKey: string | null;
-  splitMode: SplitModeValue;
+  talangiSplitStyle: "EQUAL" | "CUSTOM";
   targetWalletId: string;
   type: TransactionTypeValue;
   walletId: string;
   withPartnerDebt: boolean;
+}
+
+function resolveDefaultCoupleMode(
+  defaults: TransactionModalDefaults | null | undefined,
+  activeCoupleSpace: ActiveCoupleBrief | null
+): CoupleModeChoice {
+  if (!activeCoupleSpace?.partnerId) {
+    return "NONE";
+  }
+  if (defaults?.coupleMode) {
+    return defaults.coupleMode;
+  }
+  if (defaults?.enablePatungan) {
+    return "TALANGI";
+  }
+  return "NONE";
+}
+
+function resolveEditCoupleMode(
+  splitMode: SplitModeValue | null
+): CoupleModeChoice {
+  if (splitMode === "EACH_PAYS") {
+    return "EACH_PAYS";
+  }
+  if (splitMode === "EQUAL" || splitMode === "CUSTOM") {
+    return "TALANGI";
+  }
+  return "NONE";
 }
 
 function buildInitialTxFormState(
@@ -389,6 +655,7 @@ function buildInitialTxFormState(
 ): TxFormState {
   const defaultW1 = usableWallets[0]?.id ?? "";
   const defaultW2 = usableWallets[1]?.id ?? defaultW1;
+  const defaultPartnerWalletId = activeCoupleSpace?.partnerWallets[0]?.id ?? "";
 
   if (!editingTransaction) {
     return {
@@ -401,19 +668,17 @@ function buildInitialTxFormState(
       categoryId: "",
       counterpartyName: "",
       withPartnerDebt: false,
-      isPatungan: Boolean(
-        defaults?.enablePatungan && activeCoupleSpace?.partnerId
-      ),
-      splitMode: "EQUAL",
+      coupleMode: resolveDefaultCoupleMode(defaults, activeCoupleSpace),
+      talangiSplitStyle: "EQUAL",
+      customShareTouched: false,
       payerShareInput: "",
       partnerShareInput: "",
+      partnerWalletId: defaultPartnerWalletId,
       receiptKey: null,
     };
   }
 
-  const hasSplit =
-    editingTransaction.splitMode === "EQUAL" ||
-    editingTransaction.splitMode === "CUSTOM";
+  const editCoupleMode = resolveEditCoupleMode(editingTransaction.splitMode);
 
   return {
     type: editingTransaction.type,
@@ -425,8 +690,10 @@ function buildInitialTxFormState(
     categoryId: editingTransaction.categoryId ?? "",
     counterpartyName: editingTransaction.counterpartyName ?? "",
     withPartnerDebt: Boolean(editingTransaction.counterpartyUserId),
-    isPatungan: hasSplit,
-    splitMode: hasSplit ? (editingTransaction.splitMode ?? "EQUAL") : "EQUAL",
+    coupleMode: editCoupleMode,
+    talangiSplitStyle:
+      editingTransaction.splitMode === "CUSTOM" ? "CUSTOM" : "EQUAL",
+    customShareTouched: editCoupleMode !== "NONE",
     payerShareInput:
       editingTransaction.payerShareAmount === null
         ? ""
@@ -435,6 +702,8 @@ function buildInitialTxFormState(
       editingTransaction.partnerShareAmount === null
         ? ""
         : String(editingTransaction.partnerShareAmount),
+    partnerWalletId:
+      editingTransaction.partnerWalletId ?? defaultPartnerWalletId,
     receiptKey: editingTransaction.receiptKey ?? null,
   };
 }
@@ -453,22 +722,22 @@ function ReceiptUploadField({
   return (
     <div className="space-y-2">
       <span className="block text-xs font-bold text-[#FAF8F4]">
-        Lampiran Bukti / Foto Struk (Opsional)
+        Foto bukti atau struk (opsional)
       </span>
       {receiptKey ? (
         <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#111111] bg-[#161618] p-2.5">
           <div className="flex items-center gap-3">
             {/* biome-ignore lint/performance/noImgElement: Preview of user-uploaded receipt */}
             <img
-              alt="Pratinjau Lampiran Bukti"
-              className="h-12 w-12 rounded-lg border-2 border-[#111111] object-cover"
+              alt="Pratinjau foto bukti"
+              className="h-12 w-12 rounded-lg border-2 border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
               height={48}
               src={getFileUrlFromKey(receiptKey)}
               width={48}
             />
             <div>
               <p className="text-xs font-bold text-[#8AE8A8]">
-                Lampiran Bukti siap disimpan
+                Foto bukti siap disimpan
               </p>
               <p className="font-mono-code text-[10px] text-[#A8A4B3]">
                 {receiptKey.split("/").pop()}
@@ -476,26 +745,22 @@ function ReceiptUploadField({
             </div>
           </div>
           <button
-            aria-label="Hapus Lampiran Bukti"
-            className="sticker-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+            aria-label="Hapus foto bukti"
+            className="sticker-btn t-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
             onClick={onRemove}
             type="button"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       ) : (
-        <label className="sticker-btn flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4]">
+        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4]">
           {uploading ? (
             <Spinner size={14} />
           ) : (
-            <ImagePlus className="h-4 w-4 text-[#FFD54F]" />
+            <ImagePlus aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
           )}
-          <span>
-            {uploading
-              ? "Mengunggah gambar..."
-              : "Unggah Foto Struk / Bukti (Opsional)"}
-          </span>
+          <span>{uploading ? "Mengunggah..." : "Unggah Foto Bukti"}</span>
           <input
             accept="image/jpeg,image/png,image/webp,image/gif"
             className="sr-only"
@@ -533,7 +798,7 @@ function DebtCounterpartySection({
         <div className="uangku-switch">
           <Switch
             checked={withPartnerDebt}
-            description={`Tautkan ke pasangan (${activeCoupleSpace.partnerName ?? "Pasangan"}) dengan Konfirmasi Pelunasan dua arah`}
+            description={`Tautkan ke ${activeCoupleSpace.partnerName ?? "Pasangan"} dengan konfirmasi pelunasan dua arah`}
             label="Transaksi dengan Pasangan"
             onChange={(e) => onTogglePartner(e.target.checked)}
             placement="end"
@@ -550,7 +815,7 @@ function DebtCounterpartySection({
             Nama Kontak / Pihak
           </label>
           <input
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-sm font-semibold text-[#111111]"
+            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] sm:text-sm"
             data-testid="tx-counterparty-input"
             id="tx-counterparty"
             onChange={(e) => onChangeCounterparty(e.target.value)}
@@ -564,7 +829,7 @@ function DebtCounterpartySection({
 
       {type === "RECEIVABLE" ? (
         <p className="text-[11px] text-[#FFD54F]">
-          Piutang langsung mengurangi saldo Dompet pemberi sekarang, dan
+          Piutang langsung mengurangi saldo dompet pemberi sekarang, dan
           bertambah kembali saat ditandai Lunas.
         </p>
       ) : null}
@@ -576,7 +841,7 @@ function WalletSelectSection({
   type,
   walletId,
   targetWalletId,
-  usableWallets,
+  walletOptions,
   onChangeWallet,
   onChangeTargetWallet,
 }: {
@@ -584,14 +849,14 @@ function WalletSelectSection({
   onChangeWallet: (id: string) => void;
   targetWalletId: string;
   type: TransactionTypeValue;
-  usableWallets: readonly WalletItem[];
   walletId: string;
+  walletOptions: StickerSelectOption[];
 }) {
   if (type === "DEBT") {
     return (
       <div className="rounded-2xl border-2 border-[#111111] bg-[#2D2640] px-3.5 py-2.5 text-xs font-medium text-[#E5DFFF]">
-        Catat <strong>Hutang</strong> tidak langsung mengubah saldo Dompet saat
-        ini. Saldo Dompet baru berkurang ketika kamu menandainya{" "}
+        Catat <strong>Hutang</strong> tidak langsung mengubah saldo dompet saat
+        ini. Saldo dompet baru berkurang ketika kamu menandainya{" "}
         <strong>Lunas</strong>.
       </div>
     );
@@ -610,19 +875,14 @@ function WalletSelectSection({
         >
           {getWalletFieldLabel(type)}
         </label>
-        <select
-          className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#111111]"
-          data-testid="tx-wallet-select"
+        <StickerSelect
           id="tx-wallet"
-          onChange={(e) => onChangeWallet(e.target.value)}
+          onChange={onChangeWallet}
+          options={walletOptions}
+          placeholder="Pilih dompet"
+          triggerTestId="tx-wallet-select"
           value={walletId}
-        >
-          {usableWallets.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name} ({formatIDR(w.balance)})
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       {type === "TRANSFER" ? (
@@ -633,19 +893,14 @@ function WalletSelectSection({
           >
             Dompet Tujuan
           </label>
-          <select
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#111111]"
-            data-testid="tx-target-wallet-select"
+          <StickerSelect
             id="tx-target-wallet"
-            onChange={(e) => onChangeTargetWallet(e.target.value)}
+            onChange={onChangeTargetWallet}
+            options={walletOptions}
+            placeholder="Pilih dompet tujuan"
+            triggerTestId="tx-target-wallet-select"
             value={targetWalletId}
-          >
-            {usableWallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} ({formatIDR(w.balance)})
-              </option>
-            ))}
-          </select>
+          />
         </div>
       ) : null}
     </div>
@@ -698,7 +953,7 @@ function useTransactionModalForm(params: {
   };
 
   const sessionKey = open
-    ? `${editingTransaction?.id ?? "new"}:${defaults?.type ?? ""}:${defaults?.enablePatungan ? "1" : "0"}:${defaults?.coupleSpaceId ?? ""}`
+    ? `${editingTransaction?.id ?? "new"}:${defaults?.type ?? ""}:${defaults?.coupleMode ?? ""}:${defaults?.enablePatungan ? "1" : "0"}:${defaults?.coupleSpaceId ?? ""}`
     : null;
   const lastSessionKeyRef = useRef<string | null>(null);
 
@@ -725,6 +980,7 @@ function useTransactionModalForm(params: {
 
   const firstWalletId = usableWallets[0]?.id ?? "";
   const secondWalletId = usableWallets[1]?.id ?? firstWalletId;
+  const firstPartnerWalletId = activeCoupleSpace?.partnerWallets[0]?.id ?? "";
 
   useEffect(() => {
     if (!open || editingTransaction) {
@@ -736,9 +992,11 @@ function useTransactionModalForm(params: {
         prev.targetWalletId && prev.targetWalletId !== nextWalletId
           ? prev.targetWalletId
           : secondWalletId;
+      const nextPartnerWalletId = prev.partnerWalletId || firstPartnerWalletId;
       if (
         nextWalletId === prev.walletId &&
-        nextTargetId === prev.targetWalletId
+        nextTargetId === prev.targetWalletId &&
+        nextPartnerWalletId === prev.partnerWalletId
       ) {
         return prev;
       }
@@ -746,9 +1004,16 @@ function useTransactionModalForm(params: {
         ...prev,
         walletId: nextWalletId,
         targetWalletId: nextTargetId,
+        partnerWalletId: nextPartnerWalletId,
       };
     });
-  }, [open, editingTransaction, firstWalletId, secondWalletId]);
+  }, [
+    open,
+    editingTransaction,
+    firstWalletId,
+    secondWalletId,
+    firstPartnerWalletId,
+  ]);
 
   useEffect(() => {
     if (!open || editingTransaction) {
@@ -776,7 +1041,7 @@ function useTransactionModalForm(params: {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  return { error, filteredCategories, form, setError, updateForm };
+  return { error, filteredCategories, form, setError, setForm, updateForm };
 }
 
 export function TransactionModal({
@@ -794,7 +1059,18 @@ export function TransactionModal({
     [wallets]
   );
 
-  const { error, filteredCategories, form, setError, updateForm } =
+  const walletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      usableWallets.map((w) => ({
+        value: w.id,
+        label: w.name,
+        subtitle: formatIDR(w.balance),
+        icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
+      })),
+    [usableWallets]
+  );
+
+  const { error, filteredCategories, form, setError, setForm, updateForm } =
     useTransactionModalForm({
       activeCoupleSpace,
       categories,
@@ -804,26 +1080,158 @@ export function TransactionModal({
       usableWallets,
     });
 
+  const categoryOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      filteredCategories.map((c) => ({
+        value: c.id,
+        label: c.name,
+        colorDot: c.color,
+      })),
+    [filteredCategories]
+  );
+
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const entered = useModalEntered(open);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !submitting) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, submitting, onClose]);
 
   if (!open) {
     return null;
   }
 
   const parsedAmount = parseIntegerIDR(form.amountInput);
-  const canUsePatungan =
+  const canUseCoupleSharing =
     form.type === "EXPENSE" &&
     Boolean(activeCoupleSpace?.id && activeCoupleSpace.partnerId) &&
     !editingTransaction;
 
-  const { preview: splitPreview, error: splitError } = computeSplitPreview(
-    canUsePatungan && form.isPatungan,
-    parsedAmount,
-    form.splitMode,
-    form.payerShareInput,
-    form.partnerShareInput
-  );
+  const { preview: splitPreview, error: splitError } = computeSplitPreview({
+    enabled: canUseCoupleSharing,
+    amount: parsedAmount,
+    coupleMode: form.coupleMode,
+    talangiSplitStyle: form.talangiSplitStyle,
+    payerShareInput: form.payerShareInput,
+    partnerShareInput: form.partnerShareInput,
+  });
+
+  function handleAmountInputChange(rawValue: string) {
+    const nextAmount = parseIntegerIDR(rawValue);
+    setForm((prev) => {
+      if (prev.coupleMode === "EACH_PAYS" && !prev.customShareTouched) {
+        const half = splitEqualIDR(nextAmount);
+        return {
+          ...prev,
+          amountInput: rawValue,
+          payerShareInput: nextAmount > 0 ? String(half.payerShareAmount) : "",
+          partnerShareInput:
+            nextAmount > 0 ? String(half.partnerShareAmount) : "",
+        };
+      }
+      return { ...prev, amountInput: rawValue };
+    });
+  }
+
+  function handleSelectCoupleMode(nextMode: CoupleModeChoice) {
+    setForm((prev) => {
+      const amount = parseIntegerIDR(prev.amountInput);
+      if (nextMode === "EACH_PAYS") {
+        const half = splitEqualIDR(amount);
+        return {
+          ...prev,
+          coupleMode: "EACH_PAYS",
+          customShareTouched: false,
+          payerShareInput: amount > 0 ? String(half.payerShareAmount) : "",
+          partnerShareInput: amount > 0 ? String(half.partnerShareAmount) : "",
+          partnerWalletId:
+            prev.partnerWalletId ||
+            activeCoupleSpace?.partnerWallets[0]?.id ||
+            "",
+        };
+      }
+      return {
+        ...prev,
+        coupleMode: nextMode,
+        customShareTouched: false,
+      };
+    });
+  }
+
+  function handleTalangiStyleChange(style: "EQUAL" | "CUSTOM") {
+    setForm((prev) => {
+      const amount = parseIntegerIDR(prev.amountInput);
+      if (style === "CUSTOM" && amount > 0 && !prev.payerShareInput) {
+        const half = splitEqualIDR(amount);
+        return {
+          ...prev,
+          talangiSplitStyle: "CUSTOM",
+          payerShareInput: String(half.payerShareAmount),
+          partnerShareInput: String(half.partnerShareAmount),
+        };
+      }
+      return { ...prev, talangiSplitStyle: style };
+    });
+  }
+
+  function handlePayerShareChange(raw: string) {
+    setForm((prev) => {
+      if (prev.coupleMode === "EACH_PAYS") {
+        const total = parseIntegerIDR(prev.amountInput);
+        const payer = parseIntegerIDR(raw);
+        return {
+          ...prev,
+          customShareTouched: true,
+          payerShareInput: raw,
+          partnerShareInput:
+            total > 0
+              ? String(Math.max(0, total - payer))
+              : prev.partnerShareInput,
+        };
+      }
+      return { ...prev, customShareTouched: true, payerShareInput: raw };
+    });
+  }
+
+  function handlePartnerShareChange(raw: string) {
+    setForm((prev) => {
+      if (prev.coupleMode === "EACH_PAYS") {
+        const total = parseIntegerIDR(prev.amountInput);
+        const partner = parseIntegerIDR(raw);
+        return {
+          ...prev,
+          customShareTouched: true,
+          partnerShareInput: raw,
+          payerShareInput:
+            total > 0
+              ? String(Math.max(0, total - partner))
+              : prev.payerShareInput,
+        };
+      }
+      return { ...prev, customShareTouched: true, partnerShareInput: raw };
+    });
+  }
+
+  function handleResetHalfSplit() {
+    const half = splitEqualIDR(parsedAmount);
+    setForm((prev) => ({
+      ...prev,
+      customShareTouched: false,
+      payerShareInput: parsedAmount > 0 ? String(half.payerShareAmount) : "",
+      partnerShareInput:
+        parsedAmount > 0 ? String(half.partnerShareAmount) : "",
+    }));
+  }
 
   async function handleReceiptUpload(
     event: React.ChangeEvent<HTMLInputElement>
@@ -839,7 +1247,7 @@ export function TransactionModal({
       updateForm("receiptKey", result.key);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal mengunggah Lampiran Bukti."
+        err instanceof Error ? err.message : "Gagal mengunggah foto bukti."
       );
     } finally {
       setUploading(false);
@@ -859,7 +1267,8 @@ export function TransactionModal({
       targetWalletId: form.targetWalletId,
       counterpartyName: form.counterpartyName,
       withPartnerDebt: form.withPartnerDebt,
-      splitError: canUsePatungan && form.isPatungan ? splitError : null,
+      splitError:
+        canUseCoupleSharing && form.coupleMode !== "NONE" ? splitError : null,
     });
     if (validationError) {
       setError(validationError);
@@ -869,16 +1278,17 @@ export function TransactionModal({
     const payload = buildTransactionPayload({
       activeCoupleSpace,
       amount: parsedAmount,
-      canUsePatungan,
+      canUseCoupleSharing,
       categoryId: form.categoryId,
       counterpartyName: form.counterpartyName,
+      coupleMode: form.coupleMode,
       date: form.date,
       description: form.description,
-      isPatungan: form.isPatungan,
+      partnerWalletId: form.partnerWalletId,
       receiptKey: form.receiptKey,
       selectedWallet: usableWallets.find((w) => w.id === form.walletId),
-      splitMode: form.splitMode,
       splitPreview,
+      talangiSplitStyle: form.talangiSplitStyle,
       targetWalletId: form.targetWalletId,
       type: form.type,
       walletId: form.walletId,
@@ -899,7 +1309,7 @@ export function TransactionModal({
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal menyimpan Transaksi."
+        err instanceof Error ? err.message : "Gagal menyimpan transaksi."
       );
     } finally {
       setSubmitting(false);
@@ -908,33 +1318,39 @@ export function TransactionModal({
 
   return (
     <div
+      aria-labelledby="transaction-modal-title"
       aria-modal="true"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+      className={`t-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 ${entered ? "is-open" : ""}`}
       data-testid="transaction-modal"
       role="dialog"
     >
-      <div className="sticker-card-lg flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#222226]">
+      <div
+        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+      >
         <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
           <div>
-            <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
+            <h2
+              className="font-display text-xl font-bold text-[#FAF8F4]"
+              id="transaction-modal-title"
+            >
               {editingTransaction ? "Edit Transaksi" : "Catat Transaksi Baru"}
             </h2>
             <p className="text-xs text-[#D0CCDC]">
-              Semua nominal dalam Rupiah (IDR) bilangan bulat tanpa desimal.
+              Masukkan nominal dalam Rupiah.
             </p>
           </div>
           <button
-            aria-label="Tutup modal transaksi"
-            className="sticker-btn flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111111]"
+            aria-label="Tutup jendela transaksi"
+            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
 
         <form
-          className="flex-1 space-y-4 overflow-y-auto p-5"
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5"
           onSubmit={handleSubmit}
         >
           {editingTransaction ? null : (
@@ -945,7 +1361,7 @@ export function TransactionModal({
               <div className="flex flex-wrap gap-2">
                 {TX_TYPE_OPTIONS.map((opt) => (
                   <button
-                    className={`sticker-btn rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-bold ${
                       form.type === opt.value
                         ? "bg-[#FFD54F] text-[#111111]"
                         : "bg-[#161618] text-[#FAF8F4]"
@@ -971,12 +1387,12 @@ export function TransactionModal({
                 Nominal (Rp)
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none"
+                className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none"
                 data-testid="tx-amount-input"
                 id="tx-amount"
                 inputMode="numeric"
-                onChange={(e) => updateForm("amountInput", e.target.value)}
-                placeholder="Contoh: 50000"
+                onChange={(e) => handleAmountInputChange(e.target.value)}
+                placeholder="50000"
                 required
                 type="text"
                 value={form.amountInput}
@@ -995,13 +1411,10 @@ export function TransactionModal({
               >
                 Tanggal
               </label>
-              <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none"
-                data-testid="tx-date-input"
+              <StickerDatePicker
                 id="tx-date"
-                onChange={(e) => updateForm("date", e.target.value)}
-                required
-                type="date"
+                onChange={(nextDate) => updateForm("date", nextDate)}
+                testId="tx-date-input"
                 value={form.date}
               />
             </div>
@@ -1015,7 +1428,7 @@ export function TransactionModal({
               Deskripsi / Catatan
             </label>
             <input
-              className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-semibold text-[#111111] placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none"
+              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
               data-testid="tx-description-input"
               id="tx-desc"
               onChange={(e) => updateForm("description", e.target.value)}
@@ -1031,8 +1444,8 @@ export function TransactionModal({
             onChangeWallet={(val) => updateForm("walletId", val)}
             targetWalletId={form.targetWalletId}
             type={form.type}
-            usableWallets={usableWallets}
             walletId={form.walletId}
+            walletOptions={walletOptions}
           />
 
           {form.type === "EXPENSE" || form.type === "INCOME" ? (
@@ -1043,19 +1456,14 @@ export function TransactionModal({
               >
                 Kategori
               </label>
-              <select
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-sm font-bold text-[#111111]"
-                data-testid="tx-category-select"
+              <StickerSelect
                 id="tx-category"
-                onChange={(e) => updateForm("categoryId", e.target.value)}
+                onChange={(val) => updateForm("categoryId", val)}
+                options={categoryOptions}
+                placeholder="Pilih kategori"
+                triggerTestId="tx-category-select"
                 value={form.categoryId}
-              >
-                {filteredCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           ) : null}
 
@@ -1075,22 +1483,25 @@ export function TransactionModal({
             />
           ) : null}
 
-          {canUsePatungan && activeCoupleSpace ? (
-            <PatunganSplitSection
+          {canUseCoupleSharing && activeCoupleSpace ? (
+            <CoupleSharingSection
               activeCoupleSpace={activeCoupleSpace}
-              isPatungan={form.isPatungan}
-              onChangePartnerShare={(val) =>
-                updateForm("partnerShareInput", val)
+              coupleMode={form.coupleMode}
+              onChangePartnerShare={handlePartnerShareChange}
+              onChangePartnerWallet={(val) =>
+                updateForm("partnerWalletId", val)
               }
-              onChangePayerShare={(val) => updateForm("payerShareInput", val)}
-              onChangeSplitMode={(val) => updateForm("splitMode", val)}
-              onTogglePatungan={(val) => updateForm("isPatungan", val)}
+              onChangePayerShare={handlePayerShareChange}
+              onChangeTalangiSplitStyle={handleTalangiStyleChange}
+              onResetHalfSplit={handleResetHalfSplit}
+              onSelectCoupleMode={handleSelectCoupleMode}
               parsedAmount={parsedAmount}
               partnerShareInput={form.partnerShareInput}
+              partnerWalletId={form.partnerWalletId}
               payerShareInput={form.payerShareInput}
               splitError={splitError}
-              splitMode={form.splitMode}
               splitPreview={splitPreview}
+              talangiSplitStyle={form.talangiSplitStyle}
             />
           ) : null}
 
@@ -1105,6 +1516,7 @@ export function TransactionModal({
             <div
               className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-bold text-[#111111]"
               data-testid="tx-form-error"
+              role="alert"
             >
               {error}
             </div>
@@ -1112,7 +1524,7 @@ export function TransactionModal({
 
           <div className="flex items-center justify-end gap-2.5 border-t border-white/10 pt-4">
             <button
-              className="sticker-btn rounded-full bg-[#2E2D38] px-5 py-2.5 text-sm font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-5 py-2.5 text-sm font-bold text-[#FAF8F4]"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -1120,13 +1532,15 @@ export function TransactionModal({
               Batal
             </button>
             <button
-              className="sticker-btn inline-flex items-center gap-2 rounded-full bg-[#FFD54F] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#FFD54F] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
               data-testid="tx-submit-btn"
               disabled={submitting || uploading}
               type="submit"
             >
               {submitting ? <Spinner size={14} /> : null}
-              {editingTransaction ? "Simpan Perubahan" : "Simpan Transaksi"}
+              <span>
+                {editingTransaction ? "Simpan Perubahan" : "Simpan Transaksi"}
+              </span>
             </button>
           </div>
         </form>

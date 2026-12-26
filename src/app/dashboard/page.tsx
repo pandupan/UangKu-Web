@@ -5,11 +5,14 @@ import {
   ArrowRight,
   ArrowUpRight,
   BellRing,
+  CheckCircle2,
   HeartHandshake,
+  MailWarning,
   Mic,
   Plus,
   Scale,
   Wallet,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -32,10 +35,13 @@ import {
   TransactionTypeBadge,
 } from "@/components/uangku/stickers";
 import type { DashboardResponse } from "@/components/uangku/types";
+import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { NumberTicker } from "@/components/ui/number-ticker";
 import { Skeleton } from "@/components/ui/shimmer-loader";
+import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
+import { authClient } from "@/lib/auth-client";
 
 function getBudgetBarColor(status: "SAFE" | "WARNING" | "EXCEEDED"): string {
   if (status === "EXCEEDED") {
@@ -47,6 +53,99 @@ function getBudgetBarColor(status: "SAFE" | "WARNING" | "EXCEEDED"): string {
   return "bg-[#8AE8A8]";
 }
 
+function EmailVerificationBanner({
+  email,
+  onDismiss,
+}: {
+  email: string;
+  onDismiss: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  async function handleResend() {
+    setSending(true);
+    setSendError(null);
+    setSentMessage(null);
+    try {
+      const result = await authClient.sendVerificationEmail({
+        email,
+        callbackURL: "/dashboard",
+      });
+      if (result?.error) {
+        setSendError(
+          result.error.message ??
+            "Gagal mengirim email verifikasi. Coba lagi nanti."
+        );
+      } else {
+        setSentMessage(
+          `Tautan verifikasi sudah dikirim ke ${email}. Cek kotak masuk atau folder spam.`
+        );
+      }
+    } catch (err) {
+      setSendError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengirim email verifikasi. Coba lagi nanti."
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div
+      className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#2B2639] px-4 py-3 text-[#FAF8F4]"
+      data-testid="dashboard-verify-email-banner"
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FFD54F] text-[#111111]">
+          {sentMessage ? (
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <MailWarning aria-hidden="true" className="h-4 w-4" />
+          )}
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-[#FAF8F4]">
+            {sentMessage ??
+              "Email kamu belum terverifikasi. Verifikasi email untuk mengaktifkan rekap otomatis dan pemulihan akun."}
+          </p>
+          {sendError ? (
+            <p className="mt-1 text-xs font-semibold text-[#FF9B71]">
+              {sendError}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {sentMessage ? null : (
+          <button
+            className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+            data-testid="dashboard-resend-verification-btn"
+            disabled={sending}
+            onClick={() => void handleResend()}
+            type="button"
+          >
+            {sending ? <Spinner size={12} /> : null}
+            <span>Kirim Ulang Email Verifikasi</span>
+          </button>
+        )}
+        <button
+          aria-label="Tutup pengingat verifikasi email"
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 text-[#D0CCDC] transition hover:bg-white/10"
+          onClick={onDismiss}
+          type="button"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RecentTransactionRow({
   tx,
 }: {
@@ -54,13 +153,11 @@ function RecentTransactionRow({
 }) {
   const meta = TRANSACTION_TYPE_META[tx.type];
   const isPatungan = tx.splitMode === "EQUAL" || tx.splitMode === "CUSTOM";
-  const walletFlow = tx.wallet
-    ? `· ${tx.wallet.name}${tx.targetWallet ? ` → ${tx.targetWallet.name}` : ""}`
-    : "";
+  const isEachPays = tx.splitMode === "EACH_PAYS";
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] px-4 py-3">
-      <div className="flex min-w-0 items-center gap-3">
+    <li className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] px-4 py-3 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <span
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
           style={{ backgroundColor: tx.category?.color ?? "#FFD54F" }}
@@ -76,15 +173,30 @@ function RecentTransactionRow({
           <p className="truncate text-sm font-bold text-[#FAF8F4]">
             {tx.description}
           </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#A8A4B3]">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#A8A4B3]">
             <span>{formatDateID(tx.date)}</span>
-            {walletFlow ? <span>{walletFlow}</span> : null}
+            {tx.wallet ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#D8D4E3]">
+                <WalletIcon
+                  icon={tx.wallet.icon}
+                  size="xs"
+                  type={tx.wallet.type}
+                />
+                <span>{tx.wallet.name}</span>
+                {tx.targetWallet ? (
+                  <>
+                    <span aria-hidden="true">→</span>
+                    <span>{tx.targetWallet.name}</span>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
             {tx.category ? <span>· {tx.category.name}</span> : null}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex shrink-0 flex-col items-end gap-1">
         <span
           className={`font-display text-base font-bold tabular-nums ${meta.textOnDark}`}
         >
@@ -93,6 +205,11 @@ function RecentTransactionRow({
         </span>
         <div className="flex flex-wrap items-center justify-end gap-1">
           <TransactionTypeBadge isPatungan={isPatungan} type={tx.type} />
+          {isEachPays ? (
+            <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
+              Bayar Masing-Masing
+            </span>
+          ) : null}
           <DebtStatusBadge status={tx.debtStatus} />
         </div>
       </div>
@@ -100,7 +217,7 @@ function RecentTransactionRow({
   );
 }
 
-function CoupleTeaserBanner({
+function CoupleBottomSection({
   couple,
 }: {
   couple: DashboardResponse["couple"] | undefined;
@@ -108,30 +225,28 @@ function CoupleTeaserBanner({
   const hasActive = Boolean(couple?.hasActiveSpace);
   const pendingCount = couple?.pendingConfirmationsCount ?? 0;
 
-  return (
-    <div
-      className="sticker-card bg-plum-dots flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5"
-      data-testid="dashboard-couple-banner"
-    >
-      <div className="flex items-start gap-3.5">
-        <span className="sticker-card-sm flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
-          <HeartHandshake className="h-6 w-6" />
-        </span>
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-xl font-bold text-white">
-              {hasActive
-                ? (couple?.spaceName ?? "Ruang Pasangan")
-                : "Ruang Pasangan"}
-            </h2>
-            {pendingCount > 0 ? (
-              <span className="bg-stripe-orange inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-white">
-                <BellRing className="h-3.5 w-3.5" />
-                {pendingCount} Konfirmasi Pelunasan
-              </span>
-            ) : null}
-          </div>
-          {hasActive && couple ? (
+  if (hasActive && couple) {
+    return (
+      <section
+        className="sticker-card bg-plum-dots flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5"
+        data-testid="dashboard-couple-banner"
+      >
+        <div className="flex items-start gap-3.5">
+          <span className="sticker-card-sm flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
+            <HeartHandshake aria-hidden="true" className="h-6 w-6" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-xl font-bold text-white">
+                {couple.spaceName ?? "Ruang Pasangan"}
+              </h2>
+              {pendingCount > 0 ? (
+                <span className="bg-stripe-orange inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-white">
+                  <BellRing aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span>{pendingCount} Konfirmasi Pelunasan</span>
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-xs font-medium text-[#E5DFFF]">
               Total Uang Bersama:{" "}
               <strong className="text-[#FFD54F] tabular-nums">
@@ -143,23 +258,50 @@ function CoupleTeaserBanner({
               </strong>
               {couple.netDebtText ? ` · ${couple.netDebtText}` : ""}
             </p>
-          ) : (
-            <p className="mt-1 text-xs text-[#D8D2E8]">
-              Kelola Dompet Bersama, Patungan 50/50 atau kustom, dan Konfirmasi
-              Pelunasan dua arah bersama pasanganmu.
-            </p>
-          )}
+          </div>
+        </div>
+
+        <Link
+          className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-extrabold text-[#111111]"
+          data-testid="dashboard-open-couple-link"
+          href="/couple"
+        >
+          <span>Buka Ruang Pasangan</span>
+          <ArrowRight aria-hidden="true" className="h-4 w-4" />
+        </Link>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#1E1C36] p-5"
+      data-testid="dashboard-couple-banner"
+    >
+      <div className="flex items-center gap-3.5">
+        <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#A78BFA] text-[#111111]">
+          <HeartHandshake aria-hidden="true" className="h-5 w-5" />
+        </span>
+        <div>
+          <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
+            Punya pasangan? Kelola uang bareng di Ruang Pasangan
+          </h2>
+          <p className="mt-0.5 text-xs text-[#C8C3D6]">
+            Catat patungan, bayar masing-masing, atau atur dompet bersama tanpa
+            mencampur dompet pribadi.
+          </p>
         </div>
       </div>
 
       <Link
-        className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs font-extrabold text-[#111111]"
+        className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-5 py-2 text-xs font-extrabold text-[#111111]"
+        data-testid="dashboard-open-couple-link"
         href="/couple"
       >
-        <span>{hasActive ? "Buka Ruang Pasangan" : "Buat / Gabung Ruang"}</span>
-        <ArrowRight className="h-4 w-4" />
+        <span>Buka Ruang Pasangan</span>
+        <ArrowRight aria-hidden="true" className="h-4 w-4" />
       </Link>
-    </div>
+    </section>
   );
 }
 
@@ -169,6 +311,7 @@ function DashboardContent() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setError(null);
@@ -179,7 +322,7 @@ function DashboardContent() {
       setData(res);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal memuat Dashboard Pribadi."
+        err instanceof Error ? err.message : "Gagal memuat Beranda kamu."
       );
     } finally {
       setLoading(false);
@@ -225,14 +368,26 @@ function DashboardContent() {
   const couple = data?.couple;
   const budgets = data?.budgets ?? [];
   const recentTransactions = data?.recentTransactions ?? [];
+  const unverifiedEmail =
+    !verifyBannerDismissed && data?.user.emailVerified === false
+      ? data.user.email
+      : null;
 
   return (
     <div className="space-y-6" data-testid="dashboard-page">
+      {/* Dismissible Email Verification Reminder */}
+      {unverifiedEmail ? (
+        <EmailVerificationBanner
+          email={unverifiedEmail}
+          onDismiss={() => setVerifyBannerDismissed(true)}
+        />
+      ) : null}
+
       {/* Greeting & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
-            Dashboard Pribadi
+            Ringkasan Keuangan
           </p>
           <h1 className="font-display text-3xl font-bold text-[#FAF8F4] sm:text-4xl">
             Halo, {data?.user?.name ?? "Sobat UangKU"}!
@@ -242,35 +397,37 @@ function DashboardContent() {
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthPicker month={month} onChange={setMonth} />
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="dashboard-add-tx-btn"
             onClick={() => openTransactionModal()}
             type="button"
           >
-            <Plus className="h-4 w-4" />
-            Catat Transaksi
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            <span>Catat Transaksi</span>
           </button>
           <button
-            className="sticker-btn inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
+            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
             data-testid="dashboard-voice-btn"
             onClick={openVoiceModal}
             type="button"
           >
-            <Mic className="h-4 w-4 text-[#FFD54F]" />
-            Catatan Suara AI
+            <Mic aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+            <span>Catat Suara</span>
           </button>
         </div>
       </div>
 
       {error ? (
-        <div className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]">
+        <div
+          className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+          role="alert"
+        >
           {error}
         </div>
       ) : null}
 
-      {/* Hero Row: Total Saldo Pribadi (Kuning Batik) + 3 Semantic KPI Cards */}
+      {/* Hero Row: Total Saldo Pribadi + 3 KPI Cards */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Hero Kuning Batik Total Saldo Card */}
         <div
           className="sticker-card bg-batik-kawung flex flex-col justify-between rounded-3xl p-6 text-[#111111] lg:col-span-5"
           data-testid="dashboard-total-balance-card"
@@ -278,8 +435,8 @@ function DashboardContent() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-xs font-extrabold">
-                <Wallet className="h-3.5 w-3.5" />
-                Total Saldo Pribadi
+                <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>Total Saldo Pribadi</span>
               </span>
               <div
                 className="font-display mt-4 text-4xl font-bold tracking-tight tabular-nums sm:text-5xl"
@@ -300,14 +457,11 @@ function DashboardContent() {
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t-2 border-[#111111]/20 pt-3.5">
             {wallets.slice(0, 4).map((w) => (
               <Link
-                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white/95 px-3 py-1 text-xs font-bold text-[#111111] transition hover:bg-[#FAF8F4]"
+                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white/95 py-1 pr-3 pl-1.5 text-xs font-bold text-[#111111] transition hover:bg-[#FAF8F4]"
                 href="/wallets"
                 key={w.id}
               >
-                <span
-                  className="h-2.5 w-2.5 rounded-full border border-[#111111]"
-                  style={{ backgroundColor: w.color }}
-                />
+                <WalletIcon icon={w.icon} size="xs" type={w.type} />
                 <span>{w.name}</span>
                 <span className="font-extrabold tabular-nums">
                   {formatIDR(w.balance)}
@@ -318,15 +472,14 @@ function DashboardContent() {
               className="ml-auto inline-flex items-center gap-1 text-xs font-extrabold text-[#111111] underline decoration-2 underline-offset-2"
               href="/wallets"
             >
-              Kelola Dompet
-              <ArrowRight className="h-3.5 w-3.5" />
+              <span>Kelola Dompet</span>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
 
         {/* 3 Semantic KPI Cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-7">
-          {/* Pemasukan (Mint Pastel) */}
           <div
             className="sticker-card flex flex-col justify-between rounded-3xl bg-[#8AE8A8] p-5 text-[#111111]"
             data-testid="dashboard-income-card"
@@ -336,7 +489,7 @@ function DashboardContent() {
                 Pemasukan
               </span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
-                <ArrowDownLeft className="h-5 w-5" />
+                <ArrowDownLeft aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
             <div className="mt-5">
@@ -347,12 +500,11 @@ function DashboardContent() {
                 {formatIDR(cashflow.totalIncome)}
               </p>
               <p className="mt-1 text-xs font-semibold text-[#1E3B28]">
-                Tidak termasuk Transfer antar Dompet
+                Tidak termasuk transfer antar dompet
               </p>
             </div>
           </div>
 
-          {/* Pengeluaran (Oranye Bata) */}
           <div
             className="sticker-card flex flex-col justify-between rounded-3xl bg-[#E85D26] p-5 text-[#111111]"
             data-testid="dashboard-expense-card"
@@ -362,7 +514,7 @@ function DashboardContent() {
                 Pengeluaran
               </span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
-                <ArrowUpRight className="h-5 w-5" />
+                <ArrowUpRight aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
             <div className="mt-5">
@@ -378,7 +530,6 @@ function DashboardContent() {
             </div>
           </div>
 
-          {/* Hutang & Piutang Aktif (Lavender) */}
           <div
             className="sticker-card flex flex-col justify-between rounded-3xl bg-[#A78BFA] p-5 text-[#111111]"
             data-testid="dashboard-debt-card"
@@ -388,7 +539,7 @@ function DashboardContent() {
                 Hutang & Piutang
               </span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
-                <Scale className="h-5 w-5" />
+                <Scale aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
             <div className="mt-4 space-y-2">
@@ -413,10 +564,7 @@ function DashboardContent() {
         </div>
       </div>
 
-      {/* Ruang Pasangan Mini Teaser / Active Status Card */}
-      <CoupleTeaserBanner couple={couple} />
-
-      {/* Charts Bento Row */}
+      {/* Charts Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <section className="sticker-card bg-topo-navy rounded-3xl p-5 lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
@@ -425,7 +573,7 @@ function DashboardContent() {
                 Tren Arus Kas Harian
               </h2>
               <p className="text-xs text-[#A8A4B3]">
-                Perbandingan Pemasukan dan Pengeluaran harian bulan ini
+                Perbandingan pemasukan dan pengeluaran harian bulan ini
               </p>
             </div>
           </div>
@@ -439,7 +587,7 @@ function DashboardContent() {
                 Pengeluaran per Kategori
               </h2>
               <p className="text-xs text-[#A8A4B3]">
-                Distribusi pengeluaran berdasarkan Kategori
+                Distribusi pengeluaran berdasarkan kategori
               </p>
             </div>
           </div>
@@ -449,7 +597,6 @@ function DashboardContent() {
 
       {/* Budgets & Recent Transactions Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Progres Anggaran */}
         <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
@@ -457,11 +604,11 @@ function DashboardContent() {
                 Progres Anggaran
               </h2>
               <p className="text-xs text-[#A8A4B3]">
-                Pantau batas bulanan tiap Kategori
+                Pantau batas bulanan tiap kategori
               </p>
             </div>
             <Link
-              className="sticker-btn rounded-full bg-[#FAF8F4] px-3.5 py-1 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
               href="/wallets"
             >
               Atur
@@ -473,13 +620,13 @@ function DashboardContent() {
               <EmptyState
                 action={
                   <Link
-                    className="sticker-btn rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+                    className="sticker-btn t-btn rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
                     href="/wallets"
                   >
                     + Buat Anggaran
                   </Link>
                 }
-                text="Tetapkan batas pengeluaran bulanan per Kategori agar tetap aman."
+                text="Tetapkan batas pengeluaran bulanan per kategori agar tetap aman."
                 title="Belum ada Anggaran bulan ini"
               />
             </div>
@@ -521,7 +668,6 @@ function DashboardContent() {
           )}
         </section>
 
-        {/* Transaksi Terbaru */}
         <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
@@ -529,15 +675,15 @@ function DashboardContent() {
                 Transaksi Terbaru
               </h2>
               <p className="text-xs text-[#A8A4B3]">
-                Aktivitas terakhir di Dompet kamu
+                Aktivitas terakhir di dompet kamu
               </p>
             </div>
             <Link
-              className="sticker-btn inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] px-3.5 py-1 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
               href="/transactions"
             >
-              Lihat Semua
-              <ArrowRight className="h-3.5 w-3.5" />
+              <span>Lihat Semua</span>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
             </Link>
           </div>
 
@@ -546,14 +692,14 @@ function DashboardContent() {
               <EmptyState
                 action={
                   <button
-                    className="sticker-btn rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+                    className="sticker-btn t-btn rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
                     onClick={() => openTransactionModal()}
                     type="button"
                   >
                     + Catat Transaksi Pertama
                   </button>
                 }
-                text="Catat transaksi secara manual atau cukup ucapkan lewat Catatan Suara AI."
+                text="Catat transaksi secara manual atau ucapkan lewat Catat Suara."
                 title="Belum ada Transaksi"
               />
             </div>
@@ -566,6 +712,9 @@ function DashboardContent() {
           )}
         </section>
       </div>
+
+      {/* Ruang Pasangan Section at the VERY BOTTOM */}
+      <CoupleBottomSection couple={couple} />
     </div>
   );
 }

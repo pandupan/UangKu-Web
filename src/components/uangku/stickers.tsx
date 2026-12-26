@@ -17,6 +17,7 @@ import {
   Smartphone,
   Sparkles,
   Tag,
+  TrendingUp,
   Users,
   Utensils,
   Wallet,
@@ -330,6 +331,9 @@ export function DomainIcon({
       return <Users className={className} />;
     case "transfer":
       return <ArrowLeftRight className={className} />;
+    case "investment":
+    case "trending-up":
+      return <TrendingUp className={className} />;
     case "wallet":
       return <Wallet className={className} />;
     default:
@@ -412,6 +416,12 @@ export const WALLET_TYPE_META: Record<
     code: "E-WALLET",
     accent: "#E85D26",
     icon: "smartphone",
+  },
+  INVESTMENT: {
+    label: "Sekuritas / Investasi",
+    code: "INVESTASI",
+    accent: "#10B981",
+    icon: "investment",
   },
   SHARED: {
     label: "Dompet Bersama",

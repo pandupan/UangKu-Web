@@ -127,6 +127,7 @@ export async function DELETE(
         OR: [
           { walletId: id },
           { targetWalletId: id },
+          { partnerWalletId: id },
           { settlementWalletId: id },
         ],
       },

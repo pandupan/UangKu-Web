@@ -124,6 +124,15 @@ export async function POST(request: Request): Promise<Response> {
       isSharedWithPartner = true;
     }
 
+    const defaultsByType = {
+      SHARED: { color: "#A78BFA", icon: "shared" },
+      INVESTMENT: { color: "#60A5FA", icon: "investment" },
+      CASH: { color: "#FFD54F", icon: "wallet" },
+      BANK: { color: "#FFD54F", icon: "bank" },
+      EWALLET: { color: "#FFD54F", icon: "ewallet" },
+    } as const;
+    const defaults = defaultsByType[parsed.type];
+
     const wallet = await prisma.wallet.create({
       data: {
         userId: user.id,
@@ -131,9 +140,8 @@ export async function POST(request: Request): Promise<Response> {
         name: parsed.name,
         type: parsed.type,
         balance: parsed.balance,
-        color:
-          parsed.color ?? (parsed.type === "SHARED" ? "#A78BFA" : "#FFD54F"),
-        icon: parsed.icon ?? (parsed.type === "SHARED" ? "users" : "wallet"),
+        color: parsed.color ?? defaults.color,
+        icon: parsed.icon ?? defaults.icon,
         isSharedWithPartner,
       },
       include: {

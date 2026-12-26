@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { getPartnerWalletsForCouple } from "@/lib/api-helpers";
 import { getSessionFromRequest } from "@/lib/auth";
 import { createPrismaClient } from "@/lib/prisma";
 import type {
@@ -26,11 +27,11 @@ const categorizeRequestSchema = z.object({
 });
 
 /**
- * Stage 2 — Structured Indonesian Transaction Extraction via Gemini Flash.
+ * Stage 2: Structured Indonesian Transaction Extraction.
  *
  * Loads the authenticated user's non-archived Dompet, Kategori, and active
- * Ruang Pasangan partner context from D1 so extracted Draft Transaksi AI items
- * map directly to valid domain IDs. Never auto-saves transactions.
+ * Ruang Pasangan partner context (including partner wallets for EACH_PAYS) from D1
+ * so extracted drafts map directly to valid domain IDs. Never auto-saves transactions.
  */
 export async function POST(request: Request): Promise<Response> {
   const session = await getSessionFromRequest(request);
@@ -128,33 +129,50 @@ export async function POST(request: Request): Promise<Response> {
         (member) => member.userId !== userId
       );
 
+      const [sharedWallets, partnerWallets] = await Promise.all([
+        prisma.wallet.findMany({
+          where: {
+            coupleSpaceId: coupleSpace.id,
+            type: "SHARED",
+            isArchived: false,
+            NOT: {
+              userId,
+            },
+          },
+          orderBy: {
+            createdAt: "asc",
+          },
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            isSharedWithPartner: true,
+            coupleSpaceId: true,
+          },
+        }),
+        partnerMember
+          ? getPartnerWalletsForCouple(prisma, partnerMember.user.id)
+          : Promise.resolve([]),
+      ]);
+
+      const partnerWalletContexts: VoiceWalletContext[] = partnerWallets.map(
+        (w) => ({
+          id: w.id,
+          name: w.name,
+          type: w.type,
+          isSharedWithPartner: w.isSharedWithPartner,
+        })
+      );
+
       partnerContext = {
         coupleSpaceId: coupleSpace.id,
         spaceName: coupleSpace.name,
         partnerUserId: partnerMember?.user.id ?? null,
         partnerName: partnerMember?.user.name ?? null,
+        partnerWallets: partnerWalletContexts,
+        defaultPartnerWalletId: partnerWalletContexts[0]?.id ?? null,
+        defaultPartnerWalletName: partnerWalletContexts[0]?.name ?? null,
       };
-
-      const sharedWallets = await prisma.wallet.findMany({
-        where: {
-          coupleSpaceId: coupleSpace.id,
-          type: "SHARED",
-          isArchived: false,
-          NOT: {
-            userId,
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-        select: {
-          id: true,
-          name: true,
-          type: true,
-          isSharedWithPartner: true,
-          coupleSpaceId: true,
-        },
-      });
 
       if (sharedWallets.length > 0) {
         combinedWallets = [

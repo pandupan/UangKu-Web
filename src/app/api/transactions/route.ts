@@ -15,6 +15,7 @@ import {
   parseTransactionDate,
   readJsonBody,
   requireSession,
+  resolvePartnerWalletForEachPays,
   serializeTransaction,
   TRANSACTION_INCLUDE,
 } from "@/lib/api-helpers";
@@ -123,6 +124,7 @@ export async function GET(request: Request): Promise<Response> {
                   OR: [
                     { walletId: query.walletId },
                     { targetWalletId: query.walletId },
+                    { partnerWalletId: query.walletId },
                     { settlementWalletId: query.walletId },
                   ],
                 },
@@ -158,6 +160,7 @@ export async function GET(request: Request): Promise<Response> {
               tx.category?.name ?? "",
               tx.wallet?.name ?? "",
               tx.targetWallet?.name ?? "",
+              tx.partnerWallet?.name ?? "",
             ]
               .join(" ")
               .toLowerCase();
@@ -189,6 +192,93 @@ async function assertCategoryUsable(
     throw new ApiError(400, "Kategori tidak ditemukan.");
   }
   return category.id;
+}
+
+async function createEachPaysExpense(
+  ctx: CreateExecutionContext,
+  item: CreateTransactionInput,
+  date: Date,
+  categoryId: string | null
+) {
+  const { prisma, user, activeSpace } = ctx;
+
+  if (!activeSpace) {
+    throw new ApiError(
+      400,
+      "Kamu harus berada di Ruang Pasangan aktif untuk mencatat pengeluaran bayar masing-masing."
+    );
+  }
+  if (!activeSpace.partner) {
+    throw new ApiError(
+      400,
+      "Pasangan belum bergabung ke Ruang Pasangan. Undang pasangan dulu sebelum mencatat pengeluaran berdua."
+    );
+  }
+  if (!item.walletId) {
+    throw new ApiError(
+      400,
+      "Dompet kamu wajib dipilih untuk pengeluaran bayar masing-masing."
+    );
+  }
+
+  await assertWalletUsableByUser(
+    prisma,
+    item.walletId,
+    user.id,
+    activeSpace.id
+  );
+
+  const partnerWalletId = await resolvePartnerWalletForEachPays(
+    prisma,
+    activeSpace.partner.id,
+    activeSpace.id,
+    item.partnerWalletId
+  );
+
+  const split = calculatePatunganSplit(
+    item.amount,
+    "EACH_PAYS",
+    item.payerShareAmount,
+    item.partnerShareAmount
+  );
+
+  const deltas = calculateCreationDeltas({
+    userId: user.id,
+    walletId: item.walletId,
+    partnerWalletId,
+    type: "EXPENSE",
+    amount: item.amount,
+    splitMode: "EACH_PAYS",
+    payerShareAmount: split.payerShareAmount,
+    partnerShareAmount: split.partnerShareAmount,
+  });
+
+  const created = await prisma.transaction.create({
+    data: {
+      userId: user.id,
+      walletId: item.walletId,
+      partnerWalletId,
+      categoryId,
+      coupleSpaceId: activeSpace.id,
+      type: "EXPENSE",
+      amount: item.amount,
+      description: item.description,
+      date,
+      receiptKey: item.receiptKey ?? null,
+      isCoupleShared: true,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: split.payerShareAmount,
+      partnerShareAmount: split.partnerShareAmount,
+      counterpartyUserId: activeSpace.partner.id,
+      counterpartyName: activeSpace.partner.name,
+    },
+    include: TRANSACTION_INCLUDE,
+  });
+
+  await applyWalletDeltasInD1(prisma, deltas);
+
+  // ZERO DEBT or RECEIVABLE records created: both wallets are deducted directly.
+  return [created];
 }
 
 async function createPatunganExpense(
@@ -498,6 +588,10 @@ async function executeSingleCreate(
     item.categoryId,
     ctx.user.id
   );
+
+  if (item.type === "EXPENSE" && item.splitMode === "EACH_PAYS") {
+    return createEachPaysExpense(ctx, item, date, categoryId);
+  }
 
   const isPatunganSplit =
     item.type === "EXPENSE" &&
