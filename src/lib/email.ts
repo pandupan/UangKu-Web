@@ -23,11 +23,20 @@ export interface SendEmailPayload {
   to: string;
 }
 
+export type EmailResultCode =
+  | "RESERVED_TEST_DOMAIN"
+  | "RESEND_DOMAIN_RESTRICTED"
+  | "MISSING_CONFIG"
+  | "SKIPPED_EMPTY"
+  | "SEND_FAILED";
+
 export interface SendEmailResult {
+  code?: EmailResultCode;
   error?: string;
   id?: string;
   ok: boolean;
-  provider: "cloudflare" | "resend" | "noop";
+  provider: "cloudflare" | "resend" | "noop" | "none";
+  skipped?: boolean;
 }
 
 export interface BuiltEmailMessage {
@@ -63,8 +72,56 @@ export interface RecapEmailInput {
 const DEFAULT_EMAIL_FROM = "UangKU <onboarding@resend.dev>";
 const RESEND_API_URL = "https://api.resend.com/emails";
 const RESEND_DOMAIN_REGEX = /resend\.dev/iu;
-const RESEND_SANDBOX_ERROR_REGEX =
-  /only send testing emails|verify a domain|testing emails/iu;
+const RESEND_DOMAIN_RESTRICTED_REGEX =
+  /resend\.dev|testing domain|only send.*your own email|only send testing emails|verify a domain|testing emails/iu;
+const TRAILING_DOTS_REGEX = /\.+$/u;
+const RESERVED_TEST_TLDS = [
+  ".test",
+  ".example",
+  ".invalid",
+  ".localhost",
+] as const;
+const RESERVED_TEST_DOMAINS = [
+  "example.com",
+  "example.org",
+  "example.net",
+] as const;
+
+const RESERVED_TEST_DOMAIN_ERROR =
+  "Alamat email contoh/uji coba tidak dapat menerima email sungguhan.";
+const RESEND_DOMAIN_RESTRICTED_ERROR =
+  "Mode uji coba email saat ini hanya dapat mengirim ke alamat email pemilik akun. Verifikasi domain sendiri untuk mengirim ke semua pengguna.";
+
+/**
+ * Detects RFC 2606 / reserved test domains that cannot receive real email.
+ */
+export function isNonDeliverableTestEmail(email: string): boolean {
+  const trimmed = email.trim().toLowerCase();
+  const atIndex = trimmed.lastIndexOf("@");
+  if (atIndex === -1 || atIndex === trimmed.length - 1) {
+    return false;
+  }
+
+  const domain = trimmed.slice(atIndex + 1).replace(TRAILING_DOTS_REGEX, "");
+  if (!domain) {
+    return false;
+  }
+
+  for (const tld of RESERVED_TEST_TLDS) {
+    const bareTld = tld.slice(1);
+    if (domain === bareTld || domain.endsWith(tld)) {
+      return true;
+    }
+  }
+
+  for (const reservedDomain of RESERVED_TEST_DOMAINS) {
+    if (domain === reservedDomain || domain.endsWith(`.${reservedDomain}`)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -386,62 +443,43 @@ export function buildRecapEmail(params: RecapEmailInput): BuiltEmailMessage {
   return { subject, html, text };
 }
 
-/**
- * Sends a transactional email via Cloudflare Email Service (when `EMAIL` binding
- * and a verified non-resend domain `EMAIL_FROM` are configured) or Resend REST API.
- *
- * Gracefully handles Resend sandbox domain restrictions and network errors so
- * auth flows never crash.
- */
-export async function sendEmail(
-  runtimeEnv: EmailRuntimeEnv,
-  payload: SendEmailPayload,
-  fetchImpl: typeof fetch = fetch
+async function sendViaCloudflare(
+  emailBinding: CloudflareSendEmailBinding,
+  from: string,
+  payload: SendEmailPayload
 ): Promise<SendEmailResult> {
-  const from = runtimeEnv.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
-
-  if (
-    runtimeEnv.EMAIL &&
-    typeof runtimeEnv.EMAIL.send === "function" &&
-    hasVerifiedNonResendFrom(runtimeEnv.EMAIL_FROM)
-  ) {
-    try {
-      const cfResult = await runtimeEnv.EMAIL.send({
-        from,
-        to: payload.to,
-        subject: payload.subject,
-        html: payload.html,
-        text: payload.text,
-      });
-      return {
-        ok: true,
-        provider: "cloudflare",
-        id: cfResult?.messageId,
-      };
-    } catch (cfError) {
-      if (!runtimeEnv.RESEND_API_KEY?.trim()) {
-        return {
-          ok: false,
-          provider: "cloudflare",
-          error:
-            cfError instanceof Error
-              ? cfError.message
-              : "Gagal mengirim email melalui layanan email Cloudflare.",
-        };
-      }
-      // Fall through to Resend if configured
-    }
-  }
-
-  const resendApiKey = runtimeEnv.RESEND_API_KEY?.trim();
-  if (!resendApiKey) {
+  try {
+    const cfResult = await emailBinding.send({
+      from,
+      to: payload.to,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text,
+    });
+    return {
+      ok: true,
+      provider: "cloudflare",
+      id: cfResult?.messageId,
+    };
+  } catch (cfError) {
     return {
       ok: false,
-      provider: "noop",
-      error: "Layanan pengiriman email belum dikonfigurasi.",
+      provider: "cloudflare",
+      code: "SEND_FAILED",
+      error:
+        cfError instanceof Error
+          ? cfError.message
+          : "Gagal mengirim email melalui layanan email Cloudflare.",
     };
   }
+}
 
+async function sendViaResend(
+  resendApiKey: string,
+  from: string,
+  payload: SendEmailPayload,
+  fetchImpl: typeof fetch
+): Promise<SendEmailResult> {
   try {
     const response = await fetchImpl(RESEND_API_URL, {
       method: "POST",
@@ -471,15 +509,15 @@ export async function sendEmail(
 
     if (!response.ok) {
       const rawMessage = body?.message ?? `HTTP ${response.status}`;
-      const isSandboxRestriction =
-        response.status === 403 || RESEND_SANDBOX_ERROR_REGEX.test(rawMessage);
+      const isDomainRestricted =
+        response.status === 403 ||
+        RESEND_DOMAIN_RESTRICTED_REGEX.test(rawMessage);
 
       return {
         ok: false,
         provider: "resend",
-        error: isSandboxRestriction
-          ? "Pengiriman email dibatasi mode uji coba pengirim (hanya dapat mengirim ke alamat email terdaftar pada domain pengirim)."
-          : rawMessage,
+        code: isDomainRestricted ? "RESEND_DOMAIN_RESTRICTED" : "SEND_FAILED",
+        error: isDomainRestricted ? RESEND_DOMAIN_RESTRICTED_ERROR : rawMessage,
       };
     }
 
@@ -492,7 +530,57 @@ export async function sendEmail(
     return {
       ok: false,
       provider: "resend",
+      code: "SEND_FAILED",
       error: "Gagal terhubung ke layanan pengiriman email. Silakan coba lagi.",
     };
   }
+}
+
+/**
+ * Sends a transactional email via Cloudflare Email Service (when `EMAIL` binding
+ * and a verified non-resend domain `EMAIL_FROM` are configured) or Resend REST API.
+ *
+ * Skips RFC 2606 reserved test domains immediately and gracefully handles Resend
+ * sandbox domain restrictions so auth flows never crash or waste quota.
+ */
+export async function sendEmail(
+  runtimeEnv: EmailRuntimeEnv,
+  payload: SendEmailPayload,
+  fetchImpl: typeof fetch = fetch
+): Promise<SendEmailResult> {
+  if (isNonDeliverableTestEmail(payload.to)) {
+    return {
+      ok: false,
+      skipped: true,
+      provider: "none",
+      code: "RESERVED_TEST_DOMAIN",
+      error: RESERVED_TEST_DOMAIN_ERROR,
+    };
+  }
+
+  const from = runtimeEnv.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
+  const resendApiKey = runtimeEnv.RESEND_API_KEY?.trim();
+
+  if (
+    runtimeEnv.EMAIL &&
+    typeof runtimeEnv.EMAIL.send === "function" &&
+    hasVerifiedNonResendFrom(runtimeEnv.EMAIL_FROM)
+  ) {
+    const cfResult = await sendViaCloudflare(runtimeEnv.EMAIL, from, payload);
+    if (cfResult.ok || !resendApiKey) {
+      return cfResult;
+    }
+    // Fall through to Resend if configured
+  }
+
+  if (!resendApiKey) {
+    return {
+      ok: false,
+      provider: "noop",
+      code: "MISSING_CONFIG",
+      error: "Layanan pengiriman email belum dikonfigurasi.",
+    };
+  }
+
+  return await sendViaResend(resendApiKey, from, payload, fetchImpl);
 }

@@ -22,9 +22,17 @@ export async function POST(request: Request): Promise<Response> {
       userId: user.id,
       period: parsed.period,
       appOrigin,
+      skipIfEmpty: false,
     });
 
-    return Response.json(result);
+    return Response.json({
+      sent: result.sent,
+      skipped: Boolean(result.skipped),
+      ...(result.code ? { code: result.code } : {}),
+      provider: result.provider,
+      preview: result.preview,
+      ...(result.error ? { error: result.error } : {}),
+    });
   } catch (error) {
     return handleApiError(error);
   }

@@ -8,6 +8,7 @@ import {
 } from "./accounting";
 import { MONTH_PARAM_REGEX } from "./api-types";
 import type {
+  EmailResultCode,
   EmailRuntimeEnv,
   RecapCategoryItem,
   RecapCoupleSummary,
@@ -1094,6 +1095,84 @@ async function computeCoupleRecapSummary(
   };
 }
 
+export interface UserRecapResult {
+  code?: EmailResultCode;
+  error?: string;
+  preview: {
+    coupleSummary?: RecapCoupleSummary;
+    netCashflow: number;
+    periodLabel: string;
+    topCategories: RecapCategoryItem[];
+    totalExpense: number;
+    totalIncome: number;
+  };
+  provider: "cloudflare" | "resend" | "noop" | "none";
+  sent: boolean;
+  skipped?: boolean;
+}
+
+function aggregatePersonalRecap(
+  periodTransactions: ReadonlyArray<{
+    amount: number;
+    category?: { name: string } | null;
+    counterpartyUserId: string | null;
+    partnerShareAmount: number | null;
+    payerShareAmount: number | null;
+    splitMode: SplitModeValue | null;
+    type: string;
+    userId: string;
+  }>,
+  userId: string
+): {
+  netCashflow: number;
+  topCategories: RecapCategoryItem[];
+  totalExpense: number;
+  totalIncome: number;
+} {
+  let totalIncome = 0;
+  let totalExpense = 0;
+  const categoryTotals = new Map<string, { amount: number; name: string }>();
+
+  for (const tx of periodTransactions) {
+    if (tx.type === "INCOME" && tx.userId === userId) {
+      totalIncome += tx.amount;
+      continue;
+    }
+    if (tx.type !== "EXPENSE") {
+      continue;
+    }
+    const effectiveAmount = resolvePersonalExpenseForRecap(tx, userId);
+    if (effectiveAmount <= 0) {
+      continue;
+    }
+    totalExpense += effectiveAmount;
+    const catName = tx.category?.name ?? "Tanpa Kategori";
+    const current = categoryTotals.get(catName) ?? {
+      name: catName,
+      amount: 0,
+    };
+    current.amount += effectiveAmount;
+    categoryTotals.set(catName, current);
+  }
+
+  const topCategories: RecapCategoryItem[] = Array.from(categoryTotals.values())
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5)
+    .map((item) => ({
+      name: item.name,
+      amount: item.amount,
+      percentage:
+        totalExpense > 0 ? Math.round((item.amount / totalExpense) * 100) : 0,
+    }));
+
+  return {
+    totalIncome,
+    totalExpense,
+    netCashflow: totalIncome - totalExpense,
+    topCategories,
+  };
+}
+
 /**
  * Computes a user's real weekly or monthly financial summary (personal + couple)
  * and dispatches the formatted Indonesian recap email.
@@ -1104,14 +1183,16 @@ export async function computeAndSendUserRecap(params: {
   period: RecapPeriod;
   prisma: AppPrismaClient;
   runtimeEnv: EmailRuntimeEnv;
+  skipIfEmpty?: boolean;
   userId: string;
-}) {
+}): Promise<UserRecapResult> {
   const {
     appOrigin,
     now = new Date(),
     period,
     prisma,
     runtimeEnv,
+    skipIfEmpty = false,
     userId,
   } = params;
   const { start, end, periodLabel } = resolveRecapWindow(period, now);
@@ -1146,43 +1227,36 @@ export async function computeAndSendUserRecap(params: {
     throw new ApiError(404, "Profil pengguna tidak ditemukan.");
   }
 
-  let totalIncome = 0;
-  let totalExpense = 0;
-  const categoryTotals = new Map<string, { amount: number; name: string }>();
-
-  for (const tx of periodTransactions) {
-    if (tx.type === "INCOME" && tx.userId === userId) {
-      totalIncome += tx.amount;
-    } else if (tx.type === "EXPENSE") {
-      const effectiveAmount = resolvePersonalExpenseForRecap(tx, userId);
-      if (effectiveAmount <= 0) {
-        continue;
-      }
-      totalExpense += effectiveAmount;
-      const catName = tx.category?.name ?? "Tanpa Kategori";
-      const current = categoryTotals.get(catName) ?? {
-        name: catName,
-        amount: 0,
-      };
-      current.amount += effectiveAmount;
-      categoryTotals.set(catName, current);
-    }
-  }
-
-  const netCashflow = totalIncome - totalExpense;
-  const topCategories: RecapCategoryItem[] = Array.from(categoryTotals.values())
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 5)
-    .map((item) => ({
-      name: item.name,
-      amount: item.amount,
-      percentage:
-        totalExpense > 0 ? Math.round((item.amount / totalExpense) * 100) : 0,
-    }));
+  const { totalIncome, totalExpense, netCashflow, topCategories } =
+    aggregatePersonalRecap(periodTransactions, userId);
 
   const coupleSummary = activeSpace
     ? await computeCoupleRecapSummary(prisma, activeSpace, { start, end })
     : null;
+
+  const preview = {
+    periodLabel,
+    totalIncome,
+    totalExpense,
+    netCashflow,
+    topCategories,
+    ...(coupleSummary ? { coupleSummary } : {}),
+  };
+
+  const hasActivity =
+    totalIncome > 0 ||
+    totalExpense > 0 ||
+    (coupleSummary !== null && coupleSummary.totalSharedExpense > 0);
+
+  if (skipIfEmpty && !hasActivity) {
+    return {
+      sent: false,
+      skipped: true,
+      code: "SKIPPED_EMPTY",
+      provider: "none",
+      preview,
+    };
+  }
 
   const normalizedOrigin = appOrigin.replace(TRAILING_SLASHES_REGEX, "");
   const emailMessage = buildRecapEmail({
@@ -1203,21 +1277,17 @@ export async function computeAndSendUserRecap(params: {
 
   return {
     sent: sendResult.ok,
+    ...(sendResult.skipped ? { skipped: true } : {}),
+    ...(sendResult.code ? { code: sendResult.code } : {}),
     provider: sendResult.provider,
-    preview: {
-      periodLabel,
-      totalIncome,
-      totalExpense,
-      netCashflow,
-      topCategories,
-      ...(coupleSummary ? { coupleSummary } : {}),
-    },
+    preview,
     ...(sendResult.error ? { error: sendResult.error } : {}),
   };
 }
 
 /**
  * Dispatches scheduled weekly or monthly recap emails to all opted-in users.
+ * Skips idle periods and non-deliverable test addresses to protect quota.
  * Invoked by Cloudflare Cron Triggers via `worker/index.ts`.
  */
 export async function dispatchScheduledRecaps(params: {
@@ -1230,6 +1300,7 @@ export async function dispatchScheduledRecaps(params: {
   failedCount: number;
   period: RecapPeriod;
   sentCount: number;
+  skippedCount: number;
   totalEligible: number;
 }> {
   const { appOrigin, now = new Date(), period, prisma, runtimeEnv } = params;
@@ -1243,7 +1314,7 @@ export async function dispatchScheduledRecaps(params: {
   });
 
   const summary = await optedInUsers.reduce<
-    Promise<{ failedCount: number; sentCount: number }>
+    Promise<{ failedCount: number; sentCount: number; skippedCount: number }>
   >(
     async (accPromise, recipient) => {
       const acc = await accPromise;
@@ -1255,21 +1326,43 @@ export async function dispatchScheduledRecaps(params: {
           period,
           appOrigin,
           now,
+          skipIfEmpty: true,
         });
-        return result.sent
-          ? { sentCount: acc.sentCount + 1, failedCount: acc.failedCount }
-          : { sentCount: acc.sentCount, failedCount: acc.failedCount + 1 };
+        if (result.sent) {
+          return {
+            sentCount: acc.sentCount + 1,
+            skippedCount: acc.skippedCount,
+            failedCount: acc.failedCount,
+          };
+        }
+        if (result.skipped) {
+          return {
+            sentCount: acc.sentCount,
+            skippedCount: acc.skippedCount + 1,
+            failedCount: acc.failedCount,
+          };
+        }
+        return {
+          sentCount: acc.sentCount,
+          skippedCount: acc.skippedCount,
+          failedCount: acc.failedCount + 1,
+        };
       } catch {
-        return { sentCount: acc.sentCount, failedCount: acc.failedCount + 1 };
+        return {
+          sentCount: acc.sentCount,
+          skippedCount: acc.skippedCount,
+          failedCount: acc.failedCount + 1,
+        };
       }
     },
-    Promise.resolve({ sentCount: 0, failedCount: 0 })
+    Promise.resolve({ sentCount: 0, skippedCount: 0, failedCount: 0 })
   );
 
   return {
     period,
     totalEligible: optedInUsers.length,
     sentCount: summary.sentCount,
+    skippedCount: summary.skippedCount,
     failedCount: summary.failedCount,
   };
 }

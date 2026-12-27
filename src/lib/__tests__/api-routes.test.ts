@@ -34,6 +34,7 @@ import {
   buildRecapEmail,
   buildVerificationEmail,
   buildWelcomeEmail,
+  isNonDeliverableTestEmail,
   sendEmail,
 } from "../email";
 import type { AppPrismaClient } from "../prisma";
@@ -541,6 +542,80 @@ describe("Email Templates & Provider Routing", () => {
     expect(recap.text).toContain("Makan & Minum: Rp 750.000 (60%)");
   });
 
+  test("isNonDeliverableTestEmail detects RFC 2606 reserved domains without false positives", () => {
+    expect(isNonDeliverableTestEmail("andi@uangku.test")).toBe(true);
+    expect(isNonDeliverableTestEmail(" Sari@UangKU.TEST ")).toBe(true);
+    expect(isNonDeliverableTestEmail("qa@sub.test.")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@foo.example")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@foo.invalid")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@app.localhost")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@example.com")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@mail.example.org")).toBe(true);
+    expect(isNonDeliverableTestEmail("user@example.net")).toBe(true);
+
+    expect(isNonDeliverableTestEmail("andi@uangku.id")).toBe(false);
+    expect(isNonDeliverableTestEmail("budi@gmail.com")).toBe(false);
+    expect(isNonDeliverableTestEmail("halo@myexample.com")).toBe(false);
+    expect(isNonDeliverableTestEmail("admin@contest.id")).toBe(false);
+    expect(isNonDeliverableTestEmail("")).toBe(false);
+    expect(isNonDeliverableTestEmail("not-an-email")).toBe(false);
+    expect(isNonDeliverableTestEmail("andi@")).toBe(false);
+  });
+
+  test("sendEmail skips reserved test domains before calling any provider", async () => {
+    let fetchCalls = 0;
+    let cfCalls = 0;
+    const spyFetch = (() => {
+      fetchCalls += 1;
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    }) as unknown as typeof fetch;
+
+    const testResult = await sendEmail(
+      {
+        EMAIL: {
+          send: () => {
+            cfCalls += 1;
+            return Promise.resolve({ messageId: "should_not_send" });
+          },
+        },
+        EMAIL_FROM: "UangKU <halo@uangku.id>",
+        RESEND_API_KEY: "re_test_key",
+      },
+      {
+        to: "andi@uangku.test",
+        subject: "Verifikasi",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      },
+      spyFetch
+    );
+
+    expect(testResult).toEqual({
+      ok: false,
+      skipped: true,
+      provider: "none",
+      code: "RESERVED_TEST_DOMAIN",
+      error:
+        "Alamat email contoh/uji coba tidak dapat menerima email sungguhan.",
+    });
+    expect(fetchCalls).toBe(0);
+    expect(cfCalls).toBe(0);
+
+    const exampleResult = await sendEmail(
+      { RESEND_API_KEY: "re_test_key" },
+      {
+        to: "user@example.com",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      },
+      spyFetch
+    );
+    expect(exampleResult.code).toBe("RESERVED_TEST_DOMAIN");
+    expect(exampleResult.skipped).toBe(true);
+    expect(fetchCalls).toBe(0);
+  });
+
   test("sendEmail routes to Cloudflare Email when verified domain + binding exist, else Resend with graceful sandbox handling", async () => {
     const cfMessages: unknown[] = [];
     const cfResult = await sendEmail(
@@ -554,7 +629,7 @@ describe("Email Templates & Provider Routing", () => {
         EMAIL_FROM: "UangKU <halo@uangku.id>",
       },
       {
-        to: "andi@example.com",
+        to: "andi@uangku.id",
         subject: "Tes",
         html: "<p>Halo</p>",
         text: "Halo",
@@ -578,7 +653,7 @@ describe("Email Templates & Provider Routing", () => {
         EMAIL_FROM: "UangKU <onboarding@resend.dev>",
       },
       {
-        to: "andi@example.com",
+        to: "andi@uangku.id",
         subject: "Tes",
         html: "<p>Halo</p>",
         text: "Halo",
@@ -592,7 +667,7 @@ describe("Email Templates & Provider Routing", () => {
         new Response(
           JSON.stringify({
             message:
-              "You can only send testing emails to your own email address.",
+              "Testing domain restriction: The resend.dev domain is for testing and can only send to your own email address.",
           }),
           { status: 403 }
         )
@@ -603,21 +678,50 @@ describe("Email Templates & Provider Routing", () => {
         RESEND_API_KEY: "re_test_key",
       },
       {
-        to: "other@example.com",
+        to: "other@uangku.id",
         subject: "Tes",
         html: "<p>Halo</p>",
         text: "Halo",
       },
       resendSandboxFetch
     );
-    expect(resendSandbox.ok).toBe(false);
-    expect(resendSandbox.provider).toBe("resend");
-    expect(resendSandbox.error).toBeDefined();
+    expect(resendSandbox).toEqual({
+      ok: false,
+      provider: "resend",
+      code: "RESEND_DOMAIN_RESTRICTED",
+      error:
+        "Mode uji coba email saat ini hanya dapat mengirim ke alamat email pemilik akun. Verifikasi domain sendiri untuk mengirim ke semua pengguna.",
+    });
+    expect(resendSandbox.error).not.toContain("—");
+
+    const resendServerErrorFetch = (() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ message: "Internal error" }), {
+          status: 500,
+        })
+      )) as unknown as typeof fetch;
+
+    const resendServerError = await sendEmail(
+      { RESEND_API_KEY: "re_test_key" },
+      {
+        to: "other@uangku.id",
+        subject: "Tes",
+        html: "<p>Halo</p>",
+        text: "Halo",
+      },
+      resendServerErrorFetch
+    );
+    expect(resendServerError).toEqual({
+      ok: false,
+      provider: "resend",
+      code: "SEND_FAILED",
+      error: "Internal error",
+    });
 
     const noopRes = await sendEmail(
       {},
       {
-        to: "andi@example.com",
+        to: "andi@uangku.id",
         subject: "Tes",
         html: "<p>Halo</p>",
         text: "Halo",
@@ -625,6 +729,7 @@ describe("Email Templates & Provider Routing", () => {
     );
     expect(noopRes.ok).toBe(false);
     expect(noopRes.provider).toBe("noop");
+    expect(noopRes.code).toBe("MISSING_CONFIG");
   });
 
   test("resolveRecapWindow and dispatchScheduledRecaps compute Indonesian labels and dispatch opted-in users", async () => {
@@ -703,8 +808,104 @@ describe("Email Templates & Provider Routing", () => {
       period: "weekly",
       totalEligible: 1,
       sentCount: 1,
+      skippedCount: 0,
       failedCount: 0,
     });
     expect(sentEmails).toHaveLength(1);
+  });
+
+  test("dispatchScheduledRecaps skips empty periods and reserved test emails", async () => {
+    const fixedNow = new Date("2026-12-27T12:00:00.000Z");
+    const sentEmails: unknown[] = [];
+
+    const mockPrisma = {
+      user: {
+        findMany: () => Promise.resolve([{ id: "u_empty" }, { id: "u_test" }]),
+        findUnique: (args: { where: { id: string } }) => {
+          if (args.where.id === "u_test") {
+            return Promise.resolve({
+              id: "u_test",
+              name: "Andi Test",
+              email: "andi@uangku.test",
+              image: null,
+              emailVerified: false,
+              emailWeeklyRecap: true,
+              emailMonthlyRecap: true,
+            });
+          }
+          return Promise.resolve({
+            id: "u_empty",
+            name: "Budi Kosong",
+            email: "budi@uangku.id",
+            image: null,
+            emailVerified: true,
+            emailWeeklyRecap: true,
+            emailMonthlyRecap: true,
+          });
+        },
+      },
+      transaction: {
+        findMany: (args: { where: { AND?: unknown[] } }) => {
+          if (args.where.AND) {
+            return Promise.resolve([]);
+          }
+          return Promise.resolve([]);
+        },
+      },
+      coupleMember: {
+        findFirst: () => Promise.resolve(null),
+      },
+    } as unknown as AppPrismaClient;
+
+    // Give u_test a transaction so it exercises the reserved-domain skip path too
+    let lookupCount = 0;
+    const mixedPrisma = {
+      ...mockPrisma,
+      transaction: {
+        findMany: () => {
+          lookupCount += 1;
+          if (lookupCount === 1) {
+            return Promise.resolve([]);
+          }
+          return Promise.resolve([
+            {
+              userId: "u_test",
+              type: "EXPENSE",
+              amount: 50_000,
+              splitMode: "NONE",
+              payerShareAmount: null,
+              partnerShareAmount: null,
+              counterpartyUserId: null,
+              category: { name: "Makan & Minum" },
+            },
+          ]);
+        },
+      },
+    } as unknown as AppPrismaClient;
+
+    const dispatchResult = await dispatchScheduledRecaps({
+      prisma: mixedPrisma,
+      runtimeEnv: {
+        EMAIL: {
+          send: (msg) => {
+            sentEmails.push(msg);
+            return Promise.resolve({ messageId: "should_not_send" });
+          },
+        },
+        EMAIL_FROM: "UangKU <halo@uangku.id>",
+      },
+      period: "weekly",
+      appOrigin: "https://uangku.id",
+      now: fixedNow,
+    });
+
+    expect(dispatchResult).toEqual({
+      period: "weekly",
+      totalEligible: 2,
+      sentCount: 0,
+      skippedCount: 2,
+      failedCount: 0,
+    });
+    expect(sentEmails).toHaveLength(0);
   });
 });
