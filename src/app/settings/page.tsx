@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   HeartHandshake,
+  Info,
   Link2,
   LogOut,
   Mail,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   apiFetch,
   dispatchUangkuRefresh,
@@ -35,6 +36,19 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
 import { authClient, signOut } from "@/lib/auth-client";
+import type { EmailResultCode } from "@/lib/email";
+
+type RecapApiResponse = RecapResponse & {
+  code?: EmailResultCode;
+  skipped?: boolean;
+};
+
+interface RecapFeedbackState {
+  hint?: string;
+  message: string;
+  preview?: RecapResponse["preview"];
+  tone: "success" | "info";
+}
 
 function GoogleLogoMark() {
   return (
@@ -142,10 +156,7 @@ function EmailRecapCard({
   onToggleMonthly: (next: boolean) => void;
   onToggleWeekly: (next: boolean) => void;
   recapError: string | null;
-  recapFeedback: {
-    message: string;
-    preview?: RecapResponse["preview"];
-  } | null;
+  recapFeedback: RecapFeedbackState | null;
   savingRecapPref: boolean;
   sendingRecap: "weekly" | "monthly" | null;
   weeklyRecap: boolean;
@@ -194,6 +205,15 @@ function EmailRecapCard({
             placement="end"
           />
         </div>
+
+        <p
+          className="px-1 text-[11px] leading-relaxed text-[#A8A4B3]"
+          data-testid="settings-recap-empty-note"
+        >
+          Rekap otomatis mingguan dan bulanan hanya dikirim jika terdapat
+          transaksi tercatat pada periode tersebut agar kotak masuk kamu tetap
+          rapi.
+        </p>
       </div>
 
       <div className="flex flex-wrap gap-2.5 pt-1">
@@ -230,13 +250,32 @@ function EmailRecapCard({
 
       {recapFeedback ? (
         <div
-          className="space-y-2 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5"
+          className={
+            recapFeedback.tone === "info"
+              ? "space-y-2 rounded-2xl border-2 border-[#FFD54F] bg-[#262115] p-3.5"
+              : "space-y-2 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5"
+          }
           data-testid="settings-recap-feedback"
         >
-          <p className="flex items-center gap-2 text-xs font-bold text-[#8AE8A8]">
-            <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <p
+            className={
+              recapFeedback.tone === "info"
+                ? "flex items-start gap-2 text-xs font-bold text-[#FFD54F]"
+                : "flex items-center gap-2 text-xs font-bold text-[#8AE8A8]"
+            }
+          >
+            {recapFeedback.tone === "info" ? (
+              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+            )}
             <span>{recapFeedback.message}</span>
           </p>
+          {recapFeedback.hint ? (
+            <p className="pl-6 text-[11px] leading-relaxed text-[#E7E2D8]">
+              {recapFeedback.hint}
+            </p>
+          ) : null}
           {recapFeedback.preview ? (
             <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
               <div className="rounded-xl border border-white/10 bg-[#222226] p-2">
@@ -307,27 +346,50 @@ function SettingsContent() {
   const [sendingRecap, setSendingRecap] = useState<"weekly" | "monthly" | null>(
     null
   );
-  const [recapFeedback, setRecapFeedback] = useState<{
-    message: string;
-    preview?: RecapResponse["preview"];
-  } | null>(null);
+  const [recapFeedback, setRecapFeedback] = useState<RecapFeedbackState | null>(
+    null
+  );
   const [recapError, setRecapError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const profileFieldSeqRef = useRef({
+    name: 0,
+    avatarKey: 0,
+    emailWeeklyRecap: 0,
+    emailMonthlyRecap: 0,
+  });
 
   const loadProfileDetails = useCallback(async () => {
+    const seqSnapshot = { ...profileFieldSeqRef.current };
     try {
       const res = await apiFetch<ProfileResponse>("/api/profile");
-      if (res.user) {
-        setName(res.user.name);
-        setAvatarKey(res.user.image ?? null);
-        setEmailVerified(res.user.emailVerified ?? false);
-        setWeeklyRecap(res.user.emailWeeklyRecap ?? true);
-        setMonthlyRecap(res.user.emailMonthlyRecap ?? true);
+      const { current } = profileFieldSeqRef;
+      const fetched = res.user;
+      const updates: Array<() => void> = [
+        () => {
+          setLinkedProviders(res.linkedProviders ?? []);
+        },
+        () => {
+          setEmailVerified(fetched.emailVerified ?? false);
+        },
+        ...(current.name === seqSnapshot.name
+          ? [() => setName(fetched.name)]
+          : []),
+        ...(current.avatarKey === seqSnapshot.avatarKey
+          ? [() => setAvatarKey(fetched.image ?? null)]
+          : []),
+        ...(current.emailWeeklyRecap === seqSnapshot.emailWeeklyRecap
+          ? [() => setWeeklyRecap(fetched.emailWeeklyRecap ?? true)]
+          : []),
+        ...(current.emailMonthlyRecap === seqSnapshot.emailMonthlyRecap
+          ? [() => setMonthlyRecap(fetched.emailMonthlyRecap ?? true)]
+          : []),
+      ];
+      for (const apply of updates) {
+        apply();
       }
-      setLinkedProviders(res.linkedProviders ?? []);
     } catch {
       // Fallback to shell user
     }
@@ -338,9 +400,11 @@ function SettingsContent() {
   }, [loadProfileDetails]);
 
   useEffect(() => {
-    if (user && !name) {
+    if (user && !name && profileFieldSeqRef.current.name === 0) {
       setName(user.name);
-      setAvatarKey(user.image ?? null);
+      if (profileFieldSeqRef.current.avatarKey === 0) {
+        setAvatarKey(user.image ?? null);
+      }
       if (typeof user.emailVerified === "boolean") {
         setEmailVerified(user.emailVerified);
       }
@@ -359,11 +423,15 @@ function SettingsContent() {
     setUploadingAvatar(true);
     try {
       const uploaded = await uploadImageFile(file, "avatar");
-      await apiFetch<{ user: UserSummary }>("/api/profile", {
+      profileFieldSeqRef.current.avatarKey += 1;
+      const avatarSeq = profileFieldSeqRef.current.avatarKey;
+      const res = await apiFetch<{ user: UserSummary }>("/api/profile", {
         method: "PATCH",
         body: JSON.stringify({ image: uploaded.key }),
       });
-      setAvatarKey(uploaded.key);
+      if (profileFieldSeqRef.current.avatarKey === avatarSeq) {
+        setAvatarKey(res.user.image ?? uploaded.key);
+      }
       await refreshShellMeta();
       dispatchUangkuRefresh();
       setMessage("Foto profil diperbarui.");
@@ -389,11 +457,16 @@ function SettingsContent() {
     }
 
     setSaving(true);
+    profileFieldSeqRef.current.name += 1;
+    const nameSeq = profileFieldSeqRef.current.name;
     try {
-      await apiFetch<{ user: UserSummary }>("/api/profile", {
+      const res = await apiFetch<{ user: UserSummary }>("/api/profile", {
         method: "PATCH",
         body: JSON.stringify({ name: trimmed }),
       });
+      if (profileFieldSeqRef.current.name === nameSeq && res.user.name) {
+        setName(res.user.name);
+      }
       await refreshShellMeta();
       dispatchUangkuRefresh();
       setMessage("Profil kamu disimpan.");
@@ -469,6 +542,8 @@ function SettingsContent() {
     nextVal: boolean
   ) {
     setRecapError(null);
+    profileFieldSeqRef.current[field] += 1;
+    const seq = profileFieldSeqRef.current[field];
     if (field === "emailWeeklyRecap") {
       setWeeklyRecap(nextVal);
     } else {
@@ -477,16 +552,28 @@ function SettingsContent() {
 
     setSavingRecapPref(true);
     try {
-      await apiFetch<ProfileResponse>("/api/profile", {
+      const res = await apiFetch<ProfileResponse>("/api/profile", {
         method: "PATCH",
         body: JSON.stringify({ [field]: nextVal }),
       });
+      if (profileFieldSeqRef.current[field] === seq && res.user) {
+        const persisted = res.user[field];
+        if (typeof persisted === "boolean") {
+          if (field === "emailWeeklyRecap") {
+            setWeeklyRecap(persisted);
+          } else {
+            setMonthlyRecap(persisted);
+          }
+        }
+      }
       await refreshShellMeta();
     } catch (err) {
-      if (field === "emailWeeklyRecap") {
-        setWeeklyRecap(!nextVal);
-      } else {
-        setMonthlyRecap(!nextVal);
+      if (profileFieldSeqRef.current[field] === seq) {
+        if (field === "emailWeeklyRecap") {
+          setWeeklyRecap(!nextVal);
+        } else {
+          setMonthlyRecap(!nextVal);
+        }
       }
       setRecapError(
         err instanceof Error
@@ -503,18 +590,38 @@ function SettingsContent() {
     setRecapFeedback(null);
     setSendingRecap(period);
     try {
-      const res = await apiFetch<RecapResponse>("/api/reports/send-recap", {
+      const res = await apiFetch<RecapApiResponse>("/api/reports/send-recap", {
         method: "POST",
         body: JSON.stringify({ period }),
       });
       const label = period === "weekly" ? "mingguan" : "bulanan";
       if (res.sent) {
         setRecapFeedback({
+          tone: "success",
           message: `Rekap ${label} dikirim ke ${user?.email ?? "email kamu"}.`,
+          preview: res.preview,
+        });
+      } else if (res.code === "RESERVED_TEST_DOMAIN") {
+        setRecapFeedback({
+          tone: "info",
+          message:
+            res.error ??
+            "Alamat email contoh/uji coba tidak dapat menerima email sungguhan.",
+          hint: "Ringkasan periode ini tetap dihitung di bawah. Gunakan alamat email aktif untuk menerima rekap ke kotak masuk.",
+          preview: res.preview,
+        });
+      } else if (res.code === "RESEND_DOMAIN_RESTRICTED") {
+        setRecapFeedback({
+          tone: "info",
+          message:
+            res.error ??
+            "Mode uji coba email saat ini hanya dapat mengirim ke alamat email pemilik akun. Verifikasi domain sendiri untuk mengirim ke semua pengguna.",
+          hint: "Ringkasan periode ini tetap dihitung di bawah. Setelah domain sendiri terverifikasi, rekap dapat dikirim ke semua pengguna.",
           preview: res.preview,
         });
       } else {
         setRecapFeedback({
+          tone: "info",
           message:
             res.error ??
             `Ringkasan rekap ${label} berhasil dihitung, tetapi pengiriman email belum tersedia untuk alamat ini.`,
@@ -604,7 +711,10 @@ function SettingsContent() {
                 className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-bold text-[#111111] sm:text-sm"
                 data-testid="settings-name-input"
                 id="settings-name"
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  profileFieldSeqRef.current.name += 1;
+                  setName(e.target.value);
+                }}
                 required
                 type="text"
                 value={name}
