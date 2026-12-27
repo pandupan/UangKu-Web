@@ -230,7 +230,7 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
           >
             {NAV_ANCHORS.map((item) => (
               <a
-                className="t-focus t-focus--dark rounded-full px-3.5 py-2 text-sm font-bold text-[#111111] transition-colors duration-150 hover:bg-[#FAF8F4]"
+                className="t-focus t-focus--dark rounded-full px-2.5 py-2 text-sm font-bold whitespace-nowrap text-[#111111] transition-colors duration-150 hover:bg-[#FAF8F4] lg:px-3.5"
                 href={item.href}
                 key={item.href}
               >
@@ -239,10 +239,10 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {isLoggedIn ? (
               <Link
-                className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[40px] items-center rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white sm:px-5 sm:text-sm"
+                className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[40px] items-center rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold whitespace-nowrap text-white sm:px-5 sm:text-sm"
                 data-testid="landing-go-dashboard"
                 href="/dashboard"
               >
@@ -251,19 +251,19 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
             ) : (
               <>
                 <Link
-                  className="t-focus t-focus--dark hidden min-h-[40px] items-center rounded-full px-4 py-2 text-sm font-bold text-[#111111] transition-colors duration-150 hover:bg-[#FAF8F4] sm:inline-flex"
+                  className="t-focus t-focus--dark hidden min-h-[40px] items-center rounded-full px-3 py-2 text-sm font-bold whitespace-nowrap text-[#111111] transition-colors duration-150 hover:bg-[#FAF8F4] sm:inline-flex lg:px-4"
                   data-testid="landing-login-link"
                   href="/login"
                 >
                   Masuk
                 </Link>
                 <Link
-                  className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[40px] items-center rounded-full bg-[#111111] px-3.5 py-2 text-xs font-extrabold whitespace-nowrap text-white sm:px-5 sm:text-sm"
+                  className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[40px] items-center rounded-full bg-[#111111] px-3.5 py-2 text-xs font-extrabold whitespace-nowrap text-white sm:px-4 lg:px-5 lg:text-sm"
                   data-testid="landing-register-link"
                   href="/register"
                 >
-                  <span className="sm:hidden">Mulai Gratis</span>
-                  <span className="hidden sm:inline">Mulai Catat Gratis</span>
+                  <span className="lg:hidden">Mulai Gratis</span>
+                  <span className="hidden lg:inline">Mulai Catat Gratis</span>
                 </Link>
               </>
             )}
@@ -292,7 +292,7 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
       {mobileMenuOpen ? (
         <nav
           aria-label="Navigasi seluler"
-          className="sticker-card mt-2.5 rounded-3xl bg-white p-4 text-[#111111] md:hidden"
+          className="sticker-card mt-2.5 max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-3xl bg-white p-4 text-[#111111] md:hidden"
           id="mobile-nav-panel"
         >
           <div className="flex flex-col gap-1">
@@ -403,7 +403,7 @@ function HeroVoiceShowcase() {
 
         {/* Voice prompt selector header */}
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span className="sticker-card-sm flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E85D26] text-[#111111]">
               <Mic
                 aria-hidden="true"
@@ -411,7 +411,7 @@ function HeroVoiceShowcase() {
                 strokeWidth={2.4}
               />
             </span>
-            <div>
+            <div className="min-w-0">
               <p className="font-display text-base leading-tight font-bold text-white">
                 Coba Catatan Suara
               </p>
@@ -420,13 +420,13 @@ function HeroVoiceShowcase() {
               </p>
             </div>
           </div>
-          <span className="rounded-full border-2 border-[#111111] bg-[#222226] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F]">
+          <span className="shrink-0 rounded-full border-2 border-[#111111] bg-[#222226] px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#FFD54F]">
             Interaktif
           </span>
         </div>
 
         {/* 3 Clickable Indonesian Voice Phrases */}
-        <fieldset className="mt-4 flex flex-wrap gap-2 border-0 p-0">
+        <fieldset className="mt-4 flex min-w-0 flex-wrap gap-2 border-0 p-0">
           <legend className="sr-only">Contoh kalimat catatan suara</legend>
           {VOICE_EXAMPLES.map((item) => {
             const isActive = item.id === activeExample.id;
@@ -567,7 +567,7 @@ function EditorialVoiceSection() {
     >
       <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
         {/* Left 7 columns: Editorial Story */}
-        <div className="lg:col-span-7">
+        <div className="min-w-0 lg:col-span-7">
           <h2
             className="font-display text-[clamp(1.85rem,3.6vw,2.85rem)] leading-[1.15] font-bold tracking-[-0.015em] text-balance text-[#FAF8F4]"
             id="heading-kemudahan"
@@ -632,10 +632,10 @@ function EditorialVoiceSection() {
         </div>
 
         {/* Right 5 columns: Multi-item Confirmation Card Preview */}
-        <div className="lg:col-span-5">
+        <div className="min-w-0 lg:col-span-5">
           <div className="sticker-card-lg rounded-[26px] bg-[#FAF8F4] p-5 text-[#111111] sm:p-6">
             <div className="flex items-center justify-between gap-2 border-b-2 border-[#111111]/10 pb-3.5">
-              <div>
+              <div className="min-w-0">
                 <p className="font-display text-lg font-bold text-[#111111]">
                   Kartu Konfirmasi
                 </p>
@@ -643,8 +643,8 @@ function EditorialVoiceSection() {
                   2 catatan siap diperiksa
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-1 text-xs font-extrabold text-[#111111]">
-                <Calendar aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-1 text-xs font-extrabold whitespace-nowrap text-[#111111]">
+                <Calendar aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                 <span>Hari ini</span>
               </span>
             </div>
@@ -668,7 +668,7 @@ function EditorialVoiceSection() {
                       <p className="truncate text-sm font-bold text-white">
                         Kopi susu
                       </p>
-                      <p className="text-xs text-[#C8C3D6]">
+                      <p className="truncate text-xs text-[#C8C3D6]">
                         GoPay · Makan &amp; Minum
                       </p>
                     </div>
@@ -687,7 +687,7 @@ function EditorialVoiceSection() {
                       <p className="truncate text-sm font-bold text-white">
                         Bayar parkir
                       </p>
-                      <p className="text-xs text-[#C8C3D6]">
+                      <p className="truncate text-xs text-[#C8C3D6]">
                         Tunai · Transportasi
                       </p>
                     </div>
@@ -732,100 +732,100 @@ function WalletsShowcaseSection() {
       id="dompet"
     >
       <div className="mx-auto max-w-[1320px] px-4 sm:px-6">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-          <div>
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-[36rem] min-w-0">
             <h2
               className="font-display text-[clamp(1.85rem,3.6vw,2.85rem)] leading-[1.15] font-bold tracking-[-0.015em] text-balance text-white"
               id="heading-dompet"
             >
               Semua dompet dan investasi di satu layar.
             </h2>
-            <p className="mt-3 max-w-[58ch] text-base leading-[1.6] text-pretty text-[#D4D0E2]">
+            <p className="mt-3 max-w-[54ch] text-base leading-[1.6] text-pretty text-[#D4D0E2]">
               Pisahkan uang tunai, rekening bank, e-wallet, hingga akun
               sekuritas dengan ikon yang langsung dikenali. Kamu juga bisa
               unggah foto ikon dompet sendiri.
             </p>
+            <p className="mt-2.5 text-xs font-semibold text-[#D0CCDC]">
+              Nominal di bawah adalah contoh ilustrasi saldo.
+            </p>
           </div>
 
           {/* Interactive Wallet Filter Tabs */}
-          <fieldset className="flex flex-wrap gap-2 border-0 p-0">
-            <legend className="sr-only">Filter jenis dompet</legend>
-            {WALLET_FILTER_TABS.map((tab) => {
-              const isSelected = activeGroup === tab.id;
-              return (
-                <button
-                  aria-pressed={isSelected}
-                  className={`t-btn t-focus min-h-[40px] rounded-full border-2 border-[#111111] px-4 py-1.5 text-sm font-bold transition-colors duration-150 ${
-                    isSelected
-                      ? "bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
-                      : "bg-[#222226] text-[#EDE9F5] hover:bg-[#2E2C47]"
-                  }`}
-                  data-testid={`dompet-filter-${tab.id}`}
-                  key={tab.id}
-                  onClick={() => setActiveGroup(tab.id)}
-                  type="button"
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </fieldset>
+          <div className="-mx-4 max-w-[calc(100%+2rem)] min-w-0 shrink-0 scroll-px-4 overflow-x-auto overscroll-x-contain px-4 pt-1 pb-2 sm:mx-0 sm:max-w-full sm:px-1.5">
+            <fieldset className="flex w-max flex-nowrap items-center gap-2 border-0 p-0">
+              <legend className="sr-only">Filter jenis dompet</legend>
+              {WALLET_FILTER_TABS.map((tab) => {
+                const isSelected = activeGroup === tab.id;
+                return (
+                  <button
+                    aria-pressed={isSelected}
+                    className={`t-btn t-focus min-h-[40px] shrink-0 rounded-full border-2 border-[#111111] px-4 py-1.5 text-sm font-bold whitespace-nowrap transition-colors duration-150 ${
+                      isSelected
+                        ? "bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
+                        : "bg-[#222226] text-[#EDE9F5] hover:bg-[#2E2C47]"
+                    }`}
+                    data-testid={`dompet-filter-${tab.id}`}
+                    key={tab.id}
+                    onClick={() => setActiveGroup(tab.id)}
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
         </div>
 
         {/* Real Brand Wallet Cards */}
-        <div className="mt-8 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+        <div className="mt-8 grid grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-4 lg:gap-5">
           {visibleWallets.map((wallet) => (
             <div
-              className="sticker-card flex flex-col justify-between rounded-2xl bg-[#222226] p-4"
+              className="sticker-card flex min-w-0 flex-col rounded-2xl bg-[#222226] p-4 sm:p-5 lg:p-6"
               key={wallet.icon}
             >
               <div className="flex items-center justify-between gap-2">
                 <WalletIcon icon={wallet.icon} size="md" />
-                <span className="rounded-full border-2 border-[#111111] bg-[#161618] px-2.5 py-0.5 text-[11px] font-bold text-[#D1CDD9]">
+                <span className="shrink-0 rounded-full border-2 border-[#111111] bg-[#161618] px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#D1CDD9]">
                   {wallet.typeLabel}
                 </span>
               </div>
-              <div className="mt-4">
-                <p className="font-display text-lg font-bold text-white">
-                  {wallet.name}
-                </p>
-                <p className="mt-1 text-[11px] font-medium text-[#B8B3C5]">
-                  Contoh saldo
-                </p>
-                <p className="text-xs font-bold text-[#EDE9F5] tabular-nums">
-                  {wallet.sampleBalance}
-                </p>
-              </div>
+              <p className="font-display mt-4 truncate text-lg leading-snug font-bold text-white">
+                {wallet.name}
+              </p>
+              <p className="font-display mt-auto pt-2 text-base font-bold whitespace-nowrap text-[#EDE9F5] tabular-nums">
+                {wallet.sampleBalance}
+              </p>
             </div>
           ))}
         </div>
 
         {/* Horizontal 3-column Ledger Highlights (Non-card structural divider layout) */}
-        <div className="mt-10 grid grid-cols-1 divide-y-2 divide-white/10 rounded-3xl border-[2.5px] border-[#111111] bg-[#161618] shadow-[4px_4px_0_#111111] md:grid-cols-3 md:divide-x-2 md:divide-y-0">
-          <div className="p-6">
-            <h3 className="font-display text-lg font-bold text-[#C4B5FD]">
+        <div className="sticker-card mt-10 grid grid-cols-1 divide-y divide-[#2E2D3D] rounded-3xl bg-[#161618] md:grid-cols-3 md:divide-x md:divide-y-0">
+          <div className="min-w-0 p-5 sm:p-6">
+            <h3 className="font-display text-lg leading-snug font-bold text-balance text-[#C4B5FD]">
               Transfer tanpa hitung ganda
             </h3>
-            <p className="mt-2 text-sm leading-[1.6] text-[#D1CDD9]">
+            <p className="mt-2 text-sm leading-[1.6] text-pretty text-[#D1CDD9]">
               Top up GoPay dari BCA atau pindah uang ke Bibit hanya menggeser
               saldo antar dompet, tidak mengacaukan total pengeluaran bulanan.
             </p>
           </div>
-          <div className="p-6">
-            <h3 className="font-display text-lg font-bold text-[#8AE8A8]">
+          <div className="min-w-0 p-5 sm:p-6">
+            <h3 className="font-display text-lg leading-snug font-bold text-balance text-[#8AE8A8]">
               Anggaran bulanan jelas
             </h3>
-            <p className="mt-2 text-sm leading-[1.6] text-[#D1CDD9]">
+            <p className="mt-2 text-sm leading-[1.6] text-pretty text-[#D1CDD9]">
               Pasang batas bulanan per kategori seperti Makan &amp; Minum atau
               Belanja. Warna bar otomatis berubah saat mendekati atau melewati
               batas.
             </p>
           </div>
-          <div className="p-6">
-            <h3 className="font-display text-lg font-bold text-[#FFD54F]">
+          <div className="min-w-0 p-5 sm:p-6">
+            <h3 className="font-display text-lg leading-snug font-bold text-balance text-[#FFD54F]">
               Hutang dan piutang simpel
             </h3>
-            <p className="mt-2 text-sm leading-[1.6] text-[#D1CDD9]">
+            <p className="mt-2 text-sm leading-[1.6] text-pretty text-[#D1CDD9]">
               Catat uang yang kamu pinjamkan atau kewajibanmu tanpa ribet
               cicilan. Lampirkan foto bukti opsional dan tandai lunas dalam satu
               klik.
@@ -844,9 +844,9 @@ function CoupleShowcaseSection() {
       className="mx-auto max-w-[1320px] px-4 py-16 sm:px-6 lg:py-22"
       id="pasangan"
     >
-      <div className="sticker-card-lg bg-plum-dots overflow-hidden rounded-[28px] p-6 sm:p-10">
+      <div className="sticker-card-lg bg-plum-dots rounded-[28px] p-6 sm:p-10">
         <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="max-w-2xl">
+          <div className="max-w-2xl min-w-0">
             <h2
               className="font-display text-[clamp(1.85rem,3.6vw,2.85rem)] leading-[1.15] font-bold tracking-[-0.015em] text-balance text-white"
               id="heading-pasangan"
@@ -864,47 +864,47 @@ function CoupleShowcaseSection() {
 
         {/* 2 Contrasting Mode Panels (Cream vs Dark Navy: asymmetric visual weight) */}
         <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <div className="sticker-card rounded-3xl bg-[#FAF8F4] p-6 text-[#111111] lg:col-span-7">
+          <div className="sticker-card min-w-0 rounded-3xl bg-[#FAF8F4] p-6 text-[#111111] lg:col-span-7">
             <span className="inline-block rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-3 py-1 text-xs font-extrabold text-[#111111]">
               Cukup 1 orang yang mencatat
             </span>
-            <h3 className="font-display mt-3 text-2xl leading-snug font-bold text-[#111111]">
+            <h3 className="font-display mt-3 text-2xl leading-snug font-bold text-balance text-[#111111]">
               Jajan Berdua, Potong Dompet Masing-Masing
             </h3>
-            <p className="mt-2 max-w-[54ch] text-sm leading-[1.6] text-[#4A4656]">
+            <p className="mt-2 max-w-[54ch] text-sm leading-[1.6] text-pretty text-[#4A4656]">
               Makan bareng total Rp 100.000 dan bayar masing-masing Rp 50.000?
               Cukup satu orang yang mencatat lewat suara atau manual. Saldo
               dompet kamu dan dompet pasangan langsung berkurang sesuai porsi
               masing-masing tanpa menciptakan hutang.
             </p>
             <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="flex items-center justify-between rounded-2xl border-2 border-[#111111] bg-white px-4 py-3">
-                <span className="text-xs font-bold text-[#4A4656]">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#111111] bg-white px-4 py-3">
+                <span className="min-w-0 truncate text-xs font-bold text-[#4A4656]">
                   Dompet Kamu
                 </span>
-                <span className="font-display text-base font-bold text-[#111111] tabular-nums">
+                <span className="font-display shrink-0 text-base font-bold whitespace-nowrap text-[#111111] tabular-nums">
                   -Rp 50.000
                 </span>
               </div>
-              <div className="flex items-center justify-between rounded-2xl border-2 border-[#111111] bg-white px-4 py-3">
-                <span className="text-xs font-bold text-[#4A4656]">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-[#111111] bg-white px-4 py-3">
+                <span className="min-w-0 truncate text-xs font-bold text-[#4A4656]">
                   Dompet Pasangan
                 </span>
-                <span className="font-display text-base font-bold text-[#111111] tabular-nums">
+                <span className="font-display shrink-0 text-base font-bold whitespace-nowrap text-[#111111] tabular-nums">
                   -Rp 50.000
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="sticker-card rounded-3xl bg-[#1E1C36] p-6 text-[#FAF8F4] lg:col-span-5">
+          <div className="sticker-card min-w-0 rounded-3xl bg-[#1E1C36] p-6 text-[#FAF8F4] lg:col-span-5">
             <span className="inline-block rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-1 text-xs font-extrabold text-[#111111]">
               Konfirmasi terima dua arah
             </span>
-            <h3 className="font-display mt-3 text-2xl leading-snug font-bold text-white">
+            <h3 className="font-display mt-3 text-2xl leading-snug font-bold text-balance text-white">
               Patungan Talangan &amp; Dompet Bersama
             </h3>
-            <p className="mt-2 text-sm leading-[1.6] text-[#D4D0E2]">
+            <p className="mt-2 text-sm leading-[1.6] text-pretty text-[#D4D0E2]">
               Jika salah satu menalangi dulu, porsi 50/50 atau nominal bebas
               langsung tercatat rapi. Saat pasangan melunasi, kamu tinggal klik
               konfirmasi terima agar saldo kedua dompet langsung mutakhir.
@@ -963,10 +963,10 @@ function ExportAndCtaSection({ isLoggedIn }: { isLoggedIn: boolean }) {
               />
             </span>
             <div className="min-w-0">
-              <h3 className="font-display text-xl font-bold text-white">
+              <h3 className="font-display text-xl leading-snug font-bold text-balance text-white">
                 Ekspor CSV &amp; JSON kapan saja
               </h3>
-              <p className="mt-1.5 text-sm leading-[1.6] text-[#C8C3D6]">
+              <p className="mt-1.5 text-sm leading-[1.6] text-pretty text-[#C8C3D6]">
                 Unduh riwayat transaksi per bulan, per rentang tanggal, atau
                 keseluruhan ke format CSV untuk Excel dan Google Sheets, atau
                 cadangan JSON.
@@ -979,10 +979,10 @@ function ExportAndCtaSection({ isLoggedIn }: { isLoggedIn: boolean }) {
               <Mail aria-hidden="true" className="h-5 w-5" strokeWidth={2.3} />
             </span>
             <div className="min-w-0">
-              <h3 className="font-display text-xl font-bold text-white">
+              <h3 className="font-display text-xl leading-snug font-bold text-balance text-white">
                 Rekap mingguan &amp; bulanan ke email
               </h3>
-              <p className="mt-1.5 text-sm leading-[1.6] text-[#C8C3D6]">
+              <p className="mt-1.5 text-sm leading-[1.6] text-pretty text-[#C8C3D6]">
                 Nyalakan rangkuman rutin agar total pemasukan, pengeluaran, dan
                 kategori terbesar langsung terkirim ke kotak masukmu setiap
                 pekan atau awal bulan.
@@ -995,16 +995,16 @@ function ExportAndCtaSection({ isLoggedIn }: { isLoggedIn: boolean }) {
       {/* Crisp Final CTA Banner */}
       <section
         aria-labelledby="heading-cta"
-        className="sticker-card-lg mt-8 flex flex-col items-start justify-between gap-6 rounded-[28px] bg-[#FFD54F] p-7 text-[#111111] sm:p-10 lg:flex-row lg:items-center"
+        className="sticker-card-lg mt-8 flex flex-col items-start justify-between gap-6 rounded-[28px] bg-[#FFD54F] p-6 text-[#111111] sm:p-10 lg:flex-row lg:items-center"
       >
-        <div className="max-w-xl">
+        <div className="max-w-xl min-w-0">
           <h2
             className="font-display text-[clamp(1.75rem,3vw,2.4rem)] leading-[1.15] font-bold tracking-[-0.015em] text-balance text-[#111111]"
             id="heading-cta"
           >
             Rapikan catatan uangmu hari ini.
           </h2>
-          <p className="mt-2 text-base leading-[1.6] font-semibold text-[#2C2836]">
+          <p className="mt-2 text-base leading-[1.6] font-semibold text-pretty text-[#2C2836]">
             Daftar dengan akun Google atau email. Dompet Tunai dan 11 kategori
             Bahasa Indonesia langsung siap digunakan.
           </p>
@@ -1012,14 +1012,14 @@ function ExportAndCtaSection({ isLoggedIn }: { isLoggedIn: boolean }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <Link
-            className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#111111] px-7 py-3 text-base font-extrabold text-white"
+            className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#111111] px-6 py-3 text-center text-sm font-extrabold text-white sm:px-7 sm:text-base"
             href={isLoggedIn ? "/dashboard" : "/register"}
           >
             {isLoggedIn ? "Buka Beranda" : "Daftar dengan Google atau Email"}
           </Link>
           {isLoggedIn ? null : (
             <Link
-              className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[48px] items-center justify-center rounded-full bg-white px-6 py-3 text-base font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus t-focus--dark inline-flex min-h-[48px] items-center justify-center rounded-full bg-white px-6 py-3 text-center text-sm font-extrabold text-[#111111] sm:text-base"
               href="/login"
             >
               Masuk
@@ -1120,7 +1120,10 @@ function LandingFooter({ isLoggedIn }: { isLoggedIn: boolean }) {
         <div className="mt-10 flex flex-col items-start justify-between gap-2 border-t border-white/10 pt-6 text-xs font-semibold text-[#B8B3C5] sm:flex-row sm:items-center">
           <p>&copy; 2026 UangKU. Hak cipta dilindungi.</p>
           <p className="inline-flex items-center gap-1.5">
-            <Wallet aria-hidden="true" className="h-3.5 w-3.5 text-[#FFD54F]" />
+            <Wallet
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 text-[#FFD54F]"
+            />
             <span>Bahasa Indonesia · Mata uang Rupiah (IDR)</span>
           </p>
         </div>
@@ -1142,7 +1145,7 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div className="min-h-screen overflow-x-clip">
+    <div className="min-h-dvh overflow-x-clip">
       <a
         className="sr-only fixed top-4 left-4 z-[60] rounded-full border-2 border-[#111111] bg-[#FFD54F] px-4 py-2 text-sm font-extrabold text-[#111111] focus:not-sr-only focus:outline-2 focus:outline-offset-2 focus:outline-white"
         href="#konten-utama"
@@ -1159,7 +1162,7 @@ export default function LandingPage() {
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
               {/* Left 6 columns: Typography-led Brand + Ease of Use */}
               <div
-                className={`t-stagger lg:col-span-6 ${heroShown ? "is-shown" : ""}`}
+                className={`t-stagger min-w-0 lg:col-span-6 ${heroShown ? "is-shown" : ""}`}
               >
                 <h1 className="font-display text-balance">
                   <span className="t-stagger-line t-stagger-line--1 text-sticker-outline block text-[clamp(3rem,6.5vw,4.75rem)] leading-[1.06] font-bold tracking-[-0.02em] text-[#FFD54F]">
@@ -1199,7 +1202,7 @@ export default function LandingPage() {
                   <li className="inline-flex items-center gap-1.5">
                     <Check
                       aria-hidden="true"
-                      className="h-4 w-4 text-[#8AE8A8]"
+                      className="h-4 w-4 shrink-0 text-[#8AE8A8]"
                       strokeWidth={2.6}
                     />
                     <span>Gratis dipakai</span>
@@ -1207,7 +1210,7 @@ export default function LandingPage() {
                   <li className="inline-flex items-center gap-1.5">
                     <Check
                       aria-hidden="true"
-                      className="h-4 w-4 text-[#8AE8A8]"
+                      className="h-4 w-4 shrink-0 text-[#8AE8A8]"
                       strokeWidth={2.6}
                     />
                     <span>Tanpa hubungkan rekening bank</span>
@@ -1215,7 +1218,7 @@ export default function LandingPage() {
                   <li className="inline-flex items-center gap-1.5">
                     <Check
                       aria-hidden="true"
-                      className="h-4 w-4 text-[#8AE8A8]"
+                      className="h-4 w-4 shrink-0 text-[#8AE8A8]"
                       strokeWidth={2.6}
                     />
                     <span>100% Rupiah (IDR)</span>
@@ -1224,7 +1227,7 @@ export default function LandingPage() {
               </div>
 
               {/* Right 6 columns: Interactive Live Voice & Multi-Wallet Showcase */}
-              <div className="lg:col-span-6">
+              <div className="min-w-0 lg:col-span-6">
                 <HeroVoiceShowcase />
               </div>
             </div>
