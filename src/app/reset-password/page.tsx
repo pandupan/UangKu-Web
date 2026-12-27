@@ -176,7 +176,7 @@ function ResetPasswordContent() {
                 ? "Sembunyikan kata sandi baru"
                 : "Tampilkan kata sandi baru"
             }
-            className="t-focus absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#4A4656] hover:bg-[#111111]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#111111]"
+            className="t-focus absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#4A4656] hover:bg-[#111111]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#111111]"
             onClick={() => setShowNewPassword((prev) => !prev)}
             type="button"
           >
@@ -225,7 +225,7 @@ function ResetPasswordContent() {
                 ? "Sembunyikan konfirmasi kata sandi"
                 : "Tampilkan konfirmasi kata sandi"
             }
-            className="t-focus absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#4A4656] hover:bg-[#111111]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#111111]"
+            className="t-focus absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#4A4656] hover:bg-[#111111]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#111111]"
             onClick={() => setShowConfirmPassword((prev) => !prev)}
             type="button"
           >
@@ -277,7 +277,7 @@ function ResetPasswordContent() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center p-4 sm:p-6">
+    <div className="flex min-h-dvh flex-col items-center justify-center p-4 sm:p-6">
       <header className="mb-6 flex justify-center">
         <Link
           className="sticker-card-sm t-focus inline-flex min-h-[44px] items-center gap-2.5 rounded-full bg-white px-5 py-2 text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFD54F]"
@@ -289,8 +289,8 @@ export default function ResetPasswordPage() {
       </header>
 
       <main className="w-full max-w-md">
-        <div className="sticker-card-lg overflow-hidden rounded-3xl bg-[#222226]">
-          <div className="bg-plum-dots border-b-[2.5px] border-[#111111] px-6 py-6">
+        <div className="sticker-card-lg rounded-3xl bg-[#222226]">
+          <div className="bg-plum-dots rounded-t-[21px] border-b-[2.5px] border-[#111111] px-6 py-6">
             <h1 className="font-display text-3xl leading-[1.15] font-bold text-balance text-white">
               Buat Kata Sandi Baru
             </h1>
