@@ -3,8 +3,6 @@
 import {
   HeartHandshake,
   Home,
-  Mic,
-  Plus,
   ReceiptText,
   Settings,
   Wallet,
@@ -299,7 +297,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   (activeCoupleSpace?.pendingCount ?? 0) > 0;
                 return (
                   <Link
-                    className={`relative inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+                    className={`t-focus t-focus--dark relative inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
                       isActive
                         ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
                         : "border-2 border-transparent text-[#33323B] hover:bg-[#F3EFE6]"
@@ -319,36 +317,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               })}
             </div>
 
-            {/* Right: Clean Desktop Quick Triggers + Profile Avatar */}
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                className="sticker-btn t-btn hidden min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-extrabold text-[#111111] lg:inline-flex"
-                data-testid="nav-quick-add-btn"
-                onClick={() => openTransactionModal()}
-                type="button"
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Catat</span>
-              </button>
-
-              <button
-                className="sticker-btn t-btn hidden min-h-9 items-center gap-1.5 rounded-full bg-[#111111] px-3.5 py-1.5 text-xs font-extrabold text-white lg:inline-flex"
-                data-testid="open-voice-modal-btn"
-                onClick={openVoiceModal}
-                type="button"
-              >
-                <Mic
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 text-[#FFD54F]"
-                />
-                <span>Catat Suara</span>
-              </button>
-
+            {/* Right: Clean Profile Avatar / Menu Trigger (Primary add stays in FloatingFab) */}
+            <div className="flex shrink-0 items-center">
               <Link
-                aria-label="Buka Pengaturan Profil"
-                className="flex min-h-9 min-w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition hover:bg-[#FFD54F]"
+                aria-label={`${currentUser?.name ?? "Profil"}, buka pengaturan profil`}
+                className="t-focus t-focus--dark inline-flex min-h-10 items-center gap-2 rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition hover:bg-[#FFD54F] sm:pr-3"
+                data-testid="nav-profile-link"
                 href="/settings"
-                title={currentUser?.name ?? "Profil"}
+                title={currentUser?.name ?? "Pengaturan Profil"}
               >
                 <Avatar
                   name={currentUser?.name ?? "Pengguna"}
@@ -359,6 +335,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                       : undefined
                   }
                 />
+                <span className="hidden max-w-[120px] truncate text-xs font-extrabold text-[#111111] sm:inline">
+                  {currentUser?.name?.split(" ")[0] ?? "Profil"}
+                </span>
               </Link>
             </div>
           </nav>
@@ -381,7 +360,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
-                  className={`flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                  className={`t-focus t-focus--dark flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                     isActive
                       ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111]"
                       : "text-[#42404D]"

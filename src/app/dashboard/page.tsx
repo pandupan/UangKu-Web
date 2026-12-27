@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   HeartHandshake,
   MailWarning,
-  Mic,
-  Plus,
   Scale,
   Wallet,
   X,
@@ -135,7 +133,7 @@ function EmailVerificationBanner({
         )}
         <button
           aria-label="Tutup pengingat verifikasi email"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 text-[#D0CCDC] transition hover:bg-white/10"
+          className="t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-[#D0CCDC] transition hover:bg-white/10"
           onClick={onDismiss}
           type="button"
         >
@@ -231,11 +229,11 @@ function CoupleBottomSection({
         className="sticker-card bg-plum-dots flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5"
         data-testid="dashboard-couple-banner"
       >
-        <div className="flex items-start gap-3.5">
+        <div className="flex min-w-0 items-start gap-3.5">
           <span className="sticker-card-sm flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
             <HeartHandshake aria-hidden="true" className="h-6 w-6" />
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-xl font-bold text-white">
                 {couple.spaceName ?? "Ruang Pasangan"}
@@ -278,11 +276,11 @@ function CoupleBottomSection({
       className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#1E1C36] p-5"
       data-testid="dashboard-couple-banner"
     >
-      <div className="flex items-center gap-3.5">
+      <div className="flex min-w-0 items-center gap-3.5">
         <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#A78BFA] text-[#111111]">
           <HeartHandshake aria-hidden="true" className="h-5 w-5" />
         </span>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
             Punya pasangan? Kelola uang bareng di Ruang Pasangan
           </h2>
@@ -306,7 +304,7 @@ function CoupleBottomSection({
 }
 
 function DashboardContent() {
-  const { openVoiceModal, openTransactionModal } = useUangkuShell();
+  const { openTransactionModal } = useUangkuShell();
   const [month, setMonth] = useState(getCurrentMonthKey);
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -374,7 +372,7 @@ function DashboardContent() {
       : null;
 
   return (
-    <div className="space-y-6" data-testid="dashboard-page">
+    <div className="space-y-5" data-testid="dashboard-page">
       {/* Dismissible Email Verification Reminder */}
       {unverifiedEmail ? (
         <EmailVerificationBanner
@@ -383,38 +381,18 @@ function DashboardContent() {
         />
       ) : null}
 
-      {/* Greeting & Controls */}
+      {/* Greeting & Month Picker (Primary Catat lives in FloatingFab) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
             Ringkasan Keuangan
           </p>
-          <h1 className="font-display text-3xl font-bold text-[#FAF8F4] sm:text-4xl">
+          <h1 className="font-display text-3xl font-bold break-words text-[#FAF8F4] sm:text-4xl">
             Halo, {data?.user?.name ?? "Sobat UangKU"}!
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <MonthPicker month={month} onChange={setMonth} />
-          <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
-            data-testid="dashboard-add-tx-btn"
-            onClick={() => openTransactionModal()}
-            type="button"
-          >
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            <span>Catat Transaksi</span>
-          </button>
-          <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
-            data-testid="dashboard-voice-btn"
-            onClick={openVoiceModal}
-            type="button"
-          >
-            <Mic aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
-            <span>Catat Suara</span>
-          </button>
-        </div>
+        <MonthPicker month={month} onChange={setMonth} />
       </div>
 
       {error ? (
@@ -427,74 +405,111 @@ function DashboardContent() {
       ) : null}
 
       {/* Hero Row: Total Saldo Pribadi + 3 KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div
-          className="sticker-card bg-batik-kawung flex flex-col justify-between rounded-3xl p-6 text-[#111111] lg:col-span-5"
+          className="sticker-card bg-batik-kawung flex min-w-0 flex-col justify-between rounded-3xl p-5 text-[#111111] sm:p-6 lg:col-span-5"
           data-testid="dashboard-total-balance-card"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-xs font-extrabold">
-                <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
-                <span>Total Saldo Pribadi</span>
-              </span>
-              <div
-                className="font-display mt-4 text-4xl font-bold tracking-tight tabular-nums sm:text-5xl"
-                data-testid="dashboard-total-balance"
-              >
-                <span className="mr-1">Rp</span>
-                <NumberTicker locale="id-ID" value={personalBalance} />
-              </div>
-              <p className="mt-1 text-xs font-bold text-[#2F2B20]">
-                Arus kas bersih bulan ini:{" "}
-                <span className="tabular-nums underline decoration-2">
-                  {formatIDR(cashflow.netCashflow)}
-                </span>
-              </p>
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-xs font-extrabold">
+              <Wallet aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span>Total Saldo Pribadi</span>
+            </span>
+            <div
+              className="font-display mt-4 text-4xl font-bold tracking-tight tabular-nums sm:text-5xl"
+              data-testid="dashboard-total-balance"
+            >
+              <span className="mr-1">Rp</span>
+              <NumberTicker locale="id-ID" value={personalBalance} />
             </div>
+            <p className="mt-1.5 text-xs font-bold text-[#2F2B20]">
+              Arus kas bersih bulan ini:{" "}
+              <span className="tabular-nums underline decoration-2">
+                {formatIDR(cashflow.netCashflow)}
+              </span>
+            </p>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-2 border-t-2 border-[#111111]/20 pt-3.5">
-            {wallets.slice(0, 4).map((w) => (
+          <div className="mt-5 space-y-2 border-t-2 border-[#111111]/20 pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold tracking-wide text-[#2F2B20] uppercase">
+                Dompet Kamu ({wallets.length})
+              </span>
               <Link
-                className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white/95 py-1 pr-3 pl-1.5 text-xs font-bold text-[#111111] transition hover:bg-[#FAF8F4]"
+                className="t-focus t-focus--dark inline-flex shrink-0 items-center gap-1 rounded-full text-xs font-extrabold text-[#111111] underline decoration-2 underline-offset-2"
+                data-testid="dashboard-manage-wallets-link"
                 href="/wallets"
-                key={w.id}
               >
-                <WalletIcon icon={w.icon} size="xs" type={w.type} />
-                <span>{w.name}</span>
-                <span className="font-extrabold tabular-nums">
-                  {formatIDR(w.balance)}
-                </span>
+                <span>Kelola Dompet</span>
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
               </Link>
-            ))}
-            <Link
-              className="ml-auto inline-flex items-center gap-1 text-xs font-extrabold text-[#111111] underline decoration-2 underline-offset-2"
-              href="/wallets"
-            >
-              <span>Kelola Dompet</span>
-              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </Link>
+            </div>
+
+            {wallets.length === 0 ? (
+              <Link
+                className="t-focus t-focus--dark flex items-center justify-between rounded-2xl border-2 border-dashed border-[#111111]/50 bg-white/80 px-3.5 py-2.5 text-xs font-bold text-[#111111] transition hover:bg-white"
+                href="/wallets"
+              >
+                <span>Belum ada dompet. Tambah dompet pertama.</span>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+              </Link>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {wallets.slice(0, 4).map((w) => (
+                  <Link
+                    className="t-focus t-focus--dark flex min-w-0 items-center gap-2 rounded-2xl border-2 border-[#111111] bg-white/95 px-2.5 py-2 text-[#111111] transition hover:bg-[#FAF8F4]"
+                    href="/wallets"
+                    key={w.id}
+                    title={`${w.name}: ${formatIDR(w.balance)}`}
+                  >
+                    <span className="shrink-0">
+                      <WalletIcon icon={w.icon} size="xs" type={w.type} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] leading-tight font-bold text-[#42404D]">
+                        {w.name}
+                      </p>
+                      <p className="truncate text-xs leading-tight font-extrabold text-[#111111] tabular-nums">
+                        {formatIDR(w.balance)}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            {wallets.length > 4 ? (
+              <Link
+                className="t-focus t-focus--dark inline-flex items-center gap-1 rounded-full border-2 border-[#111111] bg-[#111111] px-3 py-1 text-[11px] font-extrabold text-[#FFD54F] transition hover:brightness-110"
+                href="/wallets"
+              >
+                <span>+{wallets.length - 4} dompet lainnya</span>
+                <ArrowRight aria-hidden="true" className="h-3 w-3" />
+              </Link>
+            ) : null}
           </div>
         </div>
 
         {/* 3 Semantic KPI Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3 lg:col-span-7">
           <div
-            className="sticker-card flex flex-col justify-between rounded-3xl bg-[#8AE8A8] p-5 text-[#111111]"
+            className="sticker-card flex min-w-0 flex-col justify-between rounded-3xl bg-[#8AE8A8] p-5 text-[#111111]"
             data-testid="dashboard-income-card"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="rounded-full border-2 border-[#111111] bg-white px-2.5 py-0.5 text-xs font-extrabold">
                 Pemasukan
               </span>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
                 <ArrowDownLeft aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
-            <div className="mt-5">
+            <div className="mt-5 min-w-0">
               <p
-                className="font-display text-2xl font-bold tabular-nums sm:text-3xl"
+                className="font-display text-2xl font-bold break-words tabular-nums sm:text-3xl"
                 data-testid="dashboard-income-amount"
               >
                 {formatIDR(cashflow.totalIncome)}
@@ -506,20 +521,20 @@ function DashboardContent() {
           </div>
 
           <div
-            className="sticker-card flex flex-col justify-between rounded-3xl bg-[#E85D26] p-5 text-[#111111]"
+            className="sticker-card flex min-w-0 flex-col justify-between rounded-3xl bg-[#E85D26] p-5 text-[#111111]"
             data-testid="dashboard-expense-card"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="rounded-full border-2 border-[#111111] bg-white px-2.5 py-0.5 text-xs font-extrabold">
                 Pengeluaran
               </span>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
                 <ArrowUpRight aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
-            <div className="mt-5">
+            <div className="mt-5 min-w-0">
               <p
-                className="font-display text-2xl font-bold tabular-nums sm:text-3xl"
+                className="font-display text-2xl font-bold break-words tabular-nums sm:text-3xl"
                 data-testid="dashboard-expense-amount"
               >
                 {formatIDR(cashflow.totalExpense)}
@@ -531,31 +546,31 @@ function DashboardContent() {
           </div>
 
           <div
-            className="sticker-card flex flex-col justify-between rounded-3xl bg-[#A78BFA] p-5 text-[#111111]"
+            className="sticker-card flex min-w-0 flex-col justify-between rounded-3xl bg-[#A78BFA] p-5 text-[#111111]"
             data-testid="dashboard-debt-card"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="rounded-full border-2 border-[#111111] bg-white px-2.5 py-0.5 text-xs font-extrabold">
                 Hutang & Piutang
               </span>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white">
                 <Scale aria-hidden="true" className="h-5 w-5" />
               </span>
             </div>
             <div className="mt-4 space-y-2">
-              <div className="rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-1.5">
+              <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-1.5">
                 <span className="block text-[10px] font-extrabold uppercase">
                   Piutang Belum Lunas
                 </span>
-                <span className="font-display text-base font-bold tabular-nums">
+                <span className="font-display block truncate text-base font-bold tabular-nums">
                   {formatIDR(cashflow.unpaidReceivableTotal)}
                 </span>
               </div>
-              <div className="rounded-xl border-2 border-[#111111] bg-white px-3 py-1.5">
+              <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-white px-3 py-1.5">
                 <span className="block text-[10px] font-extrabold uppercase">
                   Hutang Belum Lunas
                 </span>
-                <span className="font-display text-base font-bold tabular-nums">
+                <span className="font-display block truncate text-base font-bold tabular-nums">
                   {formatIDR(cashflow.unpaidDebtTotal)}
                 </span>
               </div>
@@ -566,23 +581,23 @@ function DashboardContent() {
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="sticker-card bg-topo-navy rounded-3xl p-5 lg:col-span-7">
+        <section className="sticker-card bg-topo-navy min-w-0 rounded-3xl p-5 lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
                 Tren Arus Kas Harian
               </h2>
               <p className="text-xs text-[#A8A4B3]">
-                Perbandingan pemasukan dan pengeluaran harian bulan ini
+                Saldo kumulatif, skala pengeluaran harian, dan tabel ringkas
               </p>
             </div>
           </div>
           <DailyCashflowBarChart data={data?.dailyTrend ?? []} />
         </section>
 
-        <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-5">
+        <section className="sticker-card min-w-0 rounded-3xl bg-[#222226] p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
                 Pengeluaran per Kategori
               </h2>
@@ -597,9 +612,9 @@ function DashboardContent() {
 
       {/* Budgets & Recent Transactions Row */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-5">
+        <section className="sticker-card min-w-0 rounded-3xl bg-[#222226] p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
                 Progres Anggaran
               </h2>
@@ -608,7 +623,7 @@ function DashboardContent() {
               </p>
             </div>
             <Link
-              className="sticker-btn t-btn rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn shrink-0 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
               href="/wallets"
             >
               Atur
@@ -636,24 +651,34 @@ function DashboardContent() {
                 const barWidth = Math.min(100, Math.max(4, budget.percentage));
                 return (
                   <div
-                    className="rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5"
+                    className="min-w-0 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5"
                     key={budget.id}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-[#FAF8F4]">
+                      <span
+                        className="truncate font-bold text-[#FAF8F4]"
+                        title={budget.category.name}
+                      >
                         {budget.category.name}
                       </span>
-                      <span className="font-mono-code font-bold text-[#FFD54F]">
+                      <span className="font-mono-code shrink-0 font-bold text-[#FFD54F] tabular-nums">
                         {budget.percentage}%
                       </span>
                     </div>
-                    <div className="h-3.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
+                    <div
+                      aria-label={`Anggaran ${budget.category.name}: ${budget.percentage}%`}
+                      aria-valuemax={100}
+                      aria-valuemin={0}
+                      aria-valuenow={Math.min(100, budget.percentage)}
+                      className="h-3.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]"
+                      role="progressbar"
+                    >
                       <div
                         className={`h-full rounded-full ${getBudgetBarColor(budget.status)}`}
                         style={{ width: `${barWidth}%` }}
                       />
                     </div>
-                    <div className="mt-1.5 flex justify-between text-[11px] text-[#A8A4B3]">
+                    <div className="mt-1.5 flex flex-wrap justify-between gap-x-2 text-[11px] text-[#A8A4B3]">
                       <span className="tabular-nums">
                         Terpakai {formatIDR(budget.spentAmount)}
                       </span>
@@ -668,9 +693,9 @@ function DashboardContent() {
           )}
         </section>
 
-        <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-7">
+        <section className="sticker-card min-w-0 rounded-3xl bg-[#222226] p-5 lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
                 Transaksi Terbaru
               </h2>
@@ -679,7 +704,7 @@ function DashboardContent() {
               </p>
             </div>
             <Link
-              className="sticker-btn t-btn inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
               href="/transactions"
             >
               <span>Lihat Semua</span>
