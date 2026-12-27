@@ -89,6 +89,7 @@ const FORBIDDEN_VOICE_JARGON = [
 ] as const;
 
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
+const QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || "";
 
 function getTodayWibYmd(): string {
   const formatted = new Intl.DateTimeFormat("en-CA", {
@@ -175,6 +176,89 @@ async function captureScreenshot(
     path: path.join(SCREENSHOT_DIR, filename),
     fullPage,
   });
+}
+
+async function captureQaScreenshot(
+  page: Page,
+  filename: string,
+  fullPage = false
+): Promise<void> {
+  if (!QA_SCREENSHOT_DIR) {
+    return;
+  }
+  mkdirSync(QA_SCREENSHOT_DIR, { recursive: true });
+  if (fullPage) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(700);
+  await page.screenshot({
+    path: path.join(QA_SCREENSHOT_DIR, filename),
+    fullPage,
+  });
+}
+
+async function assertDompetFilterSingleRow(
+  page: Page,
+  label: string
+): Promise<void> {
+  const pillIds = [
+    "dompet-filter-all",
+    "dompet-filter-bank",
+    "dompet-filter-ewallet",
+    "dompet-filter-investment",
+  ];
+  const tops = await Promise.all(
+    pillIds.map(async (id) => {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box, `[${label}] Missing boundingBox for ${id}`).not.toBeNull();
+      return box?.y ?? 0;
+    })
+  );
+  const spread = Math.max(...tops) - Math.min(...tops);
+  expect(
+    spread,
+    `[${label}] Expected all 4 #dompet filter pills on one row (y spread ${spread.toFixed(2)}px > 2px, tops=${tops.map((t) => t.toFixed(1)).join(",")})`
+  ).toBeLessThanOrEqual(2);
+}
+
+async function assertDeduplicatedDashboardCtas(
+  page: Page,
+  label: string
+): Promise<void> {
+  await expect(
+    page.getByTestId("nav-profile-link"),
+    `[${label}] Expected nav-profile-link to be visible`
+  ).toBeVisible();
+  await Promise.all(
+    [
+      "nav-quick-add-btn",
+      "open-voice-modal-btn",
+      "dashboard-add-tx-btn",
+      "dashboard-voice-btn",
+    ].map((removedId) =>
+      expect(
+        page.getByTestId(removedId),
+        `[${label}] Expected removed duplicate CTA ${removedId} to be absent`
+      ).toHaveCount(0)
+    )
+  );
+  await expect(
+    page.getByTestId("floating-fab-btn"),
+    `[${label}] Expected single FloatingFab button`
+  ).toBeVisible();
+}
+
+function getPreviousMonthYmd(monthKey: string, day: number): string {
+  const [yStr, mStr] = monthKey.split("-");
+  const year = Number.parseInt(yStr ?? "2026", 10);
+  const month = Number.parseInt(mStr ?? "12", 10);
+  const prev = new Date(Date.UTC(year, month - 2, day, 12));
+  return [
+    String(prev.getUTCFullYear()).padStart(4, "0"),
+    String(prev.getUTCMonth() + 1).padStart(2, "0"),
+    String(prev.getUTCDate()).padStart(2, "0"),
+  ].join("-");
 }
 
 async function assertNoHorizontalOverflow(
@@ -512,6 +596,12 @@ test.describe
       await expect(dompetSection).toContainText("BCA");
       await expect(dompetSection).toContainText("Bibit");
 
+      // AFK #dompet assertions: single row at 1440x900, single honest note, zero repeated "Contoh saldo"
+      await assertDompetFilterSingleRow(pageA, "Landing #dompet 1440x900");
+      const dompetText = await dompetSection.innerText();
+      expect(dompetText.toLowerCase()).toContain("contoh ilustrasi saldo");
+      expect(dompetText.toLowerCase()).not.toContain("contoh saldo");
+
       // 1b. Landing Page Mobile (390x844) + Escape-closable mobile menu + zero overflow
       await mobilePage.goto("/", { waitUntil: "networkidle" });
       await assertNoHorizontalOverflow(mobilePage, "Landing Mobile");
@@ -593,6 +683,7 @@ test.describe
       ).toBe(true);
 
       await assertNoNativeSelectOrDate(pageA, "Dashboard");
+      await assertDeduplicatedDashboardCtas(pageA, "Journey 1 Dashboard");
 
       // Register User B in separate session context
       await registerUser(pageB, userB);
@@ -663,7 +754,7 @@ test.describe
       ).toHaveText("Rp 1.000.000");
 
       // Record Expense Rp 150.000 using StickerDatePicker calendar (Kemarin + explicit past date)
-      await pageA.getByTestId("nav-quick-add-btn").click();
+      await openFabAction(pageA, "manual");
       await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
       await pageA.getByTestId("tx-type-EXPENSE").click();
       await pageA.getByTestId("tx-amount-input").fill("150000");
@@ -1370,6 +1461,9 @@ test.describe
       await expect(monthlyToggle).not.toBeChecked();
 
       // Trigger POST /api/reports/send-recap
+      await expect(
+        pageA.getByTestId("settings-recap-empty-note")
+      ).toBeVisible();
       const sendRecapPromise = pageA.waitForResponse(
         (res) =>
           res.url().includes("/api/reports/send-recap") &&
@@ -1379,10 +1473,27 @@ test.describe
       const sendRecapRes = await sendRecapPromise;
       expect(sendRecapRes.status()).toBe(200);
       const sendRecapBody = (await sendRecapRes.json()) as {
+        code?: string;
         preview: { totalExpense: number; totalIncome: number };
+        sent?: boolean;
+        skipped?: boolean;
       };
       expect(sendRecapBody.preview.totalIncome).toBe(1_000_000);
-      await expect(pageA.getByTestId("settings-recap-feedback")).toBeVisible();
+      expect(sendRecapBody.sent).toBe(false);
+      expect(sendRecapBody.skipped).toBe(true);
+      expect(sendRecapBody.code).toBe("RESERVED_TEST_DOMAIN");
+      const recapFeedback = pageA.getByTestId("settings-recap-feedback");
+      await expect(recapFeedback).toBeVisible();
+      await expect(recapFeedback).toContainText(
+        "tidak dapat menerima email sungguhan"
+      );
+      const recapBorderColor = await recapFeedback.evaluate(
+        (el) => getComputedStyle(el).borderColor
+      );
+      // Warm amber border #FFD54F -> rgb(255, 213, 79)
+      expect(recapBorderColor).toBe("rgb(255, 213, 79)");
+      await recapFeedback.scrollIntoViewIfNeeded();
+      await captureQaScreenshot(pageA, "10-settings-email-notice.png", false);
 
       // Upload optional avatar PNG
       const avatarUploadPromise = pageA.waitForResponse(
@@ -1454,6 +1565,234 @@ test.describe
       expect(profileBody.user.emailMonthlyRecap).toBe(false);
 
       // Assert ZERO uncaught pageerrors & ZERO unexpected HTTP 5xx across entire suite
+      expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+      expect(
+        tracker.serverErrors,
+        "Unexpected HTTP 5xx responses detected"
+      ).toEqual([]);
+    });
+
+    test("Journey 7: AFK QA — Landing Responsive, Outlier Cashflow Tabs/Keyboard, 390px Overflow Audit & Reduced Motion", async ({
+      browser,
+    }) => {
+      // 7a. Landing #dompet responsive verification & screenshots (1440, 768, 390)
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+      await pageA.goto("/", { waitUntil: "networkidle" });
+      await assertNoHorizontalOverflow(pageA, "Landing 1440x900");
+      await pageA.locator("#dompet").scrollIntoViewIfNeeded();
+      await assertDompetFilterSingleRow(pageA, "Landing #dompet 1440x900 QA");
+      await captureQaScreenshot(pageA, "01-landing-dompet-desktop.png", false);
+
+      const tabletContext = await browser.newContext({
+        viewport: { width: 768, height: 1024 },
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const tabletPage = await tabletContext.newPage();
+      attachErrorTrackers(tabletPage, "Tablet", tracker);
+      await tabletPage.goto("/", { waitUntil: "networkidle" });
+      await assertNoHorizontalOverflow(tabletPage, "Landing 768x1024");
+      await tabletPage.locator("#dompet").scrollIntoViewIfNeeded();
+      await assertDompetFilterSingleRow(
+        tabletPage,
+        "Landing #dompet 768x1024 QA"
+      );
+      await captureQaScreenshot(
+        tabletPage,
+        "02-landing-dompet-tablet.png",
+        false
+      );
+      await tabletContext.close();
+
+      await mobilePage.setViewportSize({ width: 390, height: 844 });
+      await mobilePage.goto("/", { waitUntil: "networkidle" });
+      await assertNoHorizontalOverflow(mobilePage, "Landing 390x844 QA");
+      await captureQaScreenshot(mobilePage, "03-landing-mobile.png", false);
+
+      // Auth pages 390x844 overflow audit
+      const auditMobileRoute = async (
+        targetPage: Page,
+        routePath: string,
+        screenshotName: string | null = null
+      ): Promise<void> => {
+        await targetPage.goto(routePath, { waitUntil: "networkidle" });
+        await assertNoHorizontalOverflow(
+          targetPage,
+          `Mobile 390px ${routePath}`
+        );
+        if (screenshotName) {
+          await captureQaScreenshot(targetPage, screenshotName, false);
+        }
+      };
+
+      await auditMobileRoute(mobilePage, "/login");
+      await auditMobileRoute(mobilePage, "/register");
+      await auditMobileRoute(mobilePage, "/forgot-password");
+
+      // 7b. Outlier Cashflow Chart Scenario (fresh isolated User C)
+      const contextC = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const pageC = await contextC.newPage();
+      attachErrorTrackers(pageC, "UserC-Outlier", tracker);
+
+      const userC = {
+        name: "Bima Sakti",
+        email: `bima.${runId}@uangku.test`,
+        password: "PasswordBima123!",
+      };
+      await registerUser(pageC, userC);
+      await assertDeduplicatedDashboardCtas(pageC, "UserC Dashboard");
+
+      const [tunaiC] = await fetchWallets(pageC);
+      expect(tunaiC).toBeDefined();
+      const catsC = await fetchCategories(pageC);
+      const gajiCatC = catsC.find((c) => c.kind === "INCOME");
+      const makanCatC = catsC.find((c) => c.kind === "EXPENSE");
+      expect(gajiCatC).toBeDefined();
+      expect(makanCatC).toBeDefined();
+
+      const todayDay = Number.parseInt(todayWib.slice(8, 10), 10);
+      const useCurrentMonth = todayDay >= 27;
+      const day25 = useCurrentMonth
+        ? `${currentMonth}-25`
+        : getPreviousMonthYmd(currentMonth, 25);
+      const day26 = useCurrentMonth
+        ? `${currentMonth}-26`
+        : getPreviousMonthYmd(currentMonth, 26);
+      const day27 = useCurrentMonth
+        ? `${currentMonth}-27`
+        : getPreviousMonthYmd(currentMonth, 27);
+
+      const seedTxRes = await pageC.request.post("/api/transactions", {
+        data: {
+          items: [
+            {
+              type: "INCOME",
+              amount: 5_000_000,
+              description: "Gaji Outlier Test",
+              date: day25,
+              walletId: tunaiC?.id,
+              categoryId: gajiCatC?.id,
+            },
+            {
+              type: "EXPENSE",
+              amount: 45_000,
+              description: "Makan Siang Outlier",
+              date: day26,
+              walletId: tunaiC?.id,
+              categoryId: makanCatC?.id,
+            },
+            {
+              type: "EXPENSE",
+              amount: 28_000,
+              description: "Kopi Susu Outlier",
+              date: day27,
+              walletId: tunaiC?.id,
+              categoryId: makanCatC?.id,
+            },
+          ],
+        },
+      });
+      expect(seedTxRes.status()).toBe(201);
+
+      await pageC.goto("/dashboard", { waitUntil: "networkidle" });
+      if (!useCurrentMonth) {
+        await pageC.getByRole("button", { name: "Bulan sebelumnya" }).click();
+      }
+      await expect(pageC.getByTestId("dashboard-income-amount")).toHaveText(
+        "Rp 5.000.000"
+      );
+      await expect(pageC.getByTestId("dashboard-expense-amount")).toHaveText(
+        "Rp 73.000"
+      );
+
+      // Default tab: Arus Kas (cumulative) with outlier notice
+      const tabCumulative = pageC.getByTestId("cashflow-tab-cumulative");
+      const tabExpense = pageC.getByTestId("cashflow-tab-expense");
+      const tabTable = pageC.getByTestId("cashflow-tab-table");
+      await expect(tabCumulative).toHaveAttribute("aria-selected", "true");
+      await expect(
+        pageC.getByText("Pemasukan jauh lebih besar dari pengeluaran harian.")
+      ).toBeVisible();
+
+      // Capture full dashboard cumulative view (checks .bg-topo-navy seams, wallet chips, chart, FAB)
+      await captureQaScreenshot(
+        pageC,
+        "04-dashboard-chart-cumulative.png",
+        true
+      );
+
+      // Click day 26 marker -> verify role="status" readout updates
+      const chartRegion = pageC.locator('[role="tabpanel"]');
+      const day26Marker = chartRegion.locator('button[aria-label*="26 "]');
+      await day26Marker.click();
+      const chartStatus = pageC
+        .locator('[role="status"]')
+        .filter({ hasText: "Kumulatif" });
+      await expect(chartStatus).toBeVisible();
+      await expect(chartStatus).toContainText("45.000");
+
+      // Keyboard ArrowRight -> Pengeluaran tab
+      await tabCumulative.focus();
+      await pageC.keyboard.press("ArrowRight");
+      await expect(tabExpense).toHaveAttribute("aria-selected", "true");
+      await expect(chartRegion).toContainText("Rata-rata hari aktif");
+      await expect(chartRegion).toContainText("45");
+      await expect(chartRegion).toContainText("28");
+      await chartRegion.evaluate((el) =>
+        el.scrollIntoView({ block: "center" })
+      );
+      await captureQaScreenshot(pageC, "05-dashboard-chart-expense.png", false);
+
+      // Keyboard ArrowRight -> Tabel tab
+      await pageC.keyboard.press("ArrowRight");
+      await expect(tabTable).toHaveAttribute("aria-selected", "true");
+      const table = chartRegion.locator("table");
+      await expect(table).toBeVisible();
+      await expect(table).toContainText("5.000.000");
+      await expect(table).toContainText("45.000");
+      await expect(table).toContainText("28.000");
+      await chartRegion.evaluate((el) =>
+        el.scrollIntoView({ block: "center" })
+      );
+      await captureQaScreenshot(pageC, "06-dashboard-chart-table.png", false);
+
+      // Keyboard ArrowLeft back to Pengeluaran then Arus Kas
+      await pageC.keyboard.press("ArrowLeft");
+      await expect(tabExpense).toHaveAttribute("aria-selected", "true");
+      await pageC.keyboard.press("ArrowLeft");
+      await expect(tabCumulative).toHaveAttribute("aria-selected", "true");
+
+      // Click outlier CTA button -> jumps to Pengeluaran tab
+      await pageC.getByRole("button", { name: "Lihat Pengeluaran" }).click();
+      await expect(tabExpense).toHaveAttribute("aria-selected", "true");
+
+      // Reduced motion check across /, /dashboard, and cashflow-tab-expense
+      await pageC.emulateMedia({ reducedMotion: "reduce" });
+      await pageC.goto("/", { waitUntil: "networkidle" });
+      await expect(pageC.locator("h1")).toBeVisible();
+      await pageC.goto("/dashboard", { waitUntil: "networkidle" });
+      await expect(pageC.getByTestId("dashboard-page")).toBeVisible();
+      await pageC.getByTestId("cashflow-tab-expense").click();
+      await expect(pageC.getByText("Rata-rata hari aktif")).toBeVisible();
+
+      await contextC.close();
+
+      // 7c. Logged-in Mobile 390x844 Overflow Audit across ALL pages (using rich data from User A)
+      await pageA.setViewportSize({ width: 390, height: 844 });
+      await auditMobileRoute(pageA, "/dashboard", "07-dashboard-mobile.png");
+      await auditMobileRoute(pageA, "/wallets", "08-wallets-mobile.png");
+      await auditMobileRoute(
+        pageA,
+        "/transactions",
+        "09-transactions-mobile.png"
+      );
+      await auditMobileRoute(pageA, "/couple");
+      await auditMobileRoute(pageA, "/settings");
+
       expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
       expect(
         tracker.serverErrors,
