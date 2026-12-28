@@ -95,6 +95,7 @@ const FORBIDDEN_VOICE_JARGON = [
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
 const QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || "";
 const V3_SCREENSHOT_DIR = process.env.V3_SCREENSHOT_DIR || "";
+const V4_SCREENSHOT_DIR = process.env.V4_SCREENSHOT_DIR || "";
 
 function getTodayWibYmd(): string {
   const formatted = new Intl.DateTimeFormat("en-CA", {
@@ -221,6 +222,271 @@ async function captureV3Screenshot(
     path: path.join(V3_SCREENSHOT_DIR, filename),
     fullPage,
   });
+}
+
+async function captureV4Screenshot(
+  page: Page,
+  filename: string,
+  fullPage = false
+): Promise<void> {
+  if (!V4_SCREENSHOT_DIR) {
+    return;
+  }
+  mkdirSync(V4_SCREENSHOT_DIR, { recursive: true });
+  if (fullPage) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(550);
+  await page.screenshot({
+    path: path.join(V4_SCREENSHOT_DIR, filename),
+    fullPage,
+  });
+}
+
+async function generateThermalReceiptPngBuffer(
+  browserContext: BrowserContext
+): Promise<Buffer> {
+  const receiptPage = await browserContext.newPage();
+  await receiptPage.setViewportSize({ width: 420, height: 520 });
+  await receiptPage.setContent(`
+    <!DOCTYPE html>
+    <html lang="id">
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          body {
+            margin: 0;
+            padding: 28px;
+            background: #ffffff;
+            color: #000000;
+            font-family: "Courier New", Courier, monospace;
+            font-size: 18px;
+            line-height: 1.5;
+          }
+          .center { text-align: center; }
+          .bold { font-weight: 700; }
+          .title { font-size: 26px; font-weight: 700; letter-spacing: 1px; margin-bottom: 4px; }
+          .divider { border-top: 2px dashed #111111; margin: 14px 0; }
+          .row { display: flex; justify-content: space-between; margin: 6px 0; }
+          .total { font-size: 24px; font-weight: 700; }
+        </style>
+      </head>
+      <body>
+        <div class="center">
+          <div class="title">KOPI KENANGAN</div>
+          <div>Jl. Sudirman No. 45, Jakarta</div>
+          <div>${getTodayWibYmd()} 10:15</div>
+        </div>
+        <div class="divider"></div>
+        <div class="row"><span>1x Es Kopi Susu</span><span>22.000</span></div>
+        <div class="row"><span>1x Roti Cokelat</span><span>23.000</span></div>
+        <div class="divider"></div>
+        <div class="row total"><span>TOTAL</span><span>Rp 45.000</span></div>
+        <div class="row"><span>Tunai</span><span>Rp 50.000</span></div>
+        <div class="row"><span>Kembali</span><span>Rp 5.000</span></div>
+        <div class="divider"></div>
+        <div class="center bold">TERIMA KASIH</div>
+      </body>
+    </html>
+  `);
+  await receiptPage.evaluate(() => document.fonts.ready);
+  const pngBuffer = await receiptPage.screenshot({ fullPage: true });
+  await receiptPage.close();
+  if (V4_SCREENSHOT_DIR) {
+    mkdirSync(V4_SCREENSHOT_DIR, { recursive: true });
+    const fsMod = await import("node:fs");
+    fsMod.writeFileSync(
+      path.join(V4_SCREENSHOT_DIR, "receipt-kopi-kenangan.png"),
+      pngBuffer
+    );
+  }
+  return pngBuffer;
+}
+
+async function generateBlankPngBuffer(
+  browserContext: BrowserContext
+): Promise<Buffer> {
+  const blankPage = await browserContext.newPage();
+  await blankPage.setViewportSize({ width: 320, height: 240 });
+  await blankPage.setContent(
+    '<!DOCTYPE html><html><body style="margin:0;background:#ffffff;"></body></html>'
+  );
+  const buf = await blankPage.screenshot();
+  await blankPage.close();
+  return buf;
+}
+
+const FORBIDDEN_UI_TECH_JARGON_REGEX =
+  /\b(?<term>gemini|whisper|vision|ocr|r2|d1|prisma|better auth|resend)\b/iu;
+const JSON_WORD_REGEX = /\bJSON\b/u;
+const EM_DASH_GLOBAL_REGEX = /\u2014/gu;
+
+async function auditPageMetrics(
+  page: Page,
+  route: string,
+  viewportLabel: string
+): Promise<{
+  buttonNoNameCount: number;
+  cursorIssues: string[];
+  emDashCount: number;
+  headingSkips: string[];
+  h1Count: number;
+  imgNoAltCount: number;
+  innerWidth: number;
+  jargonHits: string[];
+  nativeDateCount: number;
+  nativeSelectCount: number;
+  route: string;
+  scrollWidth: number;
+  viewport: string;
+}> {
+  const metrics = await page.evaluate(() => {
+    const { scrollWidth } = document.documentElement;
+    const { innerWidth } = window;
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT
+    );
+    const textChunks: string[] = [];
+    let current = walker.nextNode();
+    while (current) {
+      const parentTag = current.parentElement?.tagName ?? "";
+      if (
+        parentTag !== "SCRIPT" &&
+        parentTag !== "STYLE" &&
+        parentTag !== "NOSCRIPT"
+      ) {
+        const val = current.nodeValue?.trim();
+        if (val) {
+          textChunks.push(val);
+        }
+      }
+      current = walker.nextNode();
+    }
+    const bodyText = textChunks.join(" ");
+
+    const h1Count = document.querySelectorAll("h1").length;
+    const headings = Array.from(
+      document.querySelectorAll("h1, h2, h3, h4, h5, h6")
+    ).filter((el) => {
+      const style = getComputedStyle(el);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        el.getBoundingClientRect().height > 0
+      );
+    });
+    const headingSkips: string[] = [];
+    let prevLevel = 0;
+    for (const h of headings) {
+      const level = Number.parseInt(h.tagName.slice(1), 10);
+      if (prevLevel > 0 && level > prevLevel + 1) {
+        headingSkips.push(
+          `h${prevLevel}->h${level}("${h.textContent?.trim().slice(0, 24)}")`
+        );
+      }
+      prevLevel = level;
+    }
+
+    const controls = Array.from(
+      document.querySelectorAll(
+        "button, a[href], [role='button'], [role='tab'], [role='switch']"
+      )
+    ).filter((el) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
+    });
+
+    let buttonNoNameCount = 0;
+    const cursorIssues: string[] = [];
+    for (const el of controls) {
+      const ariaLabel = el.getAttribute("aria-label")?.trim() ?? "";
+      const ariaLabelledBy = el.getAttribute("aria-labelledby")?.trim() ?? "";
+      const title = el.getAttribute("title")?.trim() ?? "";
+      const text = el.textContent?.trim() ?? "";
+      const imgAlt = el.querySelector("img")?.getAttribute("alt")?.trim() ?? "";
+      let labelText = "";
+      if (el instanceof HTMLInputElement && el.labels && el.labels.length > 0) {
+        labelText = Array.from(el.labels)
+          .map((lbl) => lbl.textContent?.trim() ?? "")
+          .join(" ")
+          .trim();
+      } else if (el.id) {
+        const linked = document.querySelector(
+          `label[for="${CSS.escape(el.id)}"]`
+        );
+        labelText = linked?.textContent?.trim() ?? "";
+      }
+      const name =
+        ariaLabel || ariaLabelledBy || labelText || text || imgAlt || title;
+      if (!name) {
+        buttonNoNameCount += 1;
+      }
+      const isDisabled =
+        el.hasAttribute("disabled") ||
+        el.getAttribute("aria-disabled") === "true";
+      if (!isDisabled) {
+        const { cursor } = getComputedStyle(el);
+        if (cursor !== "pointer") {
+          cursorIssues.push(`${el.tagName}:${name.slice(0, 20)}:${cursor}`);
+        }
+      }
+    }
+
+    const imgs = Array.from(document.querySelectorAll("img"));
+    const imgNoAltCount = imgs.filter((img) => !img.hasAttribute("alt")).length;
+    const nativeSelectCount = document.querySelectorAll("select").length;
+    const nativeDateCount =
+      document.querySelectorAll('input[type="date"]').length;
+
+    return {
+      scrollWidth,
+      innerWidth,
+      h1Count,
+      headingSkips,
+      buttonNoNameCount,
+      cursorIssues,
+      imgNoAltCount,
+      nativeSelectCount,
+      nativeDateCount,
+      bodyTextSample: bodyText,
+    };
+  });
+
+  const emDashCount = (metrics.bodyTextSample.match(EM_DASH_GLOBAL_REGEX) ?? [])
+    .length;
+  const jargonMatches: string[] = [];
+  const techHit = FORBIDDEN_UI_TECH_JARGON_REGEX.exec(metrics.bodyTextSample);
+  if (techHit) {
+    jargonMatches.push(techHit[0]);
+  }
+  const hasJsonWord = JSON_WORD_REGEX.test(metrics.bodyTextSample);
+  if (hasJsonWord) {
+    jargonMatches.push("JSON");
+  }
+
+  return {
+    route,
+    viewport: viewportLabel,
+    scrollWidth: metrics.scrollWidth,
+    innerWidth: metrics.innerWidth,
+    emDashCount,
+    h1Count: metrics.h1Count,
+    headingSkips: metrics.headingSkips,
+    buttonNoNameCount: metrics.buttonNoNameCount,
+    cursorIssues: metrics.cursorIssues,
+    imgNoAltCount: metrics.imgNoAltCount,
+    nativeSelectCount: metrics.nativeSelectCount,
+    nativeDateCount: metrics.nativeDateCount,
+    jargonHits: jargonMatches,
+  };
 }
 
 async function generateQrPngBuffer(page: Page, value: string): Promise<Buffer> {
@@ -1146,6 +1412,10 @@ test.describe
       // User A sees nav-friends-badge (1) -> opens /friends -> accepts -> both in friends-list
       await pageA.goto("/dashboard", { waitUntil: "networkidle" });
       await expect(pageA.getByTestId("nav-friends-badge")).toHaveText("1");
+      const badgeColor = await pageA
+        .getByTestId("nav-friends-badge")
+        .evaluate((el) => getComputedStyle(el).color);
+      expect(badgeColor).toBe("rgb(17, 17, 17)");
       await pageA.getByTestId("nav-friends").click();
       await expect(pageA.getByTestId("friends-page")).toBeVisible();
       await expect(pageA.getByTestId("friends-requests-section")).toContainText(
@@ -2467,6 +2737,750 @@ test.describe
         });
       }, Promise.resolve());
       console.log(`SERVER_TIMING_JSON:${JSON.stringify(benchResults)}`);
+
+      expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+      expect(
+        tracker.serverErrors,
+        "Unexpected HTTP 5xx responses detected"
+      ).toEqual([]);
+    });
+
+    test("Journey 9: v4 Features — FAB 3 Options, Foto Struk OCR, Recurring Rules, Undo Toast Idempotency & Two-Way Friend Settlement", async () => {
+      const clickThroughLog: string[] = [];
+      const v4Timings: Record<
+        string,
+        { header: string | null; status: number; wallMs: number }
+      > = {};
+
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+      await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+      await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+
+      // 9a. Floating FAB with 3 options (Catat Suara, Foto Struk, Catat Manual)
+      await pageA.getByTestId("floating-fab-btn").click();
+      await expect(pageA.getByTestId("fab-voice-btn")).toBeVisible();
+      await expect(pageA.getByTestId("fab-receipt-btn")).toBeVisible();
+      await expect(pageA.getByTestId("fab-manual-btn")).toBeVisible();
+      await captureV4Screenshot(pageA, "01-fab-3options.png", false);
+      clickThroughLog.push(
+        "floating-fab-btn -> opened 3 options (Catat Suara, Foto Struk, Catat Manual)"
+      );
+
+      // 9b. Foto Struk (ReceiptModal) — live scan of Indonesian thermal receipt PNG + blank PNG retake
+      const receiptPng = await generateThermalReceiptPngBuffer(contextA);
+      const blankPng = await generateBlankPngBuffer(contextA);
+      const tunaiBeforeReceipt = (await findWalletByName(pageA, "Tunai"))
+        .balance;
+
+      await pageA.getByTestId("fab-receipt-btn").click();
+      await expect(pageA.getByTestId("receipt-modal")).toBeVisible();
+      await assertNoNativeSelectOrDate(pageA, "ReceiptModal");
+      clickThroughLog.push("fab-receipt-btn -> opened ReceiptModal");
+
+      await pageA.getByTestId("receipt-file-input").setInputFiles({
+        name: "struk-kopi-kenangan.png",
+        mimeType: "image/png",
+        buffer: receiptPng,
+      });
+      await expect(pageA.getByTestId("receipt-scan-btn")).toBeVisible();
+      const previewImg = pageA
+        .getByTestId("receipt-modal")
+        .locator('img[alt="Pratinjau foto struk yang dipilih"]');
+      await expect(previewImg).toBeVisible();
+
+      const tScan0 = performance.now();
+      const scanPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/receipt/scan") &&
+          res.request().method() === "POST",
+        { timeout: 45_000 }
+      );
+      await pageA.getByTestId("receipt-scan-btn").click();
+      const scanRes = await scanPromise;
+      const scanWallMs = Number((performance.now() - tScan0).toFixed(1));
+      v4Timings["POST /api/receipt/scan"] = {
+        status: scanRes.status(),
+        wallMs: scanWallMs,
+        header: scanRes.headers()["server-timing"] ?? null,
+      };
+      if (scanRes.status() !== 200) {
+        console.log(
+          `RECEIPT_SCAN_ERR:${scanRes.status()}:${await scanRes.text()}`
+        );
+      }
+      expect([200, 503]).toContain(scanRes.status());
+      expect(scanRes.headers()["server-timing"]).toBeTruthy();
+
+      if (scanRes.status() === 200) {
+        const scanJson = (await scanRes.json()) as {
+          drafts: Array<{ amount: number; description: string; type: string }>;
+          provider?: string;
+          summary: string;
+        };
+        console.log(`RECEIPT_SCAN_JSON:${JSON.stringify(scanJson)}`);
+        expect(scanJson.drafts.length).toBeGreaterThanOrEqual(1);
+        const receiptDraftAmount = scanJson.drafts[0]?.amount ?? 0;
+        expect(receiptDraftAmount).toBe(45_000);
+
+        await expect(pageA.getByTestId("voice-draft-card-0")).toBeVisible();
+        const modalTextAfterScan = (
+          await pageA.getByTestId("receipt-modal").innerText()
+        ).toLowerCase();
+        for (const forbidden of FORBIDDEN_VOICE_JARGON) {
+          expect(
+            modalTextAfterScan,
+            `Forbidden jargon "${forbidden}" in ReceiptModal`
+          ).not.toContain(forbidden);
+        }
+        expect(modalTextAfterScan).not.toContain("\u2014");
+        await captureV4Screenshot(pageA, "02-receipt-modal-draft.png", false);
+
+        // Select Tunai explicitly on draft 0 & save all
+        await selectStickerOption(
+          pageA,
+          "voice-draft-wallet-0",
+          walletTunaiAId
+        );
+        const saveReceiptPromise = pageA.waitForResponse(
+          (res) =>
+            res.url().includes("/api/transactions") &&
+            res.request().method() === "POST"
+        );
+        await pageA.getByTestId("receipt-save-all-btn").click();
+        const saveReceiptRes = await saveReceiptPromise;
+        expect(saveReceiptRes.status()).toBe(201);
+        await expect(pageA.getByTestId("receipt-modal")).toBeHidden();
+        clickThroughLog.push(
+          `receipt-save-all-btn -> saved ${scanJson.drafts.length} draft(s), Tunai delta -${receiptDraftAmount}`
+        );
+
+        // Verify exact wallet delta & ZERO receipt image persisted (receiptKey === null)
+        const totalSavedDraftAmount = scanJson.drafts.reduce(
+          (sum, d) => sum + d.amount,
+          0
+        );
+        await expect
+          .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+          .toBe(tunaiBeforeReceipt - totalSavedDraftAmount);
+
+        const savedReceiptTxRes = await pageA.request.get(
+          `/api/transactions?month=${currentMonth}&limit=20`
+        );
+        const savedReceiptTxJson = (await savedReceiptTxRes.json()) as {
+          transactions: Array<{
+            amount: number;
+            description: string;
+            receiptKey: string | null;
+          }>;
+        };
+        const firstDraftDescription = scanJson.drafts[0]?.description ?? "";
+        const matchedReceiptTx = savedReceiptTxJson.transactions.find(
+          (t) =>
+            t.amount === receiptDraftAmount &&
+            (t.description === firstDraftDescription ||
+              t.description.toLowerCase().includes("kopi"))
+        );
+        expect(matchedReceiptTx).toBeDefined();
+        expect(matchedReceiptTx?.receiptKey).toBeNull();
+
+        // Verify blank PNG triggers clean empty/retake state
+        await openFabAction(pageA, "voice");
+        await expect(pageA.getByTestId("voice-modal")).toBeVisible();
+        await pageA.keyboard.press("Escape");
+        await expect(pageA.getByTestId("voice-modal")).toBeHidden();
+
+        await pageA.getByTestId("floating-fab-btn").click();
+        await pageA.getByTestId("fab-receipt-btn").click();
+        await expect(pageA.getByTestId("receipt-modal")).toBeVisible();
+        await pageA.getByTestId("receipt-file-input").setInputFiles({
+          name: "blank-not-receipt.png",
+          mimeType: "image/png",
+          buffer: blankPng,
+        });
+        const blankScanPromise = pageA.waitForResponse(
+          (res) =>
+            res.url().includes("/api/receipt/scan") &&
+            res.request().method() === "POST",
+          { timeout: 45_000 }
+        );
+        await pageA.getByTestId("receipt-scan-btn").click();
+        const blankScanRes = await blankScanPromise;
+        expect([200, 503]).toContain(blankScanRes.status());
+        if (blankScanRes.status() === 200) {
+          const blankScanJson = (await blankScanRes.json()) as {
+            drafts: unknown[];
+          };
+          expect(blankScanJson.drafts).toEqual([]);
+          await expect(
+            pageA.getByText("Nominal di foto belum terbaca jelas")
+          ).toBeVisible();
+        } else {
+          await expect(pageA.getByTestId("receipt-error-banner")).toBeVisible();
+        }
+        await pageA.getByTestId("receipt-retake-btn").click();
+        await expect(pageA.getByTestId("receipt-camera-btn")).toBeVisible();
+        await pageA.keyboard.press("Escape");
+        await expect(pageA.getByTestId("receipt-modal")).toBeHidden();
+        clickThroughLog.push(
+          "receipt blank PNG -> showed empty/error state + Foto Ulang reset + Escape close"
+        );
+      } else {
+        await expect(pageA.getByTestId("receipt-error-banner")).toBeVisible();
+        await pageA.getByTestId("receipt-retake-btn").click();
+        await expect(pageA.getByTestId("receipt-camera-btn")).toBeVisible();
+        await pageA.keyboard.press("Escape");
+        await expect(pageA.getByTestId("receipt-modal")).toBeHidden();
+        clickThroughLog.push(
+          "receipt live 503 (upstream Gemini quota/fallback) -> showed friendly error banner + Foto Ulang reset + Escape close"
+        );
+      }
+
+      // 9c. Transaksi Berulang (RecurringSection on /wallets)
+      await pageA.getByTestId("nav-wallets").click();
+      await expect(pageA.getByTestId("wallets-page")).toBeVisible();
+      await expect(pageA.getByTestId("recurring-section")).toBeVisible();
+      const tunaiBeforeRecurring = (await findWalletByName(pageA, "Tunai"))
+        .balance;
+
+      const catsA = await fetchCategories(pageA);
+      const tagihanCat =
+        catsA.find((c) => c.kind === "EXPENSE" && c.name === "Tagihan") ??
+        catsA.find((c) => c.kind === "EXPENSE");
+      expect(tagihanCat).toBeDefined();
+
+      await pageA.getByTestId("recurring-add-btn").click();
+      await expect(pageA.getByTestId("recurring-modal")).toBeVisible();
+      await assertNoNativeSelectOrDate(pageA, "RecurringModal");
+      await pageA.getByTestId("recurring-type-EXPENSE").click();
+      await pageA
+        .getByTestId("recurring-description-input")
+        .fill("Langganan Streaming QA");
+      await pageA.getByTestId("recurring-amount-input").fill("50000");
+      await selectStickerOption(
+        pageA,
+        "recurring-wallet-select",
+        walletTunaiAId
+      );
+      if (tagihanCat) {
+        await selectStickerOption(
+          pageA,
+          "recurring-category-select",
+          tagihanCat.id
+        );
+      }
+
+      const createRecPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/recurring") &&
+          res.request().method() === "POST"
+      );
+      await pageA.getByTestId("recurring-submit-btn").click();
+      const createRecRes = await createRecPromise;
+      expect(createRecRes.status()).toBe(201);
+      expect(createRecRes.headers()["server-timing"]).toBeTruthy();
+      const createRecJson = (await createRecRes.json()) as {
+        item: { id: string };
+      };
+      const recurringId = createRecJson.item.id;
+      await expect(pageA.getByTestId("recurring-modal")).toBeHidden();
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).toBeVisible();
+      await pageA.getByTestId("recurring-section").scrollIntoViewIfNeeded();
+      await captureV4Screenshot(pageA, "03-wallets-recurring.png", false);
+      clickThroughLog.push(
+        "recurring-add-btn -> created monthly EXPENSE rule Rp 50.000"
+      );
+
+      // Navigate to /dashboard -> auto-materializes rule & deducts wallet
+      const tDash0 = performance.now();
+      const dashPromise1 = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/dashboard") &&
+          res.request().method() === "GET"
+      );
+      await pageA.getByTestId("nav-dashboard").click();
+      const dashRes1 = await dashPromise1;
+      v4Timings["GET /api/dashboard (with recurring materialize)"] = {
+        status: dashRes1.status(),
+        wallMs: Number((performance.now() - tDash0).toFixed(1)),
+        header: dashRes1.headers()["server-timing"] ?? null,
+      };
+      expect(dashRes1.status()).toBe(200);
+      expect(dashRes1.headers()["server-timing"]).toContain("db_recurring");
+
+      await expect
+        .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+        .toBe(tunaiBeforeRecurring - 50_000);
+
+      // Reload /dashboard -> verify NO duplicate row (idempotency)
+      await pageA.reload({ waitUntil: "networkidle" });
+      await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+      expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+        tunaiBeforeRecurring - 50_000
+      );
+      const recTxCheckRes = await pageA.request.get(
+        `/api/transactions?month=${currentMonth}&search=Langganan%20Streaming%20QA`
+      );
+      const recTxCheckJson = (await recTxCheckRes.json()) as {
+        transactions: Array<{
+          amount: number;
+          description: string;
+          id: string;
+        }>;
+      };
+      const materializedRows = recTxCheckJson.transactions.filter(
+        (t) => t.description === "Langganan Streaming QA"
+      );
+      expect(materializedRows).toHaveLength(1);
+      clickThroughLog.push(
+        "dashboard materialize + reload -> exactly 1 row, exact -50k delta"
+      );
+
+      // Back on /wallets: test pause/resume toggle, edit, and delete
+      await pageA.getByTestId("nav-wallets").click();
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).toBeVisible();
+
+      const recToggle = pageA.getByTestId(`recurring-toggle-${recurringId}`);
+      const pausePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/recurring/${recurringId}`) &&
+          res.request().method() === "PATCH"
+      );
+      await recToggle.click();
+      expect((await pausePromise).status()).toBe(200);
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).toContainText("Dijeda");
+
+      const resumePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/recurring/${recurringId}`) &&
+          res.request().method() === "PATCH"
+      );
+      await recToggle.click();
+      expect((await resumePromise).status()).toBe(200);
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).not.toContainText("Dijeda");
+
+      await pageA.getByTestId(`recurring-edit-btn-${recurringId}`).click();
+      await expect(pageA.getByTestId("recurring-modal")).toBeVisible();
+      await pageA
+        .getByTestId("recurring-description-input")
+        .fill("Langganan Musik QA");
+      await pageA.getByTestId("recurring-submit-btn").click();
+      await expect(pageA.getByTestId("recurring-modal")).toBeHidden();
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).toContainText("Langganan Musik QA");
+
+      const tRecGet0 = performance.now();
+      const recGetRes = await pageA.request.get("/api/recurring");
+      v4Timings["GET /api/recurring"] = {
+        status: recGetRes.status(),
+        wallMs: Number((performance.now() - tRecGet0).toFixed(1)),
+        header: recGetRes.headers()["server-timing"] ?? null,
+      };
+      expect(recGetRes.status()).toBe(200);
+      expect(recGetRes.headers()["server-timing"]).toBeTruthy();
+
+      const delRecPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/recurring/${recurringId}`) &&
+          res.request().method() === "DELETE"
+      );
+      await pageA.getByTestId(`recurring-delete-btn-${recurringId}`).click();
+      expect((await delRecPromise).status()).toBe(200);
+      await expect(
+        pageA.getByTestId(`recurring-item-${recurringId}`)
+      ).toHaveCount(0);
+      clickThroughLog.push(
+        "recurring toggle pause/resume, edit, delete -> all persisted cleanly"
+      );
+
+      // 9d. Undo Toast on Delete (/transactions) + direct restore idempotency
+      await pageA.getByTestId("nav-transactions").click();
+      await expect(pageA.getByTestId("transactions-page")).toBeVisible();
+      const tunaiBeforeDelete = (await findWalletByName(pageA, "Tunai"))
+        .balance;
+      const targetRow = pageA
+        .locator('[data-testid^="transaction-row-"]')
+        .filter({ hasText: "Langganan Streaming QA" })
+        .first();
+      await expect(targetRow).toBeVisible();
+
+      const delTxPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/transactions/") &&
+          res.request().method() === "DELETE"
+      );
+      await targetRow.locator('[data-testid^="tx-delete-btn-"]').click();
+      const delTxRes = await delTxPromise;
+      expect(delTxRes.status()).toBe(200);
+      const delTxJson = (await delTxRes.json()) as {
+        undoSnapshot?: unknown[];
+      };
+      expect(delTxJson.undoSnapshot?.length).toBe(1);
+
+      await expect(pageA.getByTestId("undo-toast")).toBeVisible();
+      await expect(pageA.getByTestId("undo-toast-btn")).toBeVisible();
+      await expect
+        .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+        .toBe(tunaiBeforeDelete + 50_000);
+      await captureV4Screenshot(pageA, "04-transactions-undo-toast.png", false);
+
+      const tRestore0 = performance.now();
+      const restorePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/transactions/restore") &&
+          res.request().method() === "POST"
+      );
+      await pageA.getByTestId("undo-toast-btn").click();
+      const restoreRes = await restorePromise;
+      v4Timings["POST /api/transactions/restore"] = {
+        status: restoreRes.status(),
+        wallMs: Number((performance.now() - tRestore0).toFixed(1)),
+        header: restoreRes.headers()["server-timing"] ?? null,
+      };
+      expect(restoreRes.status()).toBe(200);
+      expect(restoreRes.headers()["server-timing"]).toBeTruthy();
+      const restoreJson = (await restoreRes.json()) as {
+        restoredCount: number;
+      };
+      expect(restoreJson.restoredCount).toBe(1);
+      await expect(pageA.getByTestId("undo-toast")).toBeHidden();
+      await expect(targetRow).toBeVisible();
+      await expect
+        .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+        .toBe(tunaiBeforeDelete);
+
+      // Direct double-POST idempotency check with the exact same snapshot
+      const dupRestoreRes = await pageA.request.post(
+        "/api/transactions/restore",
+        {
+          data: { snapshot: delTxJson.undoSnapshot },
+        }
+      );
+      expect(dupRestoreRes.status()).toBe(200);
+      const dupRestoreJson = (await dupRestoreRes.json()) as {
+        restoredCount: number;
+      };
+      expect(dupRestoreJson.restoredCount).toBe(0);
+      expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+        tunaiBeforeDelete
+      );
+      clickThroughLog.push(
+        "undo-toast-btn -> reverted +50k, restored row & balance, double-POST restore returned restoredCount=0"
+      );
+
+      // 9e. Two-Way Friend Settlement (REJECT + CONFIRM)
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+      await pageB.setViewportSize({ width: 1440, height: 900 });
+
+      const tunaiABeforeFriend = (await findWalletByName(pageA, "Tunai"))
+        .balance;
+      const walletTunaiB = await findWalletByName(pageB, "Tunai");
+      const tunaiBBeforeFriend = walletTunaiB.balance;
+
+      await pageA.getByTestId("nav-friends").click();
+      await expect(pageA.getByTestId("friends-page")).toBeVisible();
+      await pageA.getByTestId("friends-record-debt-btn").first().click();
+      await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
+      await expect(pageA.getByTestId("tx-counterparty-input")).toHaveValue(
+        userB.name
+      );
+      await pageA.getByTestId("tx-amount-input").fill("35000");
+      await pageA
+        .getByTestId("tx-description-input")
+        .fill("Talangan Makan Siang Teman");
+      await selectStickerOption(pageA, "tx-wallet-select", walletTunaiAId);
+      const friendTxPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/transactions") &&
+          res.request().method() === "POST"
+      );
+      await pageA.getByTestId("tx-submit-btn").click();
+      expect((await friendTxPromise).status()).toBe(201);
+      await expect(pageA.getByTestId("transaction-modal")).toBeHidden();
+
+      // A's Tunai decreased -35k; B's Tunai UNCHANGED; mirrored DEBT created on B
+      await expect
+        .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+        .toBe(tunaiABeforeFriend - 35_000);
+      expect((await findWalletByName(pageB, "Tunai")).balance).toBe(
+        tunaiBBeforeFriend
+      );
+
+      const tFriendsGet0 = performance.now();
+      const friendsARes = await pageA.request.get("/api/friends");
+      v4Timings["GET /api/friends"] = {
+        status: friendsARes.status(),
+        wallMs: Number((performance.now() - tFriendsGet0).toFixed(1)),
+        header: friendsARes.headers()["server-timing"] ?? null,
+      };
+      expect(friendsARes.status()).toBe(200);
+      expect(friendsARes.headers()["server-timing"]).toBeTruthy();
+
+      const friendsBRes = await pageB.request.get("/api/friends");
+      expect(friendsBRes.status()).toBe(200);
+      const friendsBJson = (await friendsBRes.json()) as {
+        unsettledDebts?: Array<{
+          amount: number;
+          debtStatus: string;
+          description: string;
+          id: string;
+          linkedTransactionId: string | null;
+          type: string;
+          walletId: string | null;
+        }>;
+      };
+      const mirroredDebtB = friendsBJson.unsettledDebts?.find(
+        (t) =>
+          t.description === "Talangan Makan Siang Teman" && t.type === "DEBT"
+      );
+      expect(mirroredDebtB).toBeDefined();
+      expect(mirroredDebtB?.walletId).toBeNull();
+      expect(mirroredDebtB?.linkedTransactionId).toBeTruthy();
+      const debtIdB = mirroredDebtB?.id ?? "";
+      const recIdA = mirroredDebtB?.linkedTransactionId ?? "";
+
+      // B marks paid (1st time -> A rejects)
+      await pageB.goto("/friends", { waitUntil: "networkidle" });
+      await expect(
+        pageB.getByTestId("friends-unsettled-section")
+      ).toBeVisible();
+      await pageB.getByTestId(`friends-mark-paid-btn-${debtIdB}`).click();
+      await expect(pageB.getByTestId("settle-modal")).toBeVisible();
+      await selectStickerOption(pageB, "settle-wallet-select", walletTunaiB.id);
+      await pageB.getByTestId("settle-mark-paid-submit-btn").click();
+      await expect(pageB.getByTestId("settle-modal")).toBeHidden();
+
+      // A loads /friends -> sees pending banner & captures screenshot 05
+      await pageA.reload({ waitUntil: "networkidle" });
+      const pendingBanner = pageA.getByTestId(
+        "friends-pending-confirmations-banner"
+      );
+      await expect(pendingBanner).toBeVisible();
+      await expect(
+        pageA.getByTestId(`friends-pending-item-${recIdA}`)
+      ).toContainText("Talangan Makan Siang Teman");
+      // Verify Dompet Penerima label contrast fix (#111111 on white card)
+      const labelColor = await pageA
+        .locator(`label[for="friends-confirm-wallet-${recIdA}"]`)
+        .evaluate((el) => getComputedStyle(el).color);
+      expect(labelColor).toBe("rgb(17, 17, 17)");
+      await captureV4Screenshot(pageA, "05-friends-pending-banner.png", false);
+
+      // A clicks REJECT -> balances unchanged & banner gone
+      await pageA.getByTestId(`friends-reject-confirm-btn-${recIdA}`).click();
+      await expect(
+        pageA.getByTestId(`friends-pending-item-${recIdA}`)
+      ).toHaveCount(0);
+      expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+        tunaiABeforeFriend - 35_000
+      );
+      expect((await findWalletByName(pageB, "Tunai")).balance).toBe(
+        tunaiBBeforeFriend
+      );
+      clickThroughLog.push(
+        "friends-reject-confirm-btn -> rejected settlement, zero wallet delta"
+      );
+
+      // B marks paid (2nd time -> A confirms with Tunai!)
+      await pageB.reload({ waitUntil: "networkidle" });
+      await pageB.getByTestId(`friends-mark-paid-btn-${debtIdB}`).click();
+      await expect(pageB.getByTestId("settle-modal")).toBeVisible();
+      await selectStickerOption(pageB, "settle-wallet-select", walletTunaiB.id);
+      await pageB.getByTestId("settle-mark-paid-submit-btn").click();
+      await expect(pageB.getByTestId("settle-modal")).toBeHidden();
+
+      await pageA.reload({ waitUntil: "networkidle" });
+      await expect(
+        pageA.getByTestId(`friends-pending-item-${recIdA}`)
+      ).toBeVisible();
+      await selectStickerOption(
+        pageA,
+        `friends-confirm-wallet-${recIdA}`,
+        walletTunaiAId
+      );
+      await pageA.getByTestId(`friends-confirm-receive-btn-${recIdA}`).click();
+      await expect(
+        pageA.getByTestId(`friends-pending-item-${recIdA}`)
+      ).toHaveCount(0);
+
+      // Verify BOTH wallets updated properly & status is SETTLED (Lunas)
+      await expect
+        .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
+        .toBe(tunaiABeforeFriend);
+      await expect
+        .poll(async () => (await findWalletByName(pageB, "Tunai")).balance)
+        .toBe(tunaiBBeforeFriend - 35_000);
+
+      const verifyTxARes = await pageA.request.get(
+        `/api/transactions?month=${currentMonth}&search=Talangan%20Makan%20Siang%20Teman`
+      );
+      const verifyTxAJson = (await verifyTxARes.json()) as {
+        transactions: Array<{ debtStatus: string; description: string }>;
+      };
+      expect(verifyTxAJson.transactions[0]?.debtStatus).toBe("SETTLED");
+      clickThroughLog.push(
+        "friends-confirm-receive-btn -> settled 2-way, A +35k, B -35k, status SETTLED"
+      );
+
+      console.log(`V4_SERVER_TIMING_JSON:${JSON.stringify(v4Timings)}`);
+      console.log(`V4_CLICK_THROUGH_JSON:${JSON.stringify(clickThroughLog)}`);
+
+      expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+      expect(
+        tracker.serverErrors,
+        "Unexpected HTTP 5xx responses detected"
+      ).toEqual([]);
+    });
+
+    test("Journey 10: Whole-UI Multi-Viewport Audit (320, 390, 768, 1440), Skip Link, Empty Dashboard & Mobile Screenshots", async ({
+      browser,
+    }) => {
+      // 10a. Capture fresh empty dashboard screenshot (User D)
+      const emptyCtx = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const emptyPage = await emptyCtx.newPage();
+      attachErrorTrackers(emptyPage, "UserD-Empty", tracker);
+      await registerUser(emptyPage, {
+        name: "Dina Kartika",
+        email: `dina.${runId}@uangku.test`,
+        password: "PasswordDina123!",
+      });
+      await expect(
+        emptyPage.getByTestId("dashboard-empty-voice-btn")
+      ).toBeVisible();
+      await expect(
+        emptyPage.getByTestId("dashboard-empty-receipt-btn")
+      ).toBeVisible();
+      await expect(
+        emptyPage.getByTestId("dashboard-empty-manual-btn")
+      ).toBeVisible();
+      await captureV4Screenshot(
+        emptyPage,
+        "06-dashboard-empty-or-mobile.png",
+        true
+      );
+      await emptyCtx.close();
+
+      // 10b. Verify Skip Link keyboard flow on /dashboard
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+      await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+      await pageA.keyboard.press("Tab");
+      const focusedText = await pageA.evaluate(() =>
+        document.activeElement?.textContent?.trim()
+      );
+      expect(focusedText).toContain("Lewati ke konten utama");
+      await pageA.keyboard.press("Enter");
+      const activeId = await pageA.evaluate(() => document.activeElement?.id);
+      expect(activeId).toBe("main-content");
+
+      // 10c. Audit ALL public & authenticated routes across 320, 390, 768, 1440
+      const viewports = [
+        { label: "320x744", width: 320, height: 744 },
+        { label: "390x844", width: 390, height: 844 },
+        { label: "768x1024", width: 768, height: 1024 },
+        { label: "1440x900", width: 1440, height: 900 },
+      ] as const;
+
+      const publicRoutes = [
+        "/",
+        "/login",
+        "/register",
+        "/forgot-password",
+        "/reset-password",
+      ] as const;
+      const authRoutes = [
+        "/dashboard",
+        "/transactions",
+        "/wallets",
+        "/friends",
+        "/couple",
+        "/settings",
+      ] as const;
+
+      const auditRows: Awaited<ReturnType<typeof auditPageMetrics>>[] = [];
+
+      const pubCtx = await browser.newContext({
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const pubPage = await pubCtx.newPage();
+      attachErrorTrackers(pubPage, "AuditPublic", tracker);
+
+      await viewports.reduce(async (vpChain, vp) => {
+        await vpChain;
+        await pubPage.setViewportSize({ width: vp.width, height: vp.height });
+        await publicRoutes.reduce(async (rChain, route) => {
+          await rChain;
+          await pubPage.goto(route, { waitUntil: "networkidle" });
+          auditRows.push(await auditPageMetrics(pubPage, route, vp.label));
+        }, Promise.resolve());
+
+        await pageA.setViewportSize({ width: vp.width, height: vp.height });
+        await authRoutes.reduce(async (rChain, route) => {
+          await rChain;
+          await pageA.goto(route, { waitUntil: "networkidle" });
+          auditRows.push(await auditPageMetrics(pageA, route, vp.label));
+          if (vp.width === 390 && route === "/wallets") {
+            await pageA
+              .getByTestId("recurring-section")
+              .scrollIntoViewIfNeeded();
+            await captureV4Screenshot(
+              pageA,
+              "07-mobile-390-friends-or-wallets.png",
+              false
+            );
+          }
+        }, Promise.resolve());
+      }, Promise.resolve());
+
+      await pubCtx.close();
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+
+      console.log(`WHOLE_UI_AUDIT_JSON:${JSON.stringify(auditRows)}`);
+
+      // Hard assertions for zero overflow, zero em dashes, zero native selects/dates, single h1
+      const overflows = auditRows.filter((r) => r.scrollWidth > r.innerWidth);
+      const emDashes = auditRows.filter((r) => r.emDashCount > 0);
+      const badH1 = auditRows.filter((r) => r.h1Count !== 1);
+      const skippedHeadings = auditRows.filter(
+        (r) => r.headingSkips.length > 0
+      );
+      const noNameBtns = auditRows.filter((r) => r.buttonNoNameCount > 0);
+      const noAltImgs = auditRows.filter((r) => r.imgNoAltCount > 0);
+      const nativeControls = auditRows.filter(
+        (r) => r.nativeSelectCount > 0 || r.nativeDateCount > 0
+      );
+
+      expect(overflows, `Overflows: ${JSON.stringify(overflows)}`).toEqual([]);
+      expect(emDashes, `Em dashes: ${JSON.stringify(emDashes)}`).toEqual([]);
+      expect(badH1, `Bad h1 count: ${JSON.stringify(badH1)}`).toEqual([]);
+      expect(
+        skippedHeadings,
+        `Skipped headings: ${JSON.stringify(skippedHeadings)}`
+      ).toEqual([]);
+      expect(
+        noNameBtns,
+        `Unnamed controls: ${JSON.stringify(noNameBtns)}`
+      ).toEqual([]);
+      expect(
+        noAltImgs,
+        `Images missing alt: ${JSON.stringify(noAltImgs)}`
+      ).toEqual([]);
+      expect(
+        nativeControls,
+        `Native selects/dates: ${JSON.stringify(nativeControls)}`
+      ).toEqual([]);
 
       expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
       expect(
