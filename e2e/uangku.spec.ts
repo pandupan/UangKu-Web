@@ -102,6 +102,10 @@ const QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || "";
 const V3_SCREENSHOT_DIR = process.env.V3_SCREENSHOT_DIR || "";
 const V4_SCREENSHOT_DIR = process.env.V4_SCREENSHOT_DIR || "";
 const V5_SCREENSHOT_DIR = process.env.V5_SCREENSHOT_DIR || "";
+const V6_SCREENSHOT_DIR = process.env.V6_SCREENSHOT_DIR || "";
+const SERVER_TIMING_TOTAL_REGEX = /total;dur=(?<dur>\d+(?:\.\d+)?)/iu;
+const DASHBOARD_PATH_REGEX = /\/dashboard$/u;
+const TRANSACTIONS_PATH_REGEX = /\/transactions/u;
 
 function getTodayWibYmd(): string {
   const formatted = new Intl.DateTimeFormat("en-CA", {
@@ -268,6 +272,99 @@ async function captureV5Screenshot(
     path: path.join(V5_SCREENSHOT_DIR, filename),
     fullPage,
   });
+}
+
+async function captureV6Screenshot(
+  page: Page,
+  filename: string,
+  options?: {
+    clip?: { height: number; width: number; x: number; y: number };
+    fullPage?: boolean;
+  }
+): Promise<void> {
+  if (!V6_SCREENSHOT_DIR) {
+    return;
+  }
+  mkdirSync(V6_SCREENSHOT_DIR, { recursive: true });
+  if (options?.fullPage) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(550);
+  await page.screenshot({
+    path: path.join(V6_SCREENSHOT_DIR, filename),
+    fullPage: options?.fullPage ?? false,
+    clip: options?.clip,
+  });
+}
+
+function parseServerTimingTotalMs(header: string | null): number | null {
+  if (!header) {
+    return null;
+  }
+  const match = SERVER_TIMING_TOTAL_REGEX.exec(header);
+  if (!match?.groups?.dur) {
+    return null;
+  }
+  const value = Number.parseFloat(match.groups.dur);
+  return Number.isFinite(value) ? value : null;
+}
+
+function summarizeMs(values: readonly number[]): {
+  count: number;
+  max: number;
+  median: number;
+  min: number;
+} {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (sorted.length === 0) {
+    return { count: 0, min: 0, median: 0, max: 0 };
+  }
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? (sorted[mid] ?? 0)
+      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  return {
+    count: sorted.length,
+    min: Number((sorted[0] ?? 0).toFixed(1)),
+    median: Number(median.toFixed(1)),
+    max: Number((sorted.at(-1) ?? 0).toFixed(1)),
+  };
+}
+
+function assertSecurityHeaders(
+  headers: Record<string, string>,
+  label: string,
+  requirePrivateNoStore = false
+): void {
+  expect(
+    headers["x-content-type-options"],
+    `[${label}] Missing x-content-type-options: nosniff`
+  ).toBe("nosniff");
+  expect(
+    headers["x-frame-options"],
+    `[${label}] Missing x-frame-options: DENY`
+  ).toBe("DENY");
+  expect(
+    headers["referrer-policy"],
+    `[${label}] Missing referrer-policy`
+  ).toBeTruthy();
+  expect(
+    headers["permissions-policy"],
+    `[${label}] Missing permissions-policy`
+  ).toBeTruthy();
+  if (requirePrivateNoStore) {
+    const cacheControl = headers["cache-control"];
+    expect(
+      cacheControl,
+      `[${label}] Expected private, no-store cache-control, got "${cacheControl}"`
+    ).toContain("private");
+    expect(
+      cacheControl,
+      `[${label}] Expected private, no-store cache-control, got "${cacheControl}"`
+    ).toContain("no-store");
+  }
 }
 
 async function generateThermalReceiptPngBuffer(
@@ -3783,5 +3880,696 @@ test.describe
         tracker.serverErrors,
         "Unexpected HTTP 5xx responses detected"
       ).toEqual([]);
+    });
+
+    test("Journey 12: v6 QA — Centered Checkmark, KPI Drill-Down, Voice Guardrail, Security Negative Checks & Stress Test", async ({
+      browser,
+    }) => {
+      const anonCtx = await browser.newContext({
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const strangerCtx = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        locale: "id-ID",
+        timezoneId: "Asia/Jakarta",
+      });
+      const pageE = await strangerCtx.newPage();
+      attachErrorTrackers(pageE, "UserE-Stranger", tracker);
+
+      try {
+        // 12a. Centered download checkmark inside ExportModal PDF toast
+        await pageA.setViewportSize({ width: 1440, height: 900 });
+        await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+        await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+
+        await pageA.getByTestId("open-export-btn").click();
+        await expect(pageA.getByTestId("export-modal")).toBeVisible();
+        await pageA.getByTestId("export-format-pdf").click();
+
+        const exportPromise = pageA.waitForResponse(
+          (res) =>
+            res.url().includes("/api/export") &&
+            res.request().method() === "GET"
+        );
+        await pageA.getByTestId("export-download-btn").click();
+        const exportRes = await exportPromise;
+        expect(exportRes.status()).toBe(200);
+
+        const checkBadge = pageA.locator(".t-success-check").first();
+        await expect(checkBadge).toBeVisible();
+        await pageA.waitForTimeout(550);
+
+        const checkMetrics = await checkBadge.evaluate((badge) => {
+          const svg = badge.querySelector("svg");
+          if (!svg) {
+            return null;
+          }
+          const badgeRect = badge.getBoundingClientRect();
+          const svgRect = svg.getBoundingClientRect();
+          const toastEl = badge.closest('[role="status"]');
+          const toastRect = toastEl?.getBoundingClientRect() ?? badgeRect;
+          const badgeCx = badgeRect.left + badgeRect.width / 2;
+          const badgeCy = badgeRect.top + badgeRect.height / 2;
+          const svgCx = svgRect.left + svgRect.width / 2;
+          const svgCy = svgRect.top + svgRect.height / 2;
+          return {
+            display: getComputedStyle(badge).display,
+            badge: {
+              x: badgeRect.left,
+              y: badgeRect.top,
+              w: badgeRect.width,
+              h: badgeRect.height,
+            },
+            svg: {
+              x: svgRect.left,
+              y: svgRect.top,
+              w: svgRect.width,
+              h: svgRect.height,
+            },
+            dx: Number((svgCx - badgeCx).toFixed(3)),
+            dy: Number((svgCy - badgeCy).toFixed(3)),
+            clip: {
+              x: Math.max(0, Math.floor(toastRect.left - 16)),
+              y: Math.max(0, Math.floor(toastRect.top - 16)),
+              width: Math.min(
+                window.innerWidth -
+                  Math.max(0, Math.floor(toastRect.left - 16)),
+                Math.ceil(toastRect.width + 32)
+              ),
+              height: Math.min(
+                window.innerHeight -
+                  Math.max(0, Math.floor(toastRect.top - 16)),
+                Math.ceil(toastRect.height + 32)
+              ),
+            },
+          };
+        });
+        expect(
+          checkMetrics,
+          "Missing .t-success-check child <svg>"
+        ).not.toBeNull();
+        expect(["flex", "inline-flex"]).toContain(checkMetrics?.display);
+        expect(Math.abs(checkMetrics?.dx ?? 99)).toBeLessThanOrEqual(1.0);
+        expect(Math.abs(checkMetrics?.dy ?? 99)).toBeLessThanOrEqual(1.0);
+        await captureV6Screenshot(pageA, "01-export-toast-checkmark.png", {
+          clip: checkMetrics?.clip,
+        });
+        console.log(`V6_CHECKMARK_JSON:${JSON.stringify(checkMetrics)}`);
+
+        await pageA.keyboard.press("Escape");
+        await expect(pageA.getByTestId("export-modal")).toBeHidden();
+
+        // 12b. Clickable Dashboard KPI Cards -> Filtered /transactions + Back + Reset + 390px screenshot
+        await pageA.evaluate(() => window.scrollTo(0, 0));
+        await captureV6Screenshot(pageA, "02-dashboard-kpi-cards.png");
+
+        await pageA.setViewportSize({ width: 390, height: 844 });
+        await pageA.getByTestId("kpi-card-income").evaluate((el) => {
+          const y = el.getBoundingClientRect().top + window.scrollY - 92;
+          window.scrollTo(0, Math.max(0, y));
+        });
+        await assertNoHorizontalOverflow(pageA, "Journey 12 Mobile 390 KPI");
+        await captureV6Screenshot(pageA, "05-mobile-390-dashboard-kpi.png");
+        await pageA.setViewportSize({ width: 1440, height: 900 });
+        await pageA.evaluate(() => window.scrollTo(0, 0));
+
+        // Income KPI
+        await pageA.getByTestId("kpi-card-income").click();
+        await expect(pageA).toHaveURL(TRANSACTIONS_PATH_REGEX);
+        await expect(pageA.getByTestId("transactions-page")).toBeVisible();
+        const incomeUrl = new URL(pageA.url());
+        expect(incomeUrl.searchParams.get("type")).toBe("INCOME");
+        expect(incomeUrl.searchParams.get("month")).toBe(currentMonth);
+        await expect(pageA.getByTestId("filter-pill-INCOME")).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        );
+        await expect(pageA.getByTestId("tx-reset-filters-btn")).toBeVisible();
+        await pageA.waitForLoadState("networkidle");
+        await captureV6Screenshot(pageA, "03-transactions-filtered.png");
+
+        await pageA.goBack();
+        await expect(pageA).toHaveURL(DASHBOARD_PATH_REGEX);
+        await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+
+        // Expense KPI
+        await pageA.getByTestId("kpi-card-expense").click();
+        await expect(pageA).toHaveURL(TRANSACTIONS_PATH_REGEX);
+        const expenseUrl = new URL(pageA.url());
+        expect(expenseUrl.searchParams.get("type")).toBe("EXPENSE");
+        expect(expenseUrl.searchParams.get("month")).toBe(currentMonth);
+        await expect(pageA.getByTestId("filter-pill-EXPENSE")).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        );
+        await pageA.goBack();
+        await expect(pageA).toHaveURL(DASHBOARD_PATH_REGEX);
+
+        // Receivable KPI
+        await pageA.getByTestId("kpi-card-receivable").click();
+        await expect(pageA).toHaveURL(TRANSACTIONS_PATH_REGEX);
+        const recUrl = new URL(pageA.url());
+        expect(recUrl.searchParams.get("type")).toBe("RECEIVABLE");
+        await expect(
+          pageA.getByTestId("filter-pill-RECEIVABLE")
+        ).toHaveAttribute("aria-pressed", "true");
+        await pageA.goBack();
+        await expect(pageA).toHaveURL(DASHBOARD_PATH_REGEX);
+
+        // Debt KPI + Reset Filters button
+        await pageA.getByTestId("kpi-card-debt").click();
+        await expect(pageA).toHaveURL(TRANSACTIONS_PATH_REGEX);
+        const debtUrl = new URL(pageA.url());
+        expect(debtUrl.searchParams.get("type")).toBe("DEBT");
+        await expect(pageA.getByTestId("filter-pill-DEBT")).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        );
+        await pageA.getByTestId("tx-reset-filters-btn").click();
+        await expect(pageA.getByTestId("filter-pill-ALL")).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        );
+        await expect
+          .poll(() => new URL(pageA.url()).searchParams.get("type"))
+          .toBeNull();
+
+        // 12c. Out-of-Context Voice Note Guardrail
+        await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+        await openFabAction(pageA, "voice");
+        await expect(pageA.getByTestId("voice-modal")).toBeVisible();
+
+        await pageA
+          .getByTestId("voice-transcript-input")
+          .fill("buatkan resep kue bolu pandan enak");
+        const guardPromise = pageA.waitForResponse(
+          (res) =>
+            res.url().includes("/api/voice/categorize") &&
+            res.request().method() === "POST"
+        );
+        await pageA.getByTestId("voice-categorize-btn").click();
+        const guardRes = await guardPromise;
+        expect(guardRes.status()).toBe(200);
+        const guardJson = (await guardRes.json()) as {
+          categoryDrafts?: unknown[];
+          drafts: unknown[];
+          isOutOfContext?: boolean;
+          model: string;
+          summary: string;
+          walletDrafts?: unknown[];
+        };
+        expect(guardJson.isOutOfContext).toBe(true);
+        expect(guardJson.model).toBe("local-guard");
+        expect(guardJson.drafts).toEqual([]);
+        expect(guardJson.walletDrafts ?? []).toEqual([]);
+        expect(guardJson.categoryDrafts ?? []).toEqual([]);
+
+        const banner = pageA.getByTestId("voice-out-of-context-banner");
+        await expect(banner).toBeVisible();
+        await expect(banner).not.toContainText("\u2014");
+        await assertNoVoiceTechnicalJargon(pageA, "Journey 12 OutOfContext");
+        await banner.scrollIntoViewIfNeeded();
+        await captureV6Screenshot(pageA, "04-voice-out-of-context-banner.png");
+
+        // Recovery chip clears banner and fills input
+        await pageA.getByTestId("voice-out-of-context-chip-0").click();
+        await expect(banner).toBeHidden();
+        const chipFilledValue = await pageA
+          .getByTestId("voice-transcript-input")
+          .inputValue();
+        expect(chipFilledValue.length).toBeGreaterThan(5);
+
+        // Non-false-positive financial utterance succeeds without blocking
+        await pageA
+          .getByTestId("voice-transcript-input")
+          .fill("beli bahan kue 75rb pakai Tunai");
+        const financePromise = pageA.waitForResponse(
+          (res) =>
+            res.url().includes("/api/voice/categorize") &&
+            res.request().method() === "POST",
+          { timeout: 60_000 }
+        );
+        await pageA.getByTestId("voice-categorize-btn").click();
+        const financeRes = await financePromise;
+        expect(financeRes.status()).toBe(200);
+        const financeJson = (await financeRes.json()) as {
+          drafts: Array<{ amount: number }>;
+          isOutOfContext?: boolean;
+          model: string;
+        };
+        expect(financeJson.isOutOfContext).not.toBe(true);
+        expect(financeJson.drafts.length).toBeGreaterThanOrEqual(1);
+        await expect(banner).toBeHidden();
+        console.log(
+          `V6_VOICE_GUARD_JSON:${JSON.stringify({
+            blockedModel: guardJson.model,
+            blockedFlag: guardJson.isOutOfContext,
+            financeModel: financeJson.model,
+            financeDraftCount: financeJson.drafts.length,
+          })}`
+        );
+
+        await pageA.getByTestId("voice-close-btn").click();
+        await expect(pageA.getByTestId("voice-modal")).toBeHidden();
+
+        // 12d. Security Negative Checks (live local Worker)
+        // Unauthenticated checks
+        const unauthFileRes = await anonCtx.request.get(
+          "/api/files/avatars/x/y.png"
+        );
+        expect(unauthFileRes.status()).toBe(401);
+
+        const unauthHealthRes = await anonCtx.request.get("/api/health");
+        expect(unauthHealthRes.status()).toBe(200);
+        assertSecurityHeaders(unauthHealthRes.headers(), "GET /api/health");
+        const unauthHealthJson = (await unauthHealthRes.json()) as {
+          userCount?: number;
+        };
+        expect(unauthHealthJson.userCount).toBeUndefined();
+
+        // Disguised HTML/JS and SVG uploads must be rejected (400/415)
+        const spoofJsRes = await pageA.request.post("/api/files/upload", {
+          multipart: {
+            folder: "receipts",
+            file: {
+              name: "evil.png",
+              mimeType: "image/png",
+              buffer: Buffer.from("<script>alert(1)</script>"),
+            },
+          },
+        });
+        expect([400, 415]).toContain(spoofJsRes.status());
+
+        const spoofSvgRes = await pageA.request.post("/api/files/upload", {
+          multipart: {
+            folder: "receipts",
+            file: {
+              name: "evil-svg.png",
+              mimeType: "image/png",
+              buffer: Buffer.from("<svg><script></script></svg>"),
+            },
+          },
+        });
+        expect([400, 415]).toContain(spoofSvgRes.status());
+
+        // Upload valid private receipt as User A
+        const uploadReceiptRes = await pageA.request.post("/api/files/upload", {
+          multipart: {
+            folder: "receipts",
+            file: {
+              name: "qa-v6-private.png",
+              mimeType: "image/png",
+              buffer: SAMPLE_PNG_BUFFER,
+            },
+          },
+        });
+        expect(uploadReceiptRes.status()).toBe(201);
+        const uploadedReceipt = (await uploadReceiptRes.json()) as {
+          key: string;
+          url: string;
+        };
+        const ownerFileRes = await pageA.request.get(uploadedReceipt.url);
+        expect(ownerFileRes.status()).toBe(200);
+        expect(ownerFileRes.headers()["content-type"]).toContain("image/png");
+        expect(ownerFileRes.headers()["x-content-type-options"]).toBe(
+          "nosniff"
+        );
+        expect(ownerFileRes.headers()["content-security-policy"]).toContain(
+          "sandbox"
+        );
+        expect(ownerFileRes.headers()["x-storage-backend"]).toBeUndefined();
+
+        // Register isolated User E (no couple link, no friendship with User A)
+        const userE = {
+          name: "Raka Mahendra",
+          email: `raka.${runId}@uangku.test`,
+          password: "PasswordRaka123!",
+        };
+        await registerUser(pageE, userE);
+        const [profileARes, profileBRes, profileERes] = await Promise.all([
+          pageA.request.get("/api/profile"),
+          pageB.request.get("/api/profile"),
+          pageE.request.get("/api/profile"),
+        ]);
+        const userAId = ((await profileARes.json()) as { user: { id: string } })
+          .user.id;
+        const userBId = ((await profileBRes.json()) as { user: { id: string } })
+          .user.id;
+        const userEId = ((await profileERes.json()) as { user: { id: string } })
+          .user.id;
+        const walletTunaiE = await findWalletByName(pageE, "Tunai");
+
+        // Cross-user file reads must be 403 (both stranger E and partner B for unattached private receipt)
+        const strangerFileRes = await pageE.request.get(uploadedReceipt.url);
+        expect(strangerFileRes.status()).toBe(403);
+        const partnerPrivateFileRes = await pageB.request.get(
+          uploadedReceipt.url
+        );
+        expect(partnerPrivateFileRes.status()).toBe(403);
+
+        // Cross-user fabricated POST /api/transactions/restore with User A's walletId -> 403
+        const tunaiABeforeExploit = (await findWalletByName(pageA, "Tunai"))
+          .balance;
+        const exploitRestoreRes = await pageE.request.post(
+          "/api/transactions/restore",
+          {
+            data: {
+              snapshot: [
+                {
+                  id: `fake-restore-${runId}`,
+                  userId: userEId,
+                  walletId: walletTunaiAId,
+                  type: "INCOME",
+                  amount: 999_999,
+                  description: "Exploit Restore Test",
+                  date: todayWib,
+                },
+              ],
+            },
+          }
+        );
+        expect(exploitRestoreRes.status()).toBe(403);
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiABeforeExploit
+        );
+
+        // Cross-user foreign receiptKey on POST /api/transactions -> 403
+        const foreignReceiptTxRes = await pageE.request.post(
+          "/api/transactions",
+          {
+            data: {
+              type: "EXPENSE",
+              amount: 10_000,
+              description: "Foreign Receipt Attempt",
+              date: todayWib,
+              walletId: walletTunaiE.id,
+              receiptKey: `receipts/${userAId}/fake.png`,
+            },
+          }
+        );
+        expect(foreignReceiptTxRes.status()).toBe(403);
+
+        // CSV formula injection neutralization + cleanup
+        const csvCreateRes = await pageA.request.post("/api/transactions", {
+          data: {
+            type: "EXPENSE",
+            amount: 1234,
+            description: "=1+1",
+            date: todayWib,
+            walletId: walletTunaiAId,
+          },
+        });
+        expect(csvCreateRes.status()).toBe(201);
+        const csvTxId = (
+          (await csvCreateRes.json()) as { transactions: Array<{ id: string }> }
+        ).transactions[0]?.id;
+        expect(csvTxId).toBeTruthy();
+
+        const csvExportRes = await pageA.request.get(
+          "/api/export?scope=all&dataScope=all&format=csv"
+        );
+        expect(csvExportRes.status()).toBe(200);
+        const csvBody = await csvExportRes.text();
+        expect(csvBody).toContain("'=1+1");
+        assertSecurityHeaders(
+          csvExportRes.headers(),
+          "GET /api/export?format=csv",
+          true
+        );
+
+        const csvDelRes = await pageA.request.delete(
+          `/api/transactions/${csvTxId}`
+        );
+        expect(csvDelRes.status()).toBe(200);
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiABeforeExploit
+        );
+
+        // Baseline security headers + private, no-store on core API endpoints
+        const [dashHdrRes, txHdrRes, walletHdrRes] = await Promise.all([
+          pageA.request.get(`/api/dashboard?month=${currentMonth}`),
+          pageA.request.get(`/api/transactions?month=${currentMonth}`),
+          pageA.request.get("/api/wallets"),
+        ]);
+        expect(dashHdrRes.status()).toBe(200);
+        expect(txHdrRes.status()).toBe(200);
+        expect(walletHdrRes.status()).toBe(200);
+        assertSecurityHeaders(dashHdrRes.headers(), "GET /api/dashboard", true);
+        assertSecurityHeaders(
+          txHdrRes.headers(),
+          "GET /api/transactions",
+          true
+        );
+        assertSecurityHeaders(walletHdrRes.headers(), "GET /api/wallets", true);
+
+        // GET /api/transactions?friendId=<id> strictly scoped to caller user.id
+        const friendTxARes = await pageA.request.get(
+          `/api/transactions?friendId=${encodeURIComponent(userBId)}`
+        );
+        expect(friendTxARes.status()).toBe(200);
+        const friendTxAJson = (await friendTxARes.json()) as {
+          transactions: Array<{ counterpartyUserId: string | null }>;
+        };
+        expect(friendTxAJson.transactions.length).toBeGreaterThanOrEqual(1);
+        for (const tx of friendTxAJson.transactions) {
+          expect(tx.counterpartyUserId).toBe(userBId);
+        }
+
+        const friendTxERes = await pageE.request.get(
+          `/api/transactions?friendId=${encodeURIComponent(userBId)}`
+        );
+        expect(friendTxERes.status()).toBe(200);
+        const friendTxEJson = (await friendTxERes.json()) as {
+          transactions: unknown[];
+        };
+        expect(friendTxEJson.transactions).toEqual([]);
+
+        // 12e. Stress Test + Complete Cleanup
+        // Concurrent burst: 10 parallel dashboard + 10 parallel transactions
+        const dashBurst = await Promise.all(
+          Array.from({ length: 10 }, async () => {
+            const t0 = performance.now();
+            const res = await pageA.request.get(
+              `/api/dashboard?month=${currentMonth}`
+            );
+            await res.body();
+            return {
+              status: res.status(),
+              wallMs: Number((performance.now() - t0).toFixed(1)),
+              serverTimingMs: parseServerTimingTotalMs(
+                res.headers()["server-timing"] ?? null
+              ),
+            };
+          })
+        );
+        const txBurst = await Promise.all(
+          Array.from({ length: 10 }, async () => {
+            const t0 = performance.now();
+            const res = await pageA.request.get(
+              `/api/transactions?month=${currentMonth}`
+            );
+            await res.body();
+            return {
+              status: res.status(),
+              wallMs: Number((performance.now() - t0).toFixed(1)),
+              serverTimingMs: parseServerTimingTotalMs(
+                res.headers()["server-timing"] ?? null
+              ),
+            };
+          })
+        );
+        expect(dashBurst.every((r) => r.status === 200)).toBe(true);
+        expect(txBurst.every((r) => r.status === 200)).toBe(true);
+
+        const burstStats = {
+          dashboardServerTimingMs: summarizeMs(
+            dashBurst
+              .map((r) => r.serverTimingMs)
+              .filter((v): v is number => v !== null)
+          ),
+          dashboardWallMs: summarizeMs(dashBurst.map((r) => r.wallMs)),
+          transactionsServerTimingMs: summarizeMs(
+            txBurst
+              .map((r) => r.serverTimingMs)
+              .filter((v): v is number => v !== null)
+          ),
+          transactionsWallMs: summarizeMs(txBurst.map((r) => r.wallMs)),
+        };
+        console.log(`V6_BURST_STATS_JSON:${JSON.stringify(burstStats)}`);
+
+        // Concurrent double-POST /api/transactions/restore (5 parallel calls)
+        const tunaiBeforeRace = (await findWalletByName(pageA, "Tunai"))
+          .balance;
+        const raceCreateRes = await pageA.request.post("/api/transactions", {
+          data: {
+            type: "EXPENSE",
+            amount: 25_000,
+            description: `QA Race Restore ${runId}`,
+            date: todayWib,
+            walletId: walletTunaiAId,
+          },
+        });
+        expect(raceCreateRes.status()).toBe(201);
+        const raceTxId = (
+          (await raceCreateRes.json()) as {
+            transactions: Array<{ id: string }>;
+          }
+        ).transactions[0]?.id as string;
+        const raceDelRes = await pageA.request.delete(
+          `/api/transactions/${raceTxId}`
+        );
+        expect(raceDelRes.status()).toBe(200);
+        const raceDelJson = (await raceDelRes.json()) as {
+          undoSnapshot: unknown[];
+        };
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeRace
+        );
+
+        const raceResults = await Promise.all(
+          Array.from({ length: 5 }, async () => {
+            const res = await pageA.request.post("/api/transactions/restore", {
+              data: { snapshot: raceDelJson.undoSnapshot },
+            });
+            expect(res.status()).toBe(200);
+            return (await res.json()) as { restoredCount: number };
+          })
+        );
+        const totalRestored = raceResults.reduce(
+          (sum, r) => sum + r.restoredCount,
+          0
+        );
+        expect(totalRestored).toBe(1);
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeRace - 25_000
+        );
+
+        // Repeat 5 parallel restores against the now-existing row -> all 0, zero delta
+        const existingRaceResults = await Promise.all(
+          Array.from({ length: 5 }, async () => {
+            const res = await pageA.request.post("/api/transactions/restore", {
+              data: { snapshot: raceDelJson.undoSnapshot },
+            });
+            expect(res.status()).toBe(200);
+            return (await res.json()) as { restoredCount: number };
+          })
+        );
+        expect(
+          existingRaceResults.reduce((sum, r) => sum + r.restoredCount, 0)
+        ).toBe(0);
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeRace - 25_000
+        );
+
+        const raceCleanupRes = await pageA.request.delete(
+          `/api/transactions/${raceTxId}`
+        );
+        expect(raceCleanupRes.status()).toBe(200);
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeRace
+        );
+
+        // Rapid 5 synthetic transactions create -> verify wallet math -> delete all 5 -> verify exact balance
+        const synthMarker = `QA-SYNTH-${runId}`;
+        const synthSpecs = [
+          { type: "EXPENSE", amount: 11_000 },
+          { type: "EXPENSE", amount: 22_000 },
+          { type: "INCOME", amount: 50_000 },
+          { type: "EXPENSE", amount: 7500 },
+          { type: "INCOME", amount: 12_500 },
+        ] as const;
+        const expectedDelta = 50_000 + 12_500 - 11_000 - 22_000 - 7500; // +22_000
+        const tunaiBeforeSynth = (await findWalletByName(pageA, "Tunai"))
+          .balance;
+
+        const synthIds = await synthSpecs.reduce(
+          async (accPromise, spec, idx) => {
+            const acc = await accPromise;
+            const res = await pageA.request.post("/api/transactions", {
+              data: {
+                type: spec.type,
+                amount: spec.amount,
+                description: `${synthMarker}-${idx + 1}`,
+                date: todayWib,
+                walletId: walletTunaiAId,
+              },
+            });
+            expect(res.status()).toBe(201);
+            const json = (await res.json()) as {
+              transactions: Array<{ id: string }>;
+            };
+            const id = json.transactions[0]?.id;
+            expect(id).toBeTruthy();
+            return [...acc, id as string];
+          },
+          Promise.resolve<string[]>([])
+        );
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeSynth + expectedDelta
+        );
+
+        await synthIds.reduce(async (chain, id) => {
+          await chain;
+          const delRes = await pageA.request.delete(`/api/transactions/${id}`);
+          expect(delRes.status()).toBe(200);
+        }, Promise.resolve());
+        expect((await findWalletByName(pageA, "Tunai")).balance).toBe(
+          tunaiBeforeSynth
+        );
+
+        const leftoverRes = await pageA.request.get(
+          `/api/transactions?search=${encodeURIComponent(synthMarker)}`
+        );
+        expect(leftoverRes.status()).toBe(200);
+        const leftoverJson = (await leftoverRes.json()) as {
+          transactions: unknown[];
+        };
+        expect(leftoverJson.transactions).toEqual([]);
+
+        // Rate-limit burst check at the END on dedicated User E: POST /api/reports/send-recap (limit 5/min)
+        const rateStatuses: Array<{
+          retryAfter: string | null;
+          status: number;
+        }> = [];
+        await Array.from({ length: 8 }).reduce(async (chain) => {
+          await chain;
+          if (rateStatuses.some((entry) => entry.status === 429)) {
+            return;
+          }
+          const res = await pageE.request.post("/api/reports/send-recap", {
+            data: { period: "weekly" },
+          });
+          rateStatuses.push({
+            status: res.status(),
+            retryAfter: res.headers()["retry-after"] ?? null,
+          });
+        }, Promise.resolve());
+
+        const hit429 = rateStatuses.find((entry) => entry.status === 429);
+        expect(
+          hit429,
+          `Expected 429 on send-recap burst, got ${JSON.stringify(rateStatuses)}`
+        ).toBeDefined();
+        expect(Number.parseInt(hit429?.retryAfter ?? "0", 10)).toBeGreaterThan(
+          0
+        );
+        console.log(
+          `V6_RATE_LIMIT_JSON:${JSON.stringify({
+            attempts: rateStatuses,
+            hitAtAttempt:
+              rateStatuses.findIndex((entry) => entry.status === 429) + 1,
+          })}`
+        );
+
+        expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+        expect(
+          tracker.serverErrors,
+          "Unexpected HTTP 5xx responses detected"
+        ).toEqual([]);
+      } finally {
+        await anonCtx.close();
+        await strangerCtx.close();
+      }
     });
   });
