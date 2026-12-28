@@ -68,7 +68,7 @@ function SettleModalActions({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
       <button
-        className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-sm font-bold text-[#FAF8F4]"
+        className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-sm font-bold text-[#FAF8F4]"
         disabled={submitting}
         onClick={onClose}
         type="button"
@@ -79,17 +79,17 @@ function SettleModalActions({
       {mode === "CONFIRM" ? (
         <>
           <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#E85D26] px-4 py-2 text-sm font-bold text-[#111111]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#E85D26] px-4 py-2 text-sm font-bold text-[#111111]"
             data-testid="settle-reject-btn"
             disabled={submitting}
             onClick={() => onAction("REJECT")}
             type="button"
           >
-            <XCircle aria-hidden="true" className="h-4 w-4" />
+            <XCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>Tolak</span>
           </button>
           <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
             data-testid="settle-confirm-btn"
             disabled={submitting}
             onClick={() => onAction("CONFIRM")}
@@ -98,7 +98,7 @@ function SettleModalActions({
             {submitting ? (
               <Spinner size={14} />
             ) : (
-              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+              <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
             )}
             <span>Konfirmasi Terima</span>
           </button>
@@ -107,7 +107,7 @@ function SettleModalActions({
 
       {mode === "MARK_PAID" ? (
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-bold text-[#111111]"
           data-testid="settle-mark-paid-submit-btn"
           disabled={submitting || uploading}
           onClick={() => onAction("MARK_PAID")}
@@ -116,7 +116,7 @@ function SettleModalActions({
           {submitting ? (
             <Spinner size={14} />
           ) : (
-            <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
           )}
           <span>Kirim Konfirmasi Bayar</span>
         </button>
@@ -124,7 +124,7 @@ function SettleModalActions({
 
       {mode === "SETTLE_EXTERNAL" ? (
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
           data-testid="settle-external-submit-btn"
           disabled={submitting}
           onClick={() => onAction("SETTLE_EXTERNAL")}
@@ -133,7 +133,7 @@ function SettleModalActions({
           {submitting ? (
             <Spinner size={14} />
           ) : (
-            <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
           )}
           <span>Tandai Lunas</span>
         </button>
@@ -159,22 +159,22 @@ function SettleProofUploadField({
         Foto bukti transfer (opsional)
       </span>
       {proofKey ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#111111] bg-[#161618] p-2.5">
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             {/* biome-ignore lint/performance/noImgElement: Preview of uploaded settlement proof */}
             <img
               alt="Pratinjau bukti pelunasan"
-              className="h-12 w-12 rounded-lg border border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
+              className="h-12 w-12 shrink-0 rounded-lg border border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
               height={48}
               src={getFileUrlFromKey(proofKey)}
               width={48}
             />
-            <span className="text-xs font-semibold text-[#8AE8A8]">
+            <span className="truncate text-xs font-semibold text-[#8AE8A8]">
               Foto bukti terunggah
             </span>
           </div>
           <button
-            className="rounded-full bg-[#2A2A34] px-3 py-1.5 text-xs font-bold text-[#FAF8F4]"
+            className="t-btn t-focus shrink-0 rounded-full bg-[#2A2A34] px-3 py-1.5 text-xs font-bold text-[#FAF8F4] hover:bg-[#3A3A48]"
             onClick={onClear}
             type="button"
           >
@@ -182,11 +182,14 @@ function SettleProofUploadField({
           </button>
         </div>
       ) : (
-        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4]">
+        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#FFD54F]">
           {uploading ? (
             <Spinner size={14} />
           ) : (
-            <ImagePlus aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+            <ImagePlus
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-[#FFD54F]"
+            />
           )}
           <span>{uploading ? "Mengunggah..." : "Unggah Foto Bukti"}</span>
           <input
@@ -354,11 +357,11 @@ export function SettleModal({
           </div>
           <button
             aria-label="Tutup jendela pelunasan"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 

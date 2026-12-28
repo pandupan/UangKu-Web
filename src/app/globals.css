@@ -87,18 +87,20 @@
   --blur-large: 8px;
 
   /* Menu dropdown (05-menu-dropdown) */
-  --dropdown-open-dur: 250ms;
+  --dropdown-open-dur: 220ms;
   --dropdown-close-dur: 150ms;
-  --dropdown-pre-scale: 0.97;
-  --dropdown-closing-scale: 0.99;
+  --dropdown-pre-scale: 0.96;
+  --dropdown-closing-scale: 0.98;
   --dropdown-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dropdown-close-ease: ease-out;
 
   /* Modal open / close (06-modal) */
-  --modal-open-dur: 250ms;
+  --modal-open-dur: 280ms;
   --modal-close-dur: 150ms;
-  --modal-scale: 0.96;
-  --modal-scale-close: 0.96;
+  --modal-scale: 0.98;
+  --modal-scale-close: 0.99;
   --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --modal-close-ease: ease-out;
 
   /* Success check (10-success-check) */
   --check-opacity-dur: 500ms;
@@ -157,11 +159,11 @@
   /* Button press and hover (39-button-press-and-hover) */
   --press-hover-in: 120ms;
   --press-hover-out: 200ms;
-  --press-dur: 80ms;
+  --press-dur: 150ms;
   --press-release: 150ms;
-  --press-scale: 0.97;
-  --press-icon-scale: 0.95;
-  --press-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --press-scale: 0.96;
+  --press-icon-scale: 0.96;
+  --press-ease: ease-out;
 
   /* Focus ring (41-focus-ring) */
   --focus-ring-width: 2px;
@@ -331,6 +333,7 @@ body {
   border: 2px solid var(--ink-black);
   box-shadow: var(--shadow-sticker-sm);
   transition:
+    scale var(--press-release) var(--press-ease),
     transform var(--press-release) var(--press-ease),
     box-shadow var(--press-release) var(--press-ease),
     background-color var(--press-hover-out) ease,
@@ -347,16 +350,17 @@ body {
     box-shadow: var(--shadow-sticker-md);
     transform: translate(-1px, -1px);
     transition-duration:
-      var(--press-hover-in), var(--press-hover-in), var(--press-hover-in),
-      var(--press-hover-in);
+      var(--press-release), var(--press-hover-in), var(--press-hover-in),
+      var(--press-hover-in), var(--press-hover-in);
   }
 }
 
-.sticker-btn:active:not(:disabled) {
+.sticker-btn:not(:disabled):active {
   box-shadow: 0px 0px 0px var(--ink-black);
   transform: translate(2px, 2px);
+  scale: var(--press-scale);
   transition-duration:
-    var(--press-dur), var(--press-dur), var(--press-hover-in),
+    var(--press-dur), var(--press-dur), var(--press-dur), var(--press-hover-in),
     var(--press-hover-in);
 }
 
@@ -446,7 +450,10 @@ body {
   transition:
     transform var(--dropdown-open-dur) var(--dropdown-ease),
     opacity var(--dropdown-open-dur) var(--dropdown-ease);
-  will-change: transform, opacity;
+}
+
+.t-dropdown[data-origin="top-left"] {
+  transform-origin: top left;
 }
 
 .t-dropdown[data-origin="top-right"] {
@@ -480,8 +487,8 @@ body {
   opacity: 0;
   transform: scale(var(--dropdown-closing-scale));
   transition:
-    transform var(--dropdown-close-dur) var(--dropdown-ease),
-    opacity var(--dropdown-close-dur) var(--dropdown-ease);
+    transform var(--dropdown-close-dur) var(--dropdown-close-ease),
+    opacity var(--dropdown-close-dur) var(--dropdown-close-ease);
 }
 
 /* 06: Modal open / close */
@@ -493,7 +500,6 @@ body {
   transition:
     transform var(--modal-open-dur) var(--modal-ease),
     opacity var(--modal-open-dur) var(--modal-ease);
-  will-change: transform, opacity;
 }
 
 .t-modal.is-open {
@@ -507,8 +513,8 @@ body {
   opacity: 0;
   transform: scale(var(--modal-scale-close));
   transition:
-    transform var(--modal-close-dur) var(--modal-ease),
-    opacity var(--modal-close-dur) var(--modal-ease);
+    transform var(--modal-close-dur) var(--modal-close-ease),
+    opacity var(--modal-close-dur) var(--modal-close-ease);
 }
 
 .t-modal-backdrop {
@@ -522,7 +528,7 @@ body {
 
 .t-modal-backdrop.is-closing {
   opacity: 0;
-  transition: opacity var(--modal-close-dur) var(--modal-ease);
+  transition: opacity var(--modal-close-dur) var(--modal-close-ease);
 }
 
 /* 10: Success check */
@@ -530,7 +536,6 @@ body {
   display: inline-block;
   opacity: 0;
   transform-origin: center;
-  will-change: transform, opacity, filter;
 }
 
 .t-success-check svg {
@@ -616,11 +621,14 @@ body {
   padding: 4px 12px;
   color: var(--tabs-text-muted);
   appearance: none;
-  cursor: pointer;
   background: transparent;
   border: 0;
   border-radius: 48px;
   transition: color var(--tabs-dur) var(--tabs-ease);
+}
+
+.t-tab:disabled {
+  cursor: not-allowed;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -647,7 +655,6 @@ body {
   transition:
     transform var(--tabs-dur) var(--tabs-ease),
     width var(--tabs-dur) var(--tabs-ease);
-  will-change: transform, width;
 }
 
 /* 18: Texts reveal */
@@ -660,7 +667,6 @@ body {
     opacity var(--stagger-dur) var(--stagger-ease),
     transform var(--stagger-dur) var(--stagger-ease),
     filter var(--stagger-dur) var(--stagger-ease);
-  will-change: transform, opacity, filter;
 }
 
 .t-stagger-line--2 {
@@ -705,7 +711,6 @@ body {
     rotateY(var(--tilt-ry, 0deg));
   transform-style: preserve-3d;
   transition: transform var(--tilt-return) var(--tilt-return-ease);
-  will-change: transform;
 }
 
 .t-tilt-card.is-tilting {
@@ -773,13 +778,16 @@ body {
   place-items: center;
   width: 58px;
   height: 58px;
-  cursor: pointer;
   background: transparent;
   border: 0;
   transition:
     opacity var(--morph-fade-dur) var(--morph-close-ease),
     transform var(--morph-open-dur) var(--morph-close-ease),
     filter var(--morph-fade-dur) var(--morph-close-ease);
+}
+
+.t-morph-plus:disabled {
+  cursor: not-allowed;
 }
 
 .t-morph-plus svg {
@@ -865,16 +873,16 @@ body {
   }
 }
 
-.t-press:active:not(:disabled),
-.t-btn:active:not(:disabled) {
+.t-press:not(:disabled):active,
+.t-btn:not(:disabled):active {
   scale: var(--press-scale);
   transition-duration:
     var(--press-dur), var(--press-dur), var(--press-dur), var(--press-hover-in),
     var(--press-hover-in);
 }
 
-.t-press--icon:active:not(:disabled),
-.t-btn--icon:active:not(:disabled) {
+.t-press--icon:not(:disabled):active,
+.t-btn--icon:not(:disabled):active {
   scale: var(--press-icon-scale);
 }
 
@@ -946,6 +954,24 @@ body {
   }
 }
 
+/* Subtle page enter (8px translateY + opacity fade, never hides SSR content) */
+@keyframes t-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-base));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .t-page-enter {
+    animation: t-page-enter var(--duration-fast) var(--ease-out) both;
+  }
+}
+
 /* Reduced motion guards (required for all transitions-dev primitives and Pelesir controls) */
 @media (prefers-reduced-motion: reduce) {
   .sticker-btn,
@@ -953,30 +979,62 @@ body {
   .sticker-btn:active,
   .voice-wave-bar {
     transform: none;
+    scale: none;
     transition: none;
     animation: none;
+  }
+
+  .t-page-enter {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
   }
 
   .t-dropdown,
   .t-modal,
   .t-modal-backdrop,
+  .t-morph-stack {
+    transform: none !important;
+    transition: opacity var(--duration-quick) ease-out !important;
+  }
+
+  .t-stagger-line {
+    filter: none !important;
+    transform: none !important;
+    transition: opacity var(--duration-quick) ease-out !important;
+  }
+
   .t-tabs-pill,
   .t-tab,
-  .t-stagger-line,
   .t-morph,
   .t-morph-plus,
   .t-morph-menu,
-  .t-morph-stack,
   .t-morph-icon,
   .t-row,
-  .t-row-inner,
-  .t-list-row,
-  .t-list-inner {
+  .t-list-row {
     transition: none !important;
+  }
+
+  .t-morph-icon {
+    transform: none !important;
+  }
+
+  .t-row-inner,
+  .t-list-inner {
+    translate: none !important;
+    transition: opacity var(--duration-quick) ease-out !important;
+  }
+
+  .t-row[data-new] .t-row-inner,
+  .t-list-row[data-new] .t-list-inner {
+    animation: none !important;
   }
 
   .t-success-check {
     opacity: 1;
+    filter: none !important;
+    transform: none !important;
+    translate: none !important;
     animation: none !important;
   }
 

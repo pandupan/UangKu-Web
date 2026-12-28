@@ -252,11 +252,11 @@ export function WalletFormModal({
           </h2>
           <button
             aria-label="Tutup jendela dompet"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -357,8 +357,11 @@ export function WalletFormModal({
               {COLOR_SWATCHES.map((swatch) => (
                 <button
                   aria-label={`Pilih warna ${swatch}`}
-                  className={`h-8 w-8 rounded-full border-2 border-[#111111] transition ${
-                    color === swatch ? "scale-110 ring-2 ring-white" : ""
+                  aria-pressed={color === swatch}
+                  className={`t-focus h-8 w-8 shrink-0 rounded-full border-2 border-[#111111] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
+                    color === swatch
+                      ? "scale-110 ring-2 ring-white motion-reduce:scale-100"
+                      : ""
                   }`}
                   key={swatch}
                   onClick={() => setColor(swatch)}
@@ -392,7 +395,7 @@ export function WalletFormModal({
 
           <div className="flex justify-end gap-2 pt-2">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={submitting || uploadingPhoto}
               onClick={onClose}
               type="button"
@@ -400,7 +403,7 @@ export function WalletFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="wallet-submit-btn"
               disabled={submitting || uploadingPhoto}
               type="submit"
@@ -546,11 +549,11 @@ export function TransferModal({
           </div>
           <button
             aria-label="Tutup jendela transfer"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -661,7 +664,7 @@ export function TransferModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -669,7 +672,7 @@ export function TransferModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="transfer-submit-btn"
               disabled={submitting}
               type="submit"
@@ -804,11 +807,11 @@ export function BudgetFormModal({
           </h2>
           <button
             aria-label="Tutup jendela anggaran"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -870,7 +873,7 @@ export function BudgetFormModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -878,7 +881,7 @@ export function BudgetFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="budget-submit-btn"
               disabled={submitting}
               type="submit"
@@ -977,11 +980,11 @@ export function CategoryFormModal({
           </h2>
           <button
             aria-label="Tutup jendela kategori"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -991,7 +994,8 @@ export function CategoryFormModal({
         >
           <div className="flex gap-2">
             <button
-              className={`sticker-btn t-btn min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
+              aria-pressed={kind === "EXPENSE"}
+              className={`sticker-btn t-btn t-focus min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
                 kind === "EXPENSE"
                   ? "bg-[#E85D26] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
@@ -1002,7 +1006,8 @@ export function CategoryFormModal({
               Pengeluaran
             </button>
             <button
-              className={`sticker-btn t-btn min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
+              aria-pressed={kind === "INCOME"}
+              className={`sticker-btn t-btn t-focus min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
                 kind === "INCOME"
                   ? "bg-[#8AE8A8] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
@@ -1041,8 +1046,11 @@ export function CategoryFormModal({
               {COLOR_SWATCHES.map((swatch) => (
                 <button
                   aria-label={`Pilih warna ${swatch}`}
-                  className={`h-8 w-8 rounded-full border-2 border-[#111111] ${
-                    color === swatch ? "scale-110 ring-2 ring-white" : ""
+                  aria-pressed={color === swatch}
+                  className={`t-focus h-8 w-8 shrink-0 rounded-full border-2 border-[#111111] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
+                    color === swatch
+                      ? "scale-110 ring-2 ring-white motion-reduce:scale-100"
+                      : ""
                   }`}
                   key={swatch}
                   onClick={() => setColor(swatch)}
@@ -1064,7 +1072,7 @@ export function CategoryFormModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -1072,7 +1080,7 @@ export function CategoryFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="category-submit-btn"
               disabled={submitting}
               type="submit"

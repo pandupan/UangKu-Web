@@ -159,8 +159,10 @@ function VoiceRecordPanel({
       <div className="flex items-center gap-3.5">
         <button
           aria-label={recording ? "Berhenti merekam" : "Rekam suara"}
-          className={`sticker-btn t-btn inline-flex min-h-12 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold text-[#111111] ${
-            recording ? "animate-pulse bg-[#E85D26]" : "bg-[#FFD54F]"
+          className={`sticker-btn t-btn t-focus inline-flex min-h-12 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold text-[#111111] ${
+            recording
+              ? "bg-[#E85D26] motion-safe:animate-pulse"
+              : "bg-[#FFD54F]"
           }`}
           data-testid="voice-record-btn"
           disabled={isProcessing}
@@ -168,9 +170,12 @@ function VoiceRecordPanel({
           type="button"
         >
           {recording ? (
-            <Square aria-hidden="true" className="h-4 w-4 fill-current" />
+            <Square
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 fill-current"
+            />
           ) : (
-            <Mic aria-hidden="true" className="h-5 w-5" />
+            <Mic aria-hidden="true" className="h-5 w-5 shrink-0" />
           )}
           <span>{recording ? "Berhenti Merekam" : "Rekam Suara"}</span>
         </button>
@@ -477,12 +482,12 @@ export function VoiceModal({
           </div>
           <button
             aria-label="Tutup jendela Catat Pakai Suara"
-            className="sticker-btn t-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             data-testid="voice-close-btn"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -511,8 +516,8 @@ export function VoiceModal({
               </div>
               <div className="h-2.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
                 <div
-                  className={`h-full rounded-full bg-[#FFD54F] transition-all duration-500 ${
-                    phase === "transcribing" ? "w-1/2" : "w-5/6"
+                  className={`h-full w-full origin-left rounded-full bg-[#FFD54F] transition-transform duration-500 ease-out motion-reduce:transition-none ${
+                    phase === "transcribing" ? "scale-x-50" : "scale-x-[0.833]"
                   }`}
                 />
               </div>
@@ -552,7 +557,7 @@ export function VoiceModal({
               <div className="flex flex-wrap gap-1.5">
                 {EXAMPLE_PROMPTS.map((sample, idx) => (
                   <button
-                    className="rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] transition hover:bg-[#FFD54F]"
+                    className="t-btn t-focus rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] hover:bg-[#FFD54F]"
                     data-testid={`voice-example-chip-${idx}`}
                     key={sample}
                     onClick={() => setTranscript(sample)}
@@ -570,7 +575,7 @@ export function VoiceModal({
                 disimpan.
               </p>
               <button
-                className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
+                className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
                 data-testid="voice-categorize-btn"
                 disabled={isProcessing || !transcript.trim()}
                 onClick={() => void runCategorize(transcript)}
@@ -581,7 +586,7 @@ export function VoiceModal({
                 ) : (
                   <NotebookPen
                     aria-hidden="true"
-                    className="h-3.5 w-3.5 text-[#FFD54F]"
+                    className="h-3.5 w-3.5 shrink-0 text-[#FFD54F]"
                   />
                 )}
                 <span>Buat Draf Catatan</span>
@@ -671,7 +676,7 @@ export function VoiceModal({
           </p>
           <div className="flex items-center gap-2.5">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
               disabled={saving}
               onClick={onClose}
               type="button"
@@ -679,7 +684,7 @@ export function VoiceModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="voice-save-all-btn"
               disabled={saving || drafts.length === 0 || isProcessing}
               onClick={() => void handleSaveAllDrafts()}
@@ -688,7 +693,7 @@ export function VoiceModal({
               {saving ? (
                 <Spinner size={14} />
               ) : (
-                <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+                <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
               )}
               <span>
                 {drafts.length > 0

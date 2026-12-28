@@ -93,7 +93,7 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
       {mounted ? (
         <div
           aria-hidden="true"
-          className={`fixed inset-0 z-30 bg-black/35 transition-opacity duration-200 ${
+          className={`fixed inset-0 z-30 bg-black/35 transition-opacity duration-200 ease-out ${
             isOpen ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
           onClick={() => closeMenu(false)}
@@ -118,9 +118,9 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
             >
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#111111] text-[#FFD54F]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[#FFD54F]"
               >
-                <Mic className="h-4 w-4" strokeWidth={2.5} />
+                <Mic className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               </span>
               <span className="whitespace-nowrap">Catat Suara</span>
             </button>
@@ -134,9 +134,9 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
             >
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#111111] text-[#8AE8A8]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[#8AE8A8]"
               >
-                <Pencil className="h-4 w-4" strokeWidth={2.5} />
+                <Pencil className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               </span>
               <span className="whitespace-nowrap">Catat Manual</span>
             </button>
@@ -157,7 +157,7 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
         >
           <Plus
             aria-hidden="true"
-            className="t-morph-icon h-7 w-7"
+            className="t-morph-icon h-7 w-7 shrink-0"
             data-open={isOpen ? "true" : "false"}
             strokeWidth={3}
           />

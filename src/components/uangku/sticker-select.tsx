@@ -151,7 +151,7 @@ function StickerSelectOptionRow({
     <button
       aria-disabled={option.disabled || undefined}
       aria-selected={isSelected}
-      className={`flex min-h-[40px] w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition ${rowClasses}`}
+      className={`flex min-h-[40px] w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-[background-color,border-color,color,box-shadow] duration-150 ease-out ${rowClasses}`}
       data-testid={
         triggerTestId ? `${triggerTestId}-option-${option.value}` : undefined
       }
@@ -201,7 +201,7 @@ function StickerSelectOptionRow({
         {isSelected ? (
           <Check
             aria-hidden="true"
-            className="h-4 w-4 text-[#111111]"
+            className="h-4 w-4 shrink-0 text-[#111111]"
             strokeWidth={3}
           />
         ) : null}
@@ -278,11 +278,11 @@ function StickerSelectSearchBar({
         {query ? (
           <button
             aria-label="Hapus pencarian"
-            className="t-focus absolute right-2 flex h-6 w-6 items-center justify-center rounded-full text-[#A8A4B3] hover:bg-[#34343F] hover:text-white"
+            className="t-focus absolute right-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#A8A4B3] transition-[background-color,color] duration-150 ease-out hover:bg-[#34343F] hover:text-white"
             onClick={onClear}
             type="button"
           >
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
+            <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           </button>
         ) : null}
       </div>
@@ -551,7 +551,7 @@ export function StickerSelect({
         aria-controls={listboxId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition sm:text-sm ${
+        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
           disabled ? "opacity-55" : "hover:bg-white"
         }`}
         data-testid={triggerTestId}
@@ -581,7 +581,7 @@ export function StickerSelect({
           ) : null}
           <ChevronDown
             aria-hidden="true"
-            className={`h-4 w-4 text-[#111111] transition-transform duration-200 ${
+            className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-200 ease-out motion-reduce:transition-none ${
               isOpen ? "rotate-180" : "rotate-0"
             }`}
           />

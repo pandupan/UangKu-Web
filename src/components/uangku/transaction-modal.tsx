@@ -33,6 +33,8 @@ import { WalletIcon } from "./wallet-icons";
 export type CoupleModeChoice = "NONE" | "EACH_PAYS" | "TALANGI";
 
 export interface TransactionModalDefaults {
+  counterpartyName?: string;
+  counterpartyUserId?: string | null;
   coupleMode?: CoupleModeChoice;
   coupleSpaceId?: string | null;
   enablePatungan?: boolean;
@@ -260,6 +262,7 @@ function buildTransactionPayload(params: {
   canUseCoupleSharing: boolean;
   categoryId: string;
   counterpartyName: string;
+  counterpartyUserId: string | null;
   coupleMode: CoupleModeChoice;
   date: string;
   description: string;
@@ -290,6 +293,13 @@ function buildTransactionPayload(params: {
     talangiSplitStyle: params.talangiSplitStyle,
   });
 
+  let resolvedCounterpartyUserId: string | null = null;
+  if (isPartnerObligation) {
+    resolvedCounterpartyUserId = activeCoupleSpace?.partnerId ?? null;
+  } else if (type === "DEBT" || type === "RECEIVABLE") {
+    resolvedCounterpartyUserId = params.counterpartyUserId;
+  }
+
   return {
     type,
     amount: params.amount,
@@ -309,9 +319,7 @@ function buildTransactionPayload(params: {
       activeCoupleSpace?.partnerName,
       params.counterpartyName
     ),
-    counterpartyUserId: isPartnerObligation
-      ? (activeCoupleSpace?.partnerId ?? null)
-      : null,
+    counterpartyUserId: resolvedCounterpartyUserId,
   };
 }
 
@@ -361,9 +369,9 @@ function CoupleSharingSection({
   );
 
   return (
-    <div className="bg-topo-navy space-y-3 rounded-2xl border-2 border-[#111111] p-4">
+    <div className="bg-topo-navy space-y-3 rounded-3xl border-2 border-[#111111] p-3.5">
       <div className="flex items-center gap-2">
-        <Users aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+        <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-[#FFD54F]" />
         <div>
           <p className="text-xs font-extrabold text-[#FFD54F]">
             Ruang Pasangan ({activeCoupleSpace.name})
@@ -381,7 +389,7 @@ function CoupleSharingSection({
           const active = coupleMode === item.id;
           return (
             <label
-              className={`block w-full cursor-pointer rounded-2xl border-2 border-[#111111] px-3.5 py-2.5 text-left transition focus-within:ring-2 focus-within:ring-[#FFD54F] ${
+              className={`block w-full cursor-pointer rounded-xl border-2 border-[#111111] px-3.5 py-2.5 text-left transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-within:ring-2 focus-within:ring-[#FFD54F] ${
                 active
                   ? "bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
                   : "bg-[#161618] text-[#FAF8F4] hover:bg-[#23232A]"
@@ -419,7 +427,7 @@ function CoupleSharingSection({
             </span>
             {parsedAmount > 0 ? (
               <button
-                className="rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F] hover:bg-[#3A3848]"
+                className="t-btn t-focus rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F] hover:bg-[#3A3848]"
                 onClick={onResetHalfSplit}
                 type="button"
               >
@@ -506,7 +514,8 @@ function CoupleSharingSection({
         <div className="space-y-3 border-t border-white/10 pt-3">
           <div className="flex gap-2">
             <button
-              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-2 text-xs font-bold ${
+              aria-pressed={talangiSplitStyle === "EQUAL"}
+              className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-2 text-xs font-bold ${
                 talangiSplitStyle === "EQUAL"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
@@ -518,7 +527,8 @@ function CoupleSharingSection({
               Bagi Rata 50/50
             </button>
             <button
-              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-2 text-xs font-bold ${
+              aria-pressed={talangiSplitStyle === "CUSTOM"}
+              className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-2 text-xs font-bold ${
                 talangiSplitStyle === "CUSTOM"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#161618] text-[#FAF8F4]"
@@ -604,6 +614,7 @@ interface TxFormState {
   amountInput: string;
   categoryId: string;
   counterpartyName: string;
+  counterpartyUserId: string | null;
   coupleMode: CoupleModeChoice;
   customShareTouched: boolean;
   date: string;
@@ -658,6 +669,11 @@ function buildInitialTxFormState(
   const defaultPartnerWalletId = activeCoupleSpace?.partnerWallets[0]?.id ?? "";
 
   if (!editingTransaction) {
+    const isPartnerDefault = Boolean(
+      defaults?.counterpartyUserId &&
+        activeCoupleSpace?.partnerId &&
+        defaults.counterpartyUserId === activeCoupleSpace.partnerId
+    );
     return {
       type: defaults?.type ?? "EXPENSE",
       amountInput: "",
@@ -666,8 +682,9 @@ function buildInitialTxFormState(
       walletId: defaultW1,
       targetWalletId: defaultW2,
       categoryId: "",
-      counterpartyName: "",
-      withPartnerDebt: false,
+      counterpartyName: defaults?.counterpartyName ?? "",
+      counterpartyUserId: defaults?.counterpartyUserId ?? null,
+      withPartnerDebt: isPartnerDefault,
       coupleMode: resolveDefaultCoupleMode(defaults, activeCoupleSpace),
       talangiSplitStyle: "EQUAL",
       customShareTouched: false,
@@ -689,6 +706,7 @@ function buildInitialTxFormState(
     targetWalletId: editingTransaction.targetWalletId ?? defaultW2,
     categoryId: editingTransaction.categoryId ?? "",
     counterpartyName: editingTransaction.counterpartyName ?? "",
+    counterpartyUserId: editingTransaction.counterpartyUserId ?? null,
     withPartnerDebt: Boolean(editingTransaction.counterpartyUserId),
     coupleMode: editCoupleMode,
     talangiSplitStyle:
@@ -725,40 +743,43 @@ function ReceiptUploadField({
         Foto bukti atau struk (opsional)
       </span>
       {receiptKey ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#111111] bg-[#161618] p-2.5">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-2">
+          <div className="flex min-w-0 items-center gap-3">
             {/* biome-ignore lint/performance/noImgElement: Preview of user-uploaded receipt */}
             <img
               alt="Pratinjau foto bukti"
-              className="h-12 w-12 rounded-lg border-2 border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
+              className="h-12 w-12 shrink-0 rounded-lg border-2 border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
               height={48}
               src={getFileUrlFromKey(receiptKey)}
               width={48}
             />
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold text-[#8AE8A8]">
                 Foto bukti siap disimpan
               </p>
-              <p className="font-mono-code text-[10px] text-[#A8A4B3]">
+              <p className="font-mono-code truncate text-[10px] text-[#A8A4B3]">
                 {receiptKey.split("/").pop()}
               </p>
             </div>
           </div>
           <button
             aria-label="Hapus foto bukti"
-            className="sticker-btn t-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
             onClick={onRemove}
             type="button"
           >
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           </button>
         </div>
       ) : (
-        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4]">
+        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#FFD54F]">
           {uploading ? (
             <Spinner size={14} />
           ) : (
-            <ImagePlus aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
+            <ImagePlus
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-[#FFD54F]"
+            />
           )}
           <span>{uploading ? "Mengunggah..." : "Unggah Foto Bukti"}</span>
           <input
@@ -781,11 +802,13 @@ function DebtCounterpartySection({
   activeCoupleSpace,
   withPartnerDebt,
   counterpartyName,
+  counterpartyUserId,
   onTogglePartner,
   onChangeCounterparty,
 }: {
   activeCoupleSpace: ActiveCoupleBrief | null;
   counterpartyName: string;
+  counterpartyUserId: string | null;
   editing: boolean;
   onChangeCounterparty: (val: string) => void;
   onTogglePartner: (checked: boolean) => void;
@@ -824,6 +847,11 @@ function DebtCounterpartySection({
             type="text"
             value={counterpartyName}
           />
+          {counterpartyUserId ? (
+            <p className="mt-1.5 text-[11px] font-semibold text-[#8AE8A8]">
+              Terhubung ke akun teman. Mengubah nama akan melepas tautan akun.
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -953,7 +981,7 @@ function useTransactionModalForm(params: {
   };
 
   const sessionKey = open
-    ? `${editingTransaction?.id ?? "new"}:${defaults?.type ?? ""}:${defaults?.coupleMode ?? ""}:${defaults?.enablePatungan ? "1" : "0"}:${defaults?.coupleSpaceId ?? ""}`
+    ? `${editingTransaction?.id ?? "new"}:${defaults?.type ?? ""}:${defaults?.coupleMode ?? ""}:${defaults?.enablePatungan ? "1" : "0"}:${defaults?.coupleSpaceId ?? ""}:${defaults?.counterpartyName ?? ""}:${defaults?.counterpartyUserId ?? ""}`
     : null;
   const lastSessionKeyRef = useRef<string | null>(null);
 
@@ -1281,6 +1309,7 @@ export function TransactionModal({
       canUseCoupleSharing,
       categoryId: form.categoryId,
       counterpartyName: form.counterpartyName,
+      counterpartyUserId: form.counterpartyUserId,
       coupleMode: form.coupleMode,
       date: form.date,
       description: form.description,
@@ -1341,11 +1370,11 @@ export function TransactionModal({
           </div>
           <button
             aria-label="Tutup jendela transaksi"
-            className="sticker-btn t-btn flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             onClick={onClose}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -1361,7 +1390,8 @@ export function TransactionModal({
               <div className="flex flex-wrap gap-2">
                 {TX_TYPE_OPTIONS.map((opt) => (
                   <button
-                    className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    aria-pressed={form.type === opt.value}
+                    className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-bold ${
                       form.type === opt.value
                         ? "bg-[#FFD54F] text-[#111111]"
                         : "bg-[#161618] text-[#FAF8F4]"
@@ -1471,12 +1501,23 @@ export function TransactionModal({
             <DebtCounterpartySection
               activeCoupleSpace={activeCoupleSpace}
               counterpartyName={form.counterpartyName}
+              counterpartyUserId={form.counterpartyUserId}
               editing={Boolean(editingTransaction)}
               onChangeCounterparty={(val) =>
-                updateForm("counterpartyName", val)
+                setForm((prev) => ({
+                  ...prev,
+                  counterpartyName: val,
+                  counterpartyUserId: null,
+                }))
               }
               onTogglePartner={(checked) =>
-                updateForm("withPartnerDebt", checked)
+                setForm((prev) => ({
+                  ...prev,
+                  withPartnerDebt: checked,
+                  counterpartyUserId: checked
+                    ? (activeCoupleSpace?.partnerId ?? null)
+                    : null,
+                }))
               }
               type={form.type}
               withPartnerDebt={form.withPartnerDebt}
@@ -1524,7 +1565,7 @@ export function TransactionModal({
 
           <div className="flex items-center justify-end gap-2.5 border-t border-white/10 pt-4">
             <button
-              className="sticker-btn t-btn min-h-10 rounded-full bg-[#2E2D38] px-5 py-2.5 text-sm font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-5 py-2.5 text-sm font-bold text-[#FAF8F4]"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -1532,7 +1573,7 @@ export function TransactionModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#FFD54F] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#FFD54F] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
               data-testid="tx-submit-btn"
               disabled={submitting || uploading}
               type="submit"

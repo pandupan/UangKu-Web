@@ -638,7 +638,7 @@ export function StickerDatePicker({
       <button
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition sm:text-sm ${
+        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
           disabled ? "opacity-55" : "hover:bg-white"
         }`}
         data-testid={testId}
@@ -672,7 +672,7 @@ export function StickerDatePicker({
           ) : null}
           <ChevronDown
             aria-hidden="true"
-            className={`h-4 w-4 text-[#111111] transition-transform duration-200 ${
+            className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-200 ease-out motion-reduce:transition-none ${
               isOpen ? "rotate-180" : "rotate-0"
             }`}
           />
@@ -704,7 +704,7 @@ export function StickerDatePicker({
               const isSelected = effectiveValue === shortcut.ymd;
               return (
                 <button
-                  className={`t-btn t-focus rounded-full border-2 px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  className={`t-btn t-focus rounded-full border-2 px-2.5 py-1 text-[11px] font-extrabold ${
                     isSelected
                       ? "border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
                       : "border-[#343440] bg-[#161618] text-[#FAF8F4] hover:border-[#FFD54F]/70"
@@ -727,11 +727,11 @@ export function StickerDatePicker({
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <button
               aria-label="Bulan sebelumnya"
-              className="sticker-btn t-focus flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
+              className="sticker-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
               onClick={() => shiftViewMonth(-1)}
               type="button"
             >
-              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              <ChevronLeft aria-hidden="true" className="h-4 w-4 shrink-0" />
             </button>
 
             <span className="font-display text-sm font-bold text-[#FAF8F4]">
@@ -740,11 +740,11 @@ export function StickerDatePicker({
 
             <button
               aria-label="Bulan berikutnya"
-              className="sticker-btn t-focus flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
+              className="sticker-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
               onClick={() => shiftViewMonth(1)}
               type="button"
             >
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0" />
             </button>
           </div>
 
@@ -780,7 +780,7 @@ export function StickerDatePicker({
                         <button
                           aria-label={formatFullIndonesianAriaDate(cell.ymd)}
                           aria-pressed={isSelected}
-                          className={`t-focus relative flex h-9 w-full items-center justify-center rounded-xl text-xs tabular-nums transition ${getDayCellClasses(
+                          className={`t-focus relative flex h-9 w-full items-center justify-center rounded-xl text-xs tabular-nums transition-[background-color,border-color,color,box-shadow] duration-150 ease-out ${getDayCellClasses(
                             {
                               isDisabled: cellDisabled,
                               isSelected,

@@ -1160,7 +1160,7 @@ export function CoupleComparisonBars({
                   role="progressbar"
                 >
                   <div
-                    className="h-full rounded-full motion-safe:transition-all motion-safe:duration-300"
+                    className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
                     style={{
                       width: `${paid > 0 ? Math.max(6, paidPct) : 0}%`,
                       backgroundColor: accentColor,
@@ -1185,7 +1185,7 @@ export function CoupleComparisonBars({
                   role="progressbar"
                 >
                   <div
-                    className="h-full rounded-full bg-[#A78BFA] motion-safe:transition-all motion-safe:duration-300"
+                    className="h-full rounded-full bg-[#A78BFA] motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
                     style={{
                       width: `${share > 0 ? Math.max(6, sharePct) : 0}%`,
                     }}

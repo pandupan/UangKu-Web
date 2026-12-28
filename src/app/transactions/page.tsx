@@ -4,9 +4,7 @@ import {
   CheckCircle2,
   Download,
   Image as ImageIcon,
-  Mic,
   Pencil,
-  Plus,
   Search,
   ShieldCheck,
   Trash2,
@@ -109,19 +107,19 @@ function TransactionRowActions({
     <div className="flex flex-wrap items-center gap-1.5">
       {attachmentKey ? (
         <button
-          className="sticker-btn t-btn inline-flex min-h-8 items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-8 items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
           data-testid={`tx-view-receipt-${tx.id}`}
           onClick={() => onPreviewAttachment(attachmentKey)}
           type="button"
         >
-          <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
+          <ImageIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           <span>Bukti</span>
         </button>
       ) : null}
 
       {settleAction ? (
         <button
-          className={`sticker-btn t-btn inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
+          className={`sticker-btn t-btn t-focus inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
             settleAction.mode === "MARK_PAID" ? "bg-[#FFD54F]" : "bg-[#8AE8A8]"
           }`}
           data-testid={`tx-settle-btn-${tx.id}`}
@@ -129,9 +127,9 @@ function TransactionRowActions({
           type="button"
         >
           {settleAction.mode === "CONFIRM" ? (
-            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           ) : (
-            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           )}
           <span>{settleAction.label}</span>
         </button>
@@ -140,19 +138,19 @@ function TransactionRowActions({
       {isOwner && !tx.linkedTransactionId ? (
         <button
           aria-label={`Edit ${tx.description}`}
-          className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
           data-testid={`tx-edit-btn-${tx.id}`}
           onClick={() => onEdit(tx)}
           type="button"
         >
-          <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+          <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         </button>
       ) : null}
 
       {isOwner ? (
         <button
           aria-label={`Hapus ${tx.description}`}
-          className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
           data-testid={`tx-delete-btn-${tx.id}`}
           disabled={deleting}
           onClick={() => onDelete(tx)}
@@ -161,7 +159,7 @@ function TransactionRowActions({
           {deleting ? (
             <Spinner size={12} />
           ) : (
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           )}
         </button>
       ) : null}
@@ -181,9 +179,9 @@ function TransactionWalletMeta({
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A8A4B3]">
       <span>{formatDateID(tx.date)}</span>
       {tx.wallet ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
+        <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
           <WalletIcon icon={tx.wallet.icon} size="xs" type={tx.wallet.type} />
-          <span>{tx.wallet.name}</span>
+          <span className="break-words">{tx.wallet.name}</span>
           {tx.targetWallet ? (
             <>
               <span aria-hidden="true">→</span>
@@ -192,19 +190,19 @@ function TransactionWalletMeta({
                 size="xs"
                 type={tx.targetWallet.type}
               />
-              <span>{tx.targetWallet.name}</span>
+              <span className="break-words">{tx.targetWallet.name}</span>
             </>
           ) : null}
         </span>
       ) : null}
       {isEachPays && tx.partnerWallet ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
+        <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#24242C] px-2 py-0.5 text-[#E5E2EE]">
           <WalletIcon
             icon={tx.partnerWallet.icon}
             size="xs"
             type={tx.partnerWallet.type}
           />
-          <span>{tx.partnerWallet.name}</span>
+          <span className="break-words">{tx.partnerWallet.name}</span>
         </span>
       ) : null}
       {tx.category ? <span>· {tx.category.name}</span> : null}
@@ -249,85 +247,88 @@ function TransactionRow({
 
   return (
     <li
-      className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-4 sm:flex-row sm:items-center"
+      className="t-row rounded-2xl border-2 border-[#111111] bg-[#161618] transition-[background-color,border-color] duration-150 ease-out hover:border-[#2E2D38] hover:bg-[#1B1B20]"
+      data-state="open"
       data-testid={`transaction-row-${tx.id}`}
     >
-      <div className="flex min-w-0 items-start gap-3">
-        <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
-          style={{ backgroundColor: tx.category?.color ?? "#FFD54F" }}
-        >
-          <DomainIcon
-            className="h-5 w-5"
-            name={
-              tx.type === "TRANSFER" ? "transfer" : (tx.category?.icon ?? "tag")
-            }
-          />
-        </span>
+      <div className="t-row-clip">
+        <div className="t-row-inner flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
+              style={{ backgroundColor: tx.category?.color ?? "#FFD54F" }}
+            >
+              <DomainIcon
+                className="h-5 w-5 shrink-0"
+                name={
+                  tx.type === "TRANSFER"
+                    ? "transfer"
+                    : (tx.category?.icon ?? "tag")
+                }
+              />
+            </span>
 
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-sm font-bold text-[#FAF8F4]">{tx.description}</p>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="text-sm font-bold break-words text-[#FAF8F4]">
+                {tx.description}
+              </p>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <TransactionTypeBadge isPatungan={isPatungan} type={tx.type} />
-            {isEachPays ? (
-              <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
-                Bayar Masing-Masing
-              </span>
-            ) : null}
-            <DebtStatusBadge status={tx.debtStatus} />
-            {tx.isCoupleShared && !(isPatungan || isEachPays) ? (
-              <span className="rounded-full border border-[#111111] bg-[#C4B5FD] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
-                Bersama
-              </span>
-            ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <TransactionTypeBadge isPatungan={isPatungan} type={tx.type} />
+                {isEachPays ? (
+                  <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+                    Bayar Masing-Masing
+                  </span>
+                ) : null}
+                <DebtStatusBadge status={tx.debtStatus} />
+                {tx.isCoupleShared && !(isPatungan || isEachPays) ? (
+                  <span className="rounded-full border border-[#111111] bg-[#C4B5FD] px-2 py-0.5 text-[10px] font-bold text-[#111111]">
+                    Bersama
+                  </span>
+                ) : null}
+              </div>
+
+              <TransactionWalletMeta isEachPays={isEachPays} tx={tx} />
+
+              {showShares ? (
+                <p className="font-mono-code text-[11px] break-words text-[#FFD54F]">
+                  Porsi pembayar {formatIDR(tx.payerShareAmount ?? 0)} · Porsi
+                  pasangan {formatIDR(tx.partnerShareAmount ?? 0)}
+                  {isEachPays ? " · Potong dompet berdua" : ""}
+                </p>
+              ) : null}
+            </div>
           </div>
 
-          <TransactionWalletMeta isEachPays={isEachPays} tx={tx} />
+          <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-end">
+            <span
+              className={`font-display text-xl font-bold tabular-nums ${meta.textOnDark}`}
+            >
+              {meta.sign}
+              {formatIDR(tx.amount)}
+            </span>
 
-          {showShares ? (
-            <p className="font-mono-code text-[11px] text-[#FFD54F]">
-              Porsi pembayar {formatIDR(tx.payerShareAmount ?? 0)} · Porsi
-              pasangan {formatIDR(tx.partnerShareAmount ?? 0)}
-              {isEachPays ? " · Potong dompet berdua" : ""}
-            </p>
-          ) : null}
+            <TransactionRowActions
+              attachmentKey={attachmentKey}
+              deleting={deleting}
+              isOwner={isOwner}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              onPreviewAttachment={onPreviewAttachment}
+              onSettle={onSettle}
+              settleAction={settleAction}
+              tx={tx}
+            />
+          </div>
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-end">
-        <span
-          className={`font-display text-xl font-bold tabular-nums ${meta.textOnDark}`}
-        >
-          {meta.sign}
-          {formatIDR(tx.amount)}
-        </span>
-
-        <TransactionRowActions
-          attachmentKey={attachmentKey}
-          deleting={deleting}
-          isOwner={isOwner}
-          onDelete={onDelete}
-          onEdit={onEdit}
-          onPreviewAttachment={onPreviewAttachment}
-          onSettle={onSettle}
-          settleAction={settleAction}
-          tx={tx}
-        />
       </div>
     </li>
   );
 }
 
 function TransactionsContent() {
-  const {
-    user,
-    wallets,
-    categories,
-    activeCoupleSpace,
-    openTransactionModal,
-    openVoiceModal,
-  } = useUangkuShell();
+  const { user, wallets, categories, activeCoupleSpace, openTransactionModal } =
+    useUangkuShell();
   const currentUserId = user?.id ?? "";
 
   const [month, setMonth] = useState(getCurrentMonthKey);
@@ -463,7 +464,7 @@ function TransactionsContent() {
           <EmptyState
             action={
               <button
-                className="sticker-btn t-btn rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                className="sticker-btn t-btn t-focus rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
                 onClick={() => openTransactionModal()}
                 type="button"
               >
@@ -499,10 +500,10 @@ function TransactionsContent() {
   }
 
   return (
-    <div className="space-y-6" data-testid="transactions-page">
+    <div className="t-page-enter space-y-6" data-testid="transactions-page">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
             Arus Kas · Hutang & Piutang
           </p>
@@ -514,30 +515,13 @@ function TransactionsContent() {
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthPicker allowAll month={month} onChange={setMonth} />
           <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="open-export-btn"
             onClick={() => setExportOpen(true)}
             type="button"
           >
-            <Download aria-hidden="true" className="h-4 w-4" />
-            <span>Ekspor Data</span>
-          </button>
-          <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
-            data-testid="transactions-add-btn"
-            onClick={() => openTransactionModal()}
-            type="button"
-          >
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            <span>Catat Manual</span>
-          </button>
-          <button
-            className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
-            onClick={openVoiceModal}
-            type="button"
-          >
-            <Mic aria-hidden="true" className="h-4 w-4 text-[#FFD54F]" />
-            <span>Catat Suara</span>
+            <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>Ekspor / Laporan</span>
           </button>
         </div>
       </div>
@@ -549,7 +533,8 @@ function TransactionsContent() {
             const active = activeFilter === pill.id;
             return (
               <button
-                className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                aria-pressed={active}
+                className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
                   active
                     ? "bg-[#FFD54F] text-[#111111]"
                     : "bg-[#161618] text-[#FAF8F4]"
@@ -566,7 +551,8 @@ function TransactionsContent() {
 
           {activeCoupleSpace ? (
             <button
-              className={`sticker-btn t-btn min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+              aria-pressed={coupleOnly}
+              className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
                 coupleOnly
                   ? "bg-[#A78BFA] text-[#111111]"
                   : "bg-[#161618] text-[#D0CCDC]"
@@ -584,14 +570,14 @@ function TransactionsContent() {
           <div className="relative md:col-span-6">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#524E5E]"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 shrink-0 -translate-y-1/2 text-[#524E5E]"
             />
             <input
               aria-label="Cari transaksi"
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-semibold text-[#111111] placeholder:text-[#787484] sm:text-sm"
+              className="t-focus w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-semibold text-[#111111] placeholder:text-[#787484] sm:text-sm"
               data-testid="transactions-search-input"
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari deskripsi, nama kontak, atau catatan..."
+              placeholder="Cari deskripsi atau kontak..."
               type="search"
               value={search}
             />

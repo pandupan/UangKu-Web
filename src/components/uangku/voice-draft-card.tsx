@@ -150,7 +150,7 @@ function DraftCoupleControls({
   return (
     <div className="space-y-3 rounded-xl border-2 border-[#111111] bg-[#1E1C36] p-3 text-xs">
       <div className="flex items-center gap-1.5 font-bold text-[#FFD54F]">
-        <Users aria-hidden="true" className="h-3.5 w-3.5" />
+        <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span>Mode Ruang Pasangan ({partnerLabel})</span>
       </div>
 
@@ -250,7 +250,8 @@ function DraftCoupleControls({
         <div className="space-y-2.5">
           <div className="flex gap-1.5">
             <button
-              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
+              aria-pressed={draft.splitMode === "EQUAL"}
+              className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "EQUAL"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#2C294A] text-[#FAF8F4]"
@@ -261,7 +262,8 @@ function DraftCoupleControls({
               Bagi Rata 50/50
             </button>
             <button
-              className={`sticker-btn t-btn flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
+              aria-pressed={draft.splitMode === "CUSTOM"}
+              className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "CUSTOM"
                   ? "bg-[#FFD54F] text-[#111111]"
                   : "bg-[#2C294A] text-[#FAF8F4]"
@@ -567,12 +569,12 @@ export function VoiceDraftCard({
         </div>
         <button
           aria-label={`Hapus catatan ${index + 1}`}
-          className="sticker-btn t-btn flex h-9 w-9 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
           data-testid={`voice-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
         >
-          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          <Trash2 aria-hidden="true" className="h-4 w-4 shrink-0" />
         </button>
       </div>
 
