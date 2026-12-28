@@ -5,17 +5,23 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileDown,
   Image as ImageIcon,
   LogOut,
   Plus,
+  QrCode,
   Scale,
   ShieldCheck,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
+  buildAbsoluteInviteUrl,
+  copyTextToClipboard,
   dispatchUangkuRefresh,
   formatDateID,
   getCurrentMonthKey,
@@ -26,9 +32,13 @@ import {
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
 import { CoupleComparisonBars } from "@/components/uangku/charts";
-import { CoupleArchiveSection } from "@/components/uangku/couple-archive-section";
 import { CoupleEmptyState } from "@/components/uangku/couple-empty-state";
+import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
+import {
+  extractInviteCodeFromScan,
+  QrCodeCard,
+} from "@/components/uangku/qr-code";
 import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
 import type { SettleModalMode } from "@/components/uangku/settle-modal";
 import { SettleModal } from "@/components/uangku/settle-modal";
@@ -65,6 +75,66 @@ function getNetDebtText(space: CoupleSpaceDetail): string {
     space.members.find((m) => m.userId === netDebt.creditorUserId)?.user.name ??
     "Pasangan";
   return `${debtor} berhutang ${formatIDR(netDebt.netAmount)} ke ${creditor}`;
+}
+
+function CoupleQrModal({
+  space,
+  onClose,
+}: {
+  onClose: () => void;
+  space: CoupleSpaceDetail;
+}) {
+  const entered = useModalEntered(true);
+  const inviteUrl = buildAbsoluteInviteUrl(
+    space.inviteUrl || `/couple?join=${space.inviteCode}`
+  );
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      aria-labelledby="couple-qr-modal-title"
+      aria-modal="true"
+      className={`t-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 ${entered ? "is-open" : ""}`}
+      data-testid="couple-qr-modal"
+      role="dialog"
+    >
+      <div
+        className={`t-modal relative max-h-[92vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl ${entered ? "is-open" : ""}`}
+      >
+        <button
+          aria-label="Tutup QR undangan pasangan"
+          className="sticker-btn t-btn t-btn--icon absolute top-3.5 right-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111111]"
+          data-testid="couple-qr-close-btn"
+          onClick={onClose}
+          type="button"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <h2 className="sr-only" id="couple-qr-modal-title">
+          QR Undangan {space.name}
+        </h2>
+        <QrCodeCard
+          code={space.inviteCode}
+          downloadFileName={`uangku-pasangan-${space.inviteCode.toLowerCase()}.png`}
+          headerClassName="px-10"
+          shareText={`Gabung ke Ruang Pasangan "${space.name}" di UangKU pakai kode ${space.inviteCode}`}
+          subtitle="Minta pasanganmu memindai QR ini atau masukkan kode undangan untuk bergabung."
+          testIdPrefix="couple"
+          title={`QR Undangan ${space.name}`}
+          value={inviteUrl}
+        />
+      </div>
+    </div>
+  );
 }
 
 function CoupleUnpairModal({
@@ -111,17 +181,21 @@ function CoupleUnpairModal({
         </div>
         <div className="space-y-4 overflow-y-auto overscroll-contain p-5">
           <p className="text-sm leading-relaxed text-[#E2DFEB]">
-            Ruang <strong>{spaceName}</strong> akan dipindahkan ke{" "}
-            <strong>Arsip Ruang Pasangan</strong> (status baca-saja).
+            Ruang <strong>{spaceName}</strong> akan langsung dihapus tanpa arsip
+            riwayat. Pastikan kamu sudah menyimpan laporan jika diperlukan.
           </p>
           <ul className="space-y-1.5 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5 text-xs text-[#C8C3D6]">
             <li>
-              • Riwayat transaksi bersama dan dompet bersama tidak dihapus dan
-              tetap dapat dibaca oleh kedua akun.
+              • Saldo dan riwayat transaksi pribadi masing-masing anggota tetap
+              aman.
             </li>
             <li>
-              • Sisa hutang dan piutang yang belum lunas tetap terlihat dan
-              dapat dilunasi secara manual satu arah.
+              • Dompet Bersama milik masing-masing orang diubah kembali menjadi
+              dompet pribadi dengan saldo utuh.
+            </li>
+            <li>
+              • Sisa hutang atau piutang pasangan yang belum lunas diubah
+              menjadi catatan manual terpisah agar tidak hilang.
             </li>
           </ul>
           <div className="flex justify-end gap-2.5">
@@ -141,7 +215,7 @@ function CoupleUnpairModal({
               type="button"
             >
               {unpairing ? <Spinner size={13} /> : null}
-              <span>Arsipkan & Keluar</span>
+              <span>Hapus Ruang & Keluar</span>
             </button>
           </div>
         </div>
@@ -226,16 +300,216 @@ function CoupleSharedTransactionRow({ tx }: { tx: TransactionItem }) {
   );
 }
 
+function CouplePendingConfirmationsBanner({
+  incomingConfirmations,
+  onPreviewProof,
+  onConfirmTx,
+}: {
+  incomingConfirmations: TransactionItem[];
+  onConfirmTx: (tx: TransactionItem) => void;
+  onPreviewProof: (key: string) => void;
+}) {
+  if (incomingConfirmations.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      className="sticker-card bg-stripe-yellow rounded-3xl p-5 text-[#111111]"
+      data-testid="couple-pending-confirmations-banner"
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] text-white">
+          <BellRing aria-hidden="true" className="h-4 w-4" />
+        </span>
+        <div>
+          <h2 className="font-display text-xl font-bold">
+            Permintaan Konfirmasi Pelunasan ({incomingConfirmations.length})
+          </h2>
+          <p className="text-xs font-bold">
+            Pasanganmu sudah menandai pembayaran. Pilih dompet penerima lalu
+            klik Konfirmasi Terima agar saldo keduanya diperbarui.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        {incomingConfirmations.map((tx) => (
+          <div
+            className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4"
+            data-testid={`pending-confirmation-item-${tx.id}`}
+            key={tx.id}
+          >
+            <div>
+              <p className="text-sm font-extrabold text-[#111111]">
+                {tx.counterpartyUser?.name ?? tx.counterpartyName ?? "Pasangan"}{" "}
+                melunasi:{" "}
+                <span className="font-display text-lg text-[#E85D26] tabular-nums">
+                  {formatIDR(tx.amount)}
+                </span>
+              </p>
+              <p className="text-xs font-semibold text-[#4E4B5A]">
+                {tx.description} · {formatDateID(tx.date)}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {tx.settlementProofKey ? (
+                <button
+                  className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
+                  onClick={() => {
+                    if (tx.settlementProofKey) {
+                      onPreviewProof(tx.settlementProofKey);
+                    }
+                  }}
+                  type="button"
+                >
+                  <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span>Lihat Bukti</span>
+                </button>
+              ) : null}
+              <button
+                className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                data-testid={`confirm-receive-btn-${tx.id}`}
+                onClick={() => onConfirmTx(tx)}
+                type="button"
+              >
+                <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                <span>Konfirmasi Terima</span>
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CoupleObligationsCard({
+  obligations,
+  currentUserId,
+  onMarkPaid,
+  onConfirm,
+}: {
+  currentUserId: string;
+  obligations: TransactionItem[];
+  onConfirm: (tx: TransactionItem) => void;
+  onMarkPaid: (tx: TransactionItem) => void;
+}) {
+  return (
+    <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-7">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
+            Hutang & Piutang Pasangan Belum Lunas
+          </h2>
+          <p className="text-xs text-[#A8A4B3]">
+            Pihak yang berhutang dapat klik Tandai Sudah Bayar dengan konfirmasi
+            pelunasan dua arah
+          </p>
+        </div>
+      </div>
+
+      {obligations.length === 0 ? (
+        <div className="uangku-empty">
+          <EmptyState
+            text="Semua patungan dan hutang-piutang antar pasangan sudah lunas."
+            title="Tidak ada kewajiban belum lunas"
+          />
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {obligations
+            .filter((tx) => tx.userId === currentUserId)
+            .map((tx) => {
+              const canMarkPaid =
+                tx.type === "DEBT" && tx.debtStatus === "UNPAID";
+              const canConfirm =
+                tx.type === "RECEIVABLE" &&
+                tx.debtStatus === "PENDING_CONFIRMATION";
+
+              return (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-4"
+                  data-testid={`couple-obligation-${tx.id}`}
+                  key={tx.id}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#FAF8F4]">
+                      {tx.description}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                      <TransactionTypeBadge type={tx.type} />
+                      <DebtStatusBadge status={tx.debtStatus} />
+                      <span className="text-[#A8A4B3]">
+                        · {tx.type === "DEBT" ? "Kepada " : "Dari "}
+                        {tx.counterpartyUser?.name ??
+                          tx.counterpartyName ??
+                          "Pasangan"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-display text-lg font-bold text-[#FFD54F] tabular-nums">
+                      {formatIDR(tx.amount)}
+                    </span>
+
+                    {canMarkPaid ? (
+                      <button
+                        className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                        data-testid={`couple-mark-paid-btn-${tx.id}`}
+                        onClick={() => onMarkPaid(tx)}
+                        type="button"
+                      >
+                        <CheckCircle2
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5"
+                        />
+                        <span>Tandai Sudah Bayar</span>
+                      </button>
+                    ) : null}
+
+                    {canConfirm ? (
+                      <button
+                        className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                        data-testid={`couple-confirm-btn-${tx.id}`}
+                        onClick={() => onConfirm(tx)}
+                        type="button"
+                      >
+                        <ShieldCheck
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5"
+                        />
+                        <span>Konfirmasi Terima</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function CouplePageContent() {
+  const searchParams = useSearchParams();
   const { user, wallets, openTransactionModal, refreshShellMeta } =
     useUangkuShell();
   const currentUserId = user?.id ?? "";
+  const prefilledJoinCode = extractInviteCodeFromScan(
+    searchParams.get("join") ?? "",
+    "join"
+  );
 
   const [month, setMonth] = useState(getCurrentMonthKey);
   const [data, setData] = useState<CoupleResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const [settleTx, setSettleTx] = useState<TransactionItem | null>(null);
   const [settleMode, setSettleMode] = useState<SettleModalMode>("MARK_PAID");
@@ -272,12 +546,10 @@ function CouplePageContent() {
   );
 
   async function handleCopyCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code);
+    const ok = await copyTextToClipboard(code);
+    if (ok) {
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // Ignore clipboard failure
     }
   }
 
@@ -313,7 +585,6 @@ function CouplePageContent() {
   }
 
   const activeSpace = data?.activeSpace ?? null;
-  const archivedSpaces = data?.archivedSpaces ?? [];
   const myOwnedWallets = wallets.filter(
     (w) => !w.isArchived && (w.userId === currentUserId || w.type === "SHARED")
   );
@@ -330,25 +601,11 @@ function CouplePageContent() {
           </div>
         ) : null}
         <CoupleEmptyState
+          initialInviteCode={prefilledJoinCode}
           onSpaceReady={async () => {
             await refreshShellMeta();
             await loadCouple();
           }}
-        />
-        <CoupleArchiveSection
-          archivedSpaces={archivedSpaces}
-          currentUserId={currentUserId}
-          onSettleArchivedDebt={(tx) => {
-            setSettleMode("SETTLE_EXTERNAL");
-            setSettleTx(tx);
-          }}
-        />
-        <SettleModal
-          mode={settleMode}
-          onClose={() => setSettleTx(null)}
-          onSuccess={() => void loadCouple()}
-          transaction={settleTx}
-          wallets={myOwnedWallets}
         />
       </div>
     );
@@ -385,21 +642,45 @@ function CouplePageContent() {
                 <span>Ruang Pasangan Aktif</span>
               </span>
               <button
-                className="sticker-btn t-btn font-mono-code inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-0.5 text-xs font-bold text-[#111111]"
+                aria-label={
+                  copiedCode
+                    ? `Kode undangan ${activeSpace.inviteCode} disalin`
+                    : `Salin kode undangan ${activeSpace.inviteCode}`
+                }
+                className="sticker-btn t-btn font-mono-code inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white px-3 py-0.5 text-xs font-bold text-[#111111]"
                 data-testid="couple-invite-code-copy"
                 onClick={() => void handleCopyCode(activeSpace.inviteCode)}
                 title="Salin kode undangan"
                 type="button"
               >
                 <span>Kode: {activeSpace.inviteCode}</span>
-                {copiedCode ? (
+                <span className="relative flex h-3.5 w-3.5 items-center justify-center">
+                  <Copy
+                    aria-hidden="true"
+                    className={`absolute h-3.5 w-3.5 transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity ${
+                      copiedCode
+                        ? "scale-[0.25] opacity-0 blur-[4px] motion-reduce:scale-100 motion-reduce:blur-none"
+                        : "blur-0 scale-100 opacity-100"
+                    }`}
+                  />
                   <Check
                     aria-hidden="true"
-                    className="h-3.5 w-3.5 text-[#1E8A4F]"
+                    className={`absolute h-3.5 w-3.5 text-[#1E8A4F] transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity ${
+                      copiedCode
+                        ? "blur-0 scale-100 opacity-100"
+                        : "scale-[0.25] opacity-0 blur-[4px] motion-reduce:scale-100 motion-reduce:blur-none"
+                    }`}
                   />
-                ) : (
-                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                )}
+                </span>
+              </button>
+              <button
+                className="sticker-btn t-btn inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3 py-0.5 text-xs font-extrabold text-[#111111]"
+                data-testid="couple-qr-open-btn"
+                onClick={() => setQrOpen(true)}
+                type="button"
+              >
+                <QrCode aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>QR Undangan</span>
               </button>
             </div>
 
@@ -442,6 +723,15 @@ function CouplePageContent() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <MonthPicker month={month} onChange={setMonth} />
+            <button
+              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
+              data-testid="couple-export-btn"
+              onClick={() => setExportOpen(true)}
+              type="button"
+            >
+              <FileDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span>Laporan PDF / Ekspor</span>
+            </button>
             {hasPartner ? (
               <>
                 <button
@@ -491,77 +781,14 @@ function CouplePageContent() {
       </div>
 
       {/* High-Visibility Konfirmasi Pelunasan Banner */}
-      {incomingConfirmations.length > 0 ? (
-        <section
-          className="sticker-card bg-stripe-yellow rounded-3xl p-5 text-[#111111]"
-          data-testid="couple-pending-confirmations-banner"
-        >
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] text-white">
-              <BellRing aria-hidden="true" className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="font-display text-xl font-bold">
-                Permintaan Konfirmasi Pelunasan ({incomingConfirmations.length})
-              </h2>
-              <p className="text-xs font-bold">
-                Pasanganmu sudah menandai pembayaran. Pilih dompet penerima lalu
-                klik Konfirmasi Terima agar saldo keduanya diperbarui.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {incomingConfirmations.map((tx) => (
-              <div
-                className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4"
-                data-testid={`pending-confirmation-item-${tx.id}`}
-                key={tx.id}
-              >
-                <div>
-                  <p className="text-sm font-extrabold text-[#111111]">
-                    {tx.counterpartyUser?.name ??
-                      tx.counterpartyName ??
-                      "Pasangan"}{" "}
-                    melunasi:{" "}
-                    <span className="font-display text-lg text-[#E85D26] tabular-nums">
-                      {formatIDR(tx.amount)}
-                    </span>
-                  </p>
-                  <p className="text-xs font-semibold text-[#4E4B5A]">
-                    {tx.description} · {formatDateID(tx.date)}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {tx.settlementProofKey ? (
-                    <button
-                      className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
-                      onClick={() => setPreviewKey(tx.settlementProofKey)}
-                      type="button"
-                    >
-                      <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                      <span>Lihat Bukti</span>
-                    </button>
-                  ) : null}
-                  <button
-                    className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
-                    data-testid={`confirm-receive-btn-${tx.id}`}
-                    onClick={() => {
-                      setSettleMode("CONFIRM");
-                      setSettleTx(tx);
-                    }}
-                    type="button"
-                  >
-                    <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-                    <span>Konfirmasi Terima</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <CouplePendingConfirmationsBanner
+        incomingConfirmations={incomingConfirmations}
+        onConfirmTx={(tx) => {
+          setSettleMode("CONFIRM");
+          setSettleTx(tx);
+        }}
+        onPreviewProof={(key) => setPreviewKey(key)}
+      />
 
       {/* Outgoing Pending Confirmations Info */}
       {outgoingConfirmations.length > 0 ? (
@@ -656,106 +883,18 @@ function CouplePageContent() {
           />
         </section>
 
-        <section className="sticker-card rounded-3xl bg-[#222226] p-5 lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
-                Hutang & Piutang Pasangan Belum Lunas
-              </h2>
-              <p className="text-xs text-[#A8A4B3]">
-                Pihak yang berhutang dapat klik Tandai Sudah Bayar dengan
-                konfirmasi pelunasan dua arah
-              </p>
-            </div>
-          </div>
-
-          {activeSpace.unsettledObligations.length === 0 ? (
-            <div className="uangku-empty">
-              <EmptyState
-                text="Semua patungan dan hutang-piutang antar pasangan sudah lunas."
-                title="Tidak ada kewajiban belum lunas"
-              />
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {activeSpace.unsettledObligations
-                .filter((tx) => tx.userId === currentUserId)
-                .map((tx) => {
-                  const canMarkPaid =
-                    tx.type === "DEBT" && tx.debtStatus === "UNPAID";
-                  const canConfirm =
-                    tx.type === "RECEIVABLE" &&
-                    tx.debtStatus === "PENDING_CONFIRMATION";
-
-                  return (
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-4"
-                      data-testid={`couple-obligation-${tx.id}`}
-                      key={tx.id}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-[#FAF8F4]">
-                          {tx.description}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                          <TransactionTypeBadge type={tx.type} />
-                          <DebtStatusBadge status={tx.debtStatus} />
-                          <span className="text-[#A8A4B3]">
-                            · {tx.type === "DEBT" ? "Kepada " : "Dari "}
-                            {tx.counterpartyUser?.name ??
-                              tx.counterpartyName ??
-                              "Pasangan"}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-display text-lg font-bold text-[#FFD54F] tabular-nums">
-                          {formatIDR(tx.amount)}
-                        </span>
-
-                        {canMarkPaid ? (
-                          <button
-                            className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
-                            data-testid={`couple-mark-paid-btn-${tx.id}`}
-                            onClick={() => {
-                              setSettleMode("MARK_PAID");
-                              setSettleTx(tx);
-                            }}
-                            type="button"
-                          >
-                            <CheckCircle2
-                              aria-hidden="true"
-                              className="h-3.5 w-3.5"
-                            />
-                            <span>Tandai Sudah Bayar</span>
-                          </button>
-                        ) : null}
-
-                        {canConfirm ? (
-                          <button
-                            className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
-                            data-testid={`couple-confirm-btn-${tx.id}`}
-                            onClick={() => {
-                              setSettleMode("CONFIRM");
-                              setSettleTx(tx);
-                            }}
-                            type="button"
-                          >
-                            <ShieldCheck
-                              aria-hidden="true"
-                              className="h-3.5 w-3.5"
-                            />
-                            <span>Konfirmasi Terima</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </section>
+        <CoupleObligationsCard
+          currentUserId={currentUserId}
+          obligations={activeSpace.unsettledObligations}
+          onConfirm={(tx) => {
+            setSettleMode("CONFIRM");
+            setSettleTx(tx);
+          }}
+          onMarkPaid={(tx) => {
+            setSettleMode("MARK_PAID");
+            setSettleTx(tx);
+          }}
+        />
       </div>
 
       {/* Bottom Row: Shared Wallets + Shared Transactions */}
@@ -835,14 +974,9 @@ function CouplePageContent() {
         </section>
       </div>
 
-      <CoupleArchiveSection
-        archivedSpaces={archivedSpaces}
-        currentUserId={currentUserId}
-        onSettleArchivedDebt={(tx) => {
-          setSettleMode("SETTLE_EXTERNAL");
-          setSettleTx(tx);
-        }}
-      />
+      {qrOpen ? (
+        <CoupleQrModal onClose={() => setQrOpen(false)} space={activeSpace} />
+      ) : null}
 
       {unpairOpen ? (
         <CoupleUnpairModal
@@ -861,6 +995,14 @@ function CouplePageContent() {
         wallets={myOwnedWallets}
       />
 
+      <ExportModal
+        defaultDataScope="couple"
+        defaultMonth={month}
+        hasActiveCouple={true}
+        onClose={() => setExportOpen(false)}
+        open={exportOpen}
+      />
+
       <ReceiptPreviewModal
         fileKey={previewKey}
         onClose={() => setPreviewKey(null)}
@@ -873,7 +1015,20 @@ function CouplePageContent() {
 export default function CouplePage() {
   return (
     <AppShell>
-      <CouplePageContent />
+      <Suspense
+        fallback={
+          <div className="space-y-5">
+            <Skeleton height={160} radius={24} />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Skeleton height={140} radius={24} />
+              <Skeleton height={140} radius={24} />
+              <Skeleton height={140} radius={24} />
+            </div>
+          </div>
+        }
+      >
+        <CouplePageContent />
+      </Suspense>
     </AppShell>
   );
 }

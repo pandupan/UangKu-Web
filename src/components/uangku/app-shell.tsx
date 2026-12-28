@@ -5,6 +5,7 @@ import {
   Home,
   ReceiptText,
   Settings,
+  Users,
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
@@ -29,6 +30,7 @@ import { TransactionModal } from "./transaction-modal";
 import type {
   CategoryItem,
   CoupleResponse,
+  FriendsResponse,
   PartnerWalletBrief,
   ProfileResponse,
   TransactionItem,
@@ -49,13 +51,14 @@ export interface ActiveCoupleContextInfo {
 interface UangkuShellContextValue {
   activeCoupleSpace: ActiveCoupleContextInfo | null;
   categories: CategoryItem[];
-  hasAnyCoupleSpace: boolean;
+  hasActiveCoupleSpace: boolean;
   linkedProviders: string[];
   openTransactionModal: (
     defaults?: TransactionModalDefaults | null,
     editing?: TransactionItem | null
   ) => void;
   openVoiceModal: () => void;
+  pendingFriendRequestsCount: number;
   refreshShellMeta: () => Promise<void>;
   user: UserSummary | null;
   wallets: WalletItem[];
@@ -71,14 +74,47 @@ export function useUangkuShell(): UangkuShellContextValue {
   return ctx;
 }
 
-const NAV_ITEMS = [
+function getNavBadgeCount(
+  href: string,
+  activeCoupleSpace: ActiveCoupleContextInfo | null,
+  pendingFriendRequestsCount: number
+): number {
+  if (href === "/couple") {
+    return activeCoupleSpace?.pendingCount ?? 0;
+  }
+  if (href === "/friends") {
+    return pendingFriendRequestsCount;
+  }
+  return 0;
+}
+
+const DESKTOP_NAV_ITEMS = [
   { href: "/dashboard", label: "Beranda", icon: Home, testId: "nav-dashboard" },
+  { href: "/friends", label: "Teman", icon: Users, testId: "nav-friends" },
   {
     href: "/couple",
     label: "Pasangan",
     icon: HeartHandshake,
     testId: "nav-couple",
   },
+  {
+    href: "/transactions",
+    label: "Transaksi",
+    icon: ReceiptText,
+    testId: "nav-transactions",
+  },
+  { href: "/wallets", label: "Dompet", icon: Wallet, testId: "nav-wallets" },
+  {
+    href: "/settings",
+    label: "Pengaturan",
+    icon: Settings,
+    testId: "nav-settings",
+  },
+] as const;
+
+const MOBILE_NAV_ITEMS = [
+  { href: "/dashboard", label: "Beranda", icon: Home, testId: "nav-dashboard" },
+  { href: "/friends", label: "Teman", icon: Users, testId: "nav-friends" },
   {
     href: "/transactions",
     label: "Transaksi",
@@ -105,7 +141,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [linkedProviders, setLinkedProviders] = useState<string[]>([]);
   const [activeCoupleSpace, setActiveCoupleSpace] =
     useState<ActiveCoupleContextInfo | null>(null);
-  const [hasAnyCoupleSpace, setHasAnyCoupleSpace] = useState(false);
+  const [hasActiveCoupleSpace, setHasActiveCoupleSpace] = useState(false);
+  const [pendingFriendRequestsCount, setPendingFriendRequestsCount] =
+    useState(0);
 
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [txOpen, setTxOpen] = useState(false);
@@ -127,25 +165,33 @@ export function AppShell({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const [walletsRes, categoriesRes, profileRes, coupleRes] =
+      const [walletsRes, categoriesRes, profileRes, coupleRes, friendsRes] =
         await Promise.all([
           apiFetch<{ wallets: WalletItem[] }>("/api/wallets"),
           apiFetch<{ categories: CategoryItem[] }>("/api/categories"),
           apiFetch<ProfileResponse>("/api/profile"),
           apiFetch<CoupleResponse>("/api/couple").catch(() => ({
             activeSpace: null,
-            archivedSpaces: [],
           })),
+          apiFetch<FriendsResponse>("/api/friends").catch(() => null),
         ]);
 
       setWallets(walletsRes.wallets ?? []);
       setCategories(categoriesRes.categories ?? []);
-      setProfile(profileRes.user ?? null);
+      setProfile(
+        profileRes.user
+          ? {
+              ...profileRes.user,
+              friendCode:
+                profileRes.friendCode ?? profileRes.user.friendCode ?? null,
+            }
+          : null
+      );
       setLinkedProviders(profileRes.linkedProviders ?? []);
+      setPendingFriendRequestsCount(friendsRes?.incomingRequests?.length ?? 0);
 
       const space = coupleRes.activeSpace;
-      const archivedCount = coupleRes.archivedSpaces?.length ?? 0;
-      setHasAnyCoupleSpace(Boolean(space) || archivedCount > 0);
+      setHasActiveCoupleSpace(Boolean(space));
 
       if (space) {
         const partner = space.members.find((m) => m.userId !== sessionUserId);
@@ -222,10 +268,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [profile, session]);
 
-  const visibleNavItems = useMemo(
+  const visibleDesktopNavItems = useMemo(
     () =>
-      NAV_ITEMS.filter((item) => item.href !== "/couple" || hasAnyCoupleSpace),
-    [hasAnyCoupleSpace]
+      DESKTOP_NAV_ITEMS.filter(
+        (item) => item.href !== "/couple" || hasActiveCoupleSpace
+      ),
+    [hasActiveCoupleSpace]
   );
 
   const contextValue = useMemo<UangkuShellContextValue>(
@@ -234,8 +282,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       wallets,
       categories,
       activeCoupleSpace,
-      hasAnyCoupleSpace,
+      hasActiveCoupleSpace,
       linkedProviders,
+      pendingFriendRequestsCount,
       openVoiceModal,
       openTransactionModal,
       refreshShellMeta,
@@ -245,8 +294,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       wallets,
       categories,
       activeCoupleSpace,
-      hasAnyCoupleSpace,
+      hasActiveCoupleSpace,
       linkedProviders,
+      pendingFriendRequestsCount,
       openVoiceModal,
       openTransactionModal,
       refreshShellMeta,
@@ -287,17 +337,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
 
             {/* Center: Desktop Nav Links */}
-            <div className="hidden items-center gap-1 md:flex">
-              {visibleNavItems.map((item) => {
+            <div className="hidden items-center gap-0.5 md:flex lg:gap-1">
+              {visibleDesktopNavItems.map((item) => {
                 const isActive =
                   pathname === item.href ||
                   pathname.startsWith(`${item.href}/`);
-                const showPendingDot =
-                  item.href === "/couple" &&
-                  (activeCoupleSpace?.pendingCount ?? 0) > 0;
+                const badgeCount = getNavBadgeCount(
+                  item.href,
+                  activeCoupleSpace,
+                  pendingFriendRequestsCount
+                );
                 return (
                   <Link
-                    className={`t-focus t-focus--dark relative inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+                    className={`t-focus t-focus--dark t-btn relative inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 ease-out lg:px-3.5 lg:text-sm ${
                       isActive
                         ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
                         : "border-2 border-transparent text-[#33323B] hover:bg-[#F3EFE6]"
@@ -307,10 +359,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                     key={item.href}
                   >
                     <span>{item.label}</span>
-                    {showPendingDot ? (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] px-1 text-[10px] font-extrabold text-white">
-                        {activeCoupleSpace?.pendingCount}
-                      </span>
+                    {badgeCount > 0 ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] px-1 text-[10px] font-extrabold text-white tabular-nums"
+                          data-testid={`${item.testId}-badge`}
+                        >
+                          {badgeCount}
+                        </span>
+                        <span className="sr-only">
+                          ({badgeCount} menunggu konfirmasi)
+                        </span>
+                      </>
                     ) : null}
                   </Link>
                 );
@@ -321,7 +382,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex shrink-0 items-center">
               <Link
                 aria-label={`${currentUser?.name ?? "Profil"}, buka pengaturan profil`}
-                className="t-focus t-focus--dark inline-flex min-h-10 items-center gap-2 rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition hover:bg-[#FFD54F] sm:pr-3"
+                className="t-focus t-focus--dark t-btn inline-flex min-h-10 items-center gap-2 rounded-full border-2 border-[#111111] bg-[#FAF8F4] p-0.5 transition-[background-color] duration-150 ease-out hover:bg-[#FFD54F] lg:pr-3"
                 data-testid="nav-profile-link"
                 href="/settings"
                 title={currentUser?.name ?? "Pengaturan Profil"}
@@ -335,7 +396,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       : undefined
                   }
                 />
-                <span className="hidden max-w-[120px] truncate text-xs font-extrabold text-[#111111] sm:inline">
+                <span className="hidden max-w-[110px] truncate text-xs font-extrabold text-[#111111] lg:inline">
                   {currentUser?.name?.split(" ")[0] ?? "Profil"}
                 </span>
               </Link>
@@ -348,29 +409,39 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        {/* Mobile Bottom Floating White Pill Navigation */}
+        {/* Mobile Bottom Floating White Pill Navigation (strictly 5 items) */}
         <nav
           aria-label="Navigasi seluler"
           className="fixed right-3 bottom-3 left-3 z-40 md:hidden"
         >
           <div className="sticker-card mx-auto flex max-w-md items-center justify-around rounded-full bg-white px-2 py-1.5 text-[#111111]">
-            {visibleNavItems.map((item) => {
+            {MOBILE_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const showBadge =
+                item.href === "/friends" && pendingFriendRequestsCount > 0;
               return (
                 <Link
-                  className={`t-focus t-focus--dark flex min-h-11 min-w-14 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                  className={`t-focus t-focus--dark relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1.5 py-1 text-[10px] font-bold transition-[background-color,color] duration-150 ease-out ${
                     isActive
                       ? "border-2 border-[#111111] bg-[#FFD54F] text-[#111111]"
-                      : "text-[#42404D]"
+                      : "border-2 border-transparent text-[#42404D]"
                   }`}
                   data-testid={`mobile-${item.testId}`}
                   href={item.href}
                   key={item.href}
                 >
-                  <Icon aria-hidden="true" className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <span className="relative">
+                    <Icon aria-hidden="true" className="h-4 w-4" />
+                    {showBadge ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -right-1.5 h-2.5 w-2.5 rounded-full border border-[#111111] bg-[#E85D26]"
+                      />
+                    ) : null}
+                  </span>
+                  <span className="truncate">{item.label}</span>
                 </Link>
               );
             })}

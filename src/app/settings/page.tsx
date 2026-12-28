@@ -13,6 +13,7 @@ import {
   Send,
   ShieldAlert,
   User,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -48,6 +49,56 @@ interface RecapFeedbackState {
   message: string;
   preview?: RecapResponse["preview"];
   tone: "success" | "info";
+}
+
+function buildRecapFeedback(
+  res: RecapApiResponse,
+  period: "weekly" | "monthly",
+  userEmail: string | undefined
+): RecapFeedbackState {
+  const label = period === "weekly" ? "mingguan" : "bulanan";
+  const hasNoTransactions =
+    (res.preview?.totalIncome ?? 0) === 0 &&
+    (res.preview?.totalExpense ?? 0) === 0;
+  const summaryLead = hasNoTransactions
+    ? "Belum ada transaksi tercatat pada periode ini."
+    : "Ringkasan periode ini tetap dihitung di bawah.";
+
+  if (res.sent) {
+    return {
+      tone: "success",
+      message: `Rekap ${label} dikirim ke ${userEmail ?? "email kamu"}.`,
+      preview: res.preview,
+    };
+  }
+  if (res.code === "RESERVED_TEST_DOMAIN") {
+    return {
+      tone: "info",
+      message:
+        res.error ??
+        "Alamat email contoh/uji coba tidak dapat menerima email sungguhan.",
+      hint: `${summaryLead} Gunakan alamat email aktif untuk menerima rekap ke kotak masuk.`,
+      preview: res.preview,
+    };
+  }
+  if (res.code === "RESEND_DOMAIN_RESTRICTED") {
+    return {
+      tone: "info",
+      message:
+        res.error ??
+        "Mode uji coba email saat ini hanya dapat mengirim ke alamat email pemilik akun. Verifikasi domain sendiri untuk mengirim ke semua pengguna.",
+      hint: `${summaryLead} Panduan verifikasi domain tersedia pada file dokumentasi docs/email-setup.md.`,
+      preview: res.preview,
+    };
+  }
+  return {
+    tone: "info",
+    message:
+      res.error ??
+      `Ringkasan rekap ${label} berhasil dihitung, tetapi pengiriman email belum tersedia untuk alamat ini.`,
+    hint: hasNoTransactions ? summaryLead : undefined,
+    preview: res.preview,
+  };
 }
 
 function GoogleLogoMark() {
@@ -334,6 +385,7 @@ function SettingsContent() {
   const [emailVerified, setEmailVerified] = useState<boolean>(true);
   const [weeklyRecap, setWeeklyRecap] = useState<boolean>(true);
   const [monthlyRecap, setMonthlyRecap] = useState<boolean>(true);
+  const [friendCode, setFriendCode] = useState<string | null>(null);
   const [linkedProviders, setLinkedProviders] =
     useState<string[]>(shellProviders);
 
@@ -373,6 +425,9 @@ function SettingsContent() {
         },
         () => {
           setEmailVerified(fetched.emailVerified ?? false);
+        },
+        () => {
+          setFriendCode(res.friendCode ?? fetched.friendCode ?? null);
         },
         ...(current.name === seqSnapshot.name
           ? [() => setName(fetched.name)]
@@ -594,40 +649,7 @@ function SettingsContent() {
         method: "POST",
         body: JSON.stringify({ period }),
       });
-      const label = period === "weekly" ? "mingguan" : "bulanan";
-      if (res.sent) {
-        setRecapFeedback({
-          tone: "success",
-          message: `Rekap ${label} dikirim ke ${user?.email ?? "email kamu"}.`,
-          preview: res.preview,
-        });
-      } else if (res.code === "RESERVED_TEST_DOMAIN") {
-        setRecapFeedback({
-          tone: "info",
-          message:
-            res.error ??
-            "Alamat email contoh/uji coba tidak dapat menerima email sungguhan.",
-          hint: "Ringkasan periode ini tetap dihitung di bawah. Gunakan alamat email aktif untuk menerima rekap ke kotak masuk.",
-          preview: res.preview,
-        });
-      } else if (res.code === "RESEND_DOMAIN_RESTRICTED") {
-        setRecapFeedback({
-          tone: "info",
-          message:
-            res.error ??
-            "Mode uji coba email saat ini hanya dapat mengirim ke alamat email pemilik akun. Verifikasi domain sendiri untuk mengirim ke semua pengguna.",
-          hint: "Ringkasan periode ini tetap dihitung di bawah. Setelah domain sendiri terverifikasi, rekap dapat dikirim ke semua pengguna.",
-          preview: res.preview,
-        });
-      } else {
-        setRecapFeedback({
-          tone: "info",
-          message:
-            res.error ??
-            `Ringkasan rekap ${label} berhasil dihitung, tetapi pengiriman email belum tersedia untuk alamat ini.`,
-          preview: res.preview,
-        });
-      }
+      setRecapFeedback(buildRecapFeedback(res, period, user?.email));
     } catch (err) {
       setRecapError(
         err instanceof Error ? err.message : "Gagal mengirim rekap email."
@@ -840,8 +862,8 @@ function SettingsContent() {
               Ekspor Data Keuangan
             </h2>
             <p className="text-xs text-[#A8A4B3]">
-              Unduh riwayat transaksi dalam format CSV atau JSON per bulan,
-              periode, atau keseluruhan.
+              Unduh riwayat transaksi dalam format PDF, CSV, atau JSON per
+              bulan, periode, atau keseluruhan.
             </p>
           </div>
         </div>
@@ -854,6 +876,40 @@ function SettingsContent() {
           <Download aria-hidden="true" className="h-3.5 w-3.5" />
           <span>Ekspor Data</span>
         </button>
+      </section>
+
+      {/* Friend Code & QR Shortcut Card */}
+      <section className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#222226] p-5">
+        <div className="flex items-center gap-3">
+          <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
+            <Users aria-hidden="true" className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
+              Kode Teman & QR
+            </h2>
+            <p className="text-xs text-[#A8A4B3]">
+              {friendCode ? (
+                <>
+                  Kode kamu:{" "}
+                  <span className="font-mono-code font-bold text-[#FFD54F]">
+                    {friendCode}
+                  </span>
+                  . Bagikan QR atau kelola daftar teman di halaman Teman.
+                </>
+              ) : (
+                "Bagikan kode atau QR untuk terhubung dengan teman dan catat hutang-piutang."
+              )}
+            </p>
+          </div>
+        </div>
+        <Link
+          className="sticker-btn t-btn inline-flex min-h-10 items-center rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+          data-testid="settings-open-friends-link"
+          href="/friends"
+        >
+          Buka Teman
+        </Link>
       </section>
 
       {/* Couple Space Shortcut Card */}
@@ -910,6 +966,7 @@ function SettingsContent() {
 
       <ExportModal
         defaultMonth={getCurrentMonthKey()}
+        hasActiveCouple={Boolean(activeCoupleSpace)}
         onClose={() => setExportOpen(false)}
         open={exportOpen}
       />

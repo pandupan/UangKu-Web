@@ -17,14 +17,65 @@ export interface UserSummary {
   emailMonthlyRecap?: boolean;
   emailVerified?: boolean;
   emailWeeklyRecap?: boolean;
+  friendCode?: string | null;
   id: string;
   image: string | null;
   name: string;
 }
 
 export interface ProfileResponse {
+  friendCode?: string | null;
   linkedProviders?: string[];
   user: UserSummary;
+}
+
+export interface FriendUserSummary {
+  friendCode: string | null;
+  id: string;
+  image: string | null;
+  name: string;
+}
+
+export type FriendRelationStatus =
+  "SELF" | "NONE" | "PENDING_OUT" | "PENDING_IN" | "ACCEPTED";
+
+export interface FriendItem {
+  acceptedAt: string;
+  debtTotal: number;
+  friendshipId: string;
+  netBalance: number;
+  receivableTotal: number;
+  user: FriendUserSummary;
+}
+
+export interface FriendRequestItem {
+  createdAt: string;
+  friendshipId: string;
+  user: FriendUserSummary;
+}
+
+export interface FriendsResponse {
+  friends: FriendItem[];
+  incomingRequests: FriendRequestItem[];
+  myFriendCode: string;
+  myInvitePath: string;
+  outgoingRequests: FriendRequestItem[];
+}
+
+export interface FriendLookupResponse {
+  candidate: FriendUserSummary;
+  relation: FriendRelationStatus;
+}
+
+export interface FriendRequestSubmitResponse {
+  autoAccepted?: boolean;
+  friendship: {
+    friendUserId: string;
+    id: string;
+    status: "PENDING" | "ACCEPTED";
+    userId: string;
+  };
+  status: "PENDING" | "ACCEPTED";
 }
 
 export interface RecapTopCategory {
@@ -177,7 +228,9 @@ export interface DashboardResponse {
   categories: CategoryItem[];
   couple: DashboardCoupleSummary;
   dailyTrend: DailyTrendItem[];
+  friendCount?: number;
   month: string;
+  pendingFriendRequestsCount?: number;
   recentTransactions: TransactionItem[];
   spendingByCategory: SpendingByCategoryItem[];
   totalPersonalBalance: number;
@@ -209,6 +262,7 @@ export interface CoupleSpaceDetail {
   createdAt?: string;
   id: string;
   inviteCode: string;
+  inviteUrl?: string;
   members: CoupleMemberItem[];
   name: string;
   partnerWallets?: PartnerWalletBrief[];
@@ -222,7 +276,6 @@ export interface CoupleSpaceDetail {
 
 export interface CoupleResponse {
   activeSpace: CoupleSpaceDetail | null;
-  archivedSpaces: CoupleSpaceDetail[];
 }
 
 export interface VoiceDraftItem {
