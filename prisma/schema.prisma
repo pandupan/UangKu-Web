@@ -287,6 +287,8 @@ model Transaction {
   @@index([partnerWalletId])
   @@index([debtStatus])
   @@index([userId, debtStatus])
+  @@index([userId, counterpartyUserId, date])
+  @@index([userId, coupleSpaceId, debtStatus])
   @@index([linkedTransactionId])
   @@index([counterpartyUserId])
 }
@@ -344,5 +346,6 @@ model RecurringTransaction {
   category     Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@index([userId, isActive])
+  @@index([userId, isActive, nextRunDate])
   @@index([isActive, nextRunDate])
 }

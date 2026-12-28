@@ -1,7 +1,12 @@
 import handler from "vinext/server/fetch-handler";
 import { dispatchScheduledRecaps } from "../src/lib/api-helpers";
 import { createPrismaClient } from "../src/lib/prisma";
-import { applySecurityHeaders } from "../src/lib/rate-limit";
+import {
+  applySecurityHeaders,
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "../src/lib/rate-limit";
 import { materializeDueRecurringTransactions } from "../src/lib/recurring";
 
 const MONTHLY_RECAP_CRON = "0 1 1 * *";
@@ -14,6 +19,31 @@ export default {
     env: Cloudflare.Env,
     ctx: ExecutionContext
   ): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const shouldEdgeLimit =
+      Boolean(env.API_RATE_LIMITER) &&
+      pathname.startsWith("/api/") &&
+      pathname !== "/api/health" &&
+      pathname !== "/api/auth/get-session";
+
+    if (shouldEdgeLimit) {
+      const rate = await checkRateLimit({
+        key: `edge:${getClientIp(request)}`,
+        limit: 120,
+        windowMs: 60_000,
+        binding: env.API_RATE_LIMITER,
+      });
+      if (!rate.allowed) {
+        return applySecurityHeaders(
+          rateLimitResponse(
+            rate.retryAfterSec,
+            "Terlalu banyak permintaan dalam waktu singkat. Coba lagi sebentar lagi ya."
+          )
+        );
+      }
+    }
+
     const response = await handler.fetch(request, env, ctx);
     return applySecurityHeaders(response);
   },
