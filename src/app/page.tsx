@@ -274,7 +274,7 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
               aria-label={
                 mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"
               }
-              className="t-focus t-focus--dark inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-[#FAF8F4] text-[#111111] md:hidden"
+              className="t-btn t-focus t-focus--dark inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-[#FAF8F4] text-[#111111] transition-colors duration-150 hover:bg-[#FFD54F] md:hidden"
               data-testid="landing-mobile-menu-btn"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               type="button"
@@ -298,7 +298,7 @@ function LandingHeader({ isLoggedIn }: { isLoggedIn: boolean }) {
           <div className="flex flex-col gap-1">
             {NAV_ANCHORS.map((item) => (
               <a
-                className="t-focus t-focus--dark flex min-h-[44px] items-center rounded-xl px-3.5 py-2.5 text-base font-bold text-[#111111] hover:bg-[#FAF8F4]"
+                className="t-focus t-focus--dark flex min-h-[44px] items-center rounded-xl px-3.5 py-2.5 text-base font-bold text-[#111111] transition-colors duration-150 hover:bg-[#FAF8F4]"
                 href={item.href}
                 key={item.href}
                 onClick={() => setMobileMenuOpen(false)}
@@ -402,7 +402,7 @@ function HeroVoiceShowcase() {
         <div aria-hidden="true" className="t-tilt-glare" />
 
         {/* Voice prompt selector header */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="sticker-card-sm flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E85D26] text-[#111111]">
               <Mic
@@ -412,15 +412,15 @@ function HeroVoiceShowcase() {
               />
             </span>
             <div className="min-w-0">
-              <p className="font-display text-base leading-tight font-bold text-white">
+              <p className="font-display text-[15px] leading-tight font-bold whitespace-nowrap text-white sm:text-base">
                 Coba Catatan Suara
               </p>
-              <p className="text-xs text-[#B8B3C5]">
+              <p className="text-xs leading-snug text-[#B8B3C5]">
                 Pilih contoh ucapan untuk lihat hasilnya
               </p>
             </div>
           </div>
-          <span className="shrink-0 rounded-full border-2 border-[#111111] bg-[#222226] px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#FFD54F]">
+          <span className="hidden shrink-0 rounded-full border-2 border-[#111111] bg-[#222226] px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#FFD54F] min-[420px]:inline-flex">
             Interaktif
           </span>
         </div>
@@ -1157,14 +1157,17 @@ export default function LandingPage() {
 
       <main id="konten-utama">
         {/* Hero Section: UangKU First + Interactive Voice & Multi-Wallet Showcase */}
-        <section className="mx-auto mt-6 max-w-[1320px] px-4 sm:px-6">
+        <section
+          aria-labelledby="heading-hero"
+          className="mx-auto mt-6 max-w-[1320px] px-4 sm:px-6"
+        >
           <div className="sticker-card-lg bg-plum-dots rounded-[28px] px-5 py-8 sm:px-10 sm:py-12 lg:px-12 lg:py-14">
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
               {/* Left 6 columns: Typography-led Brand + Ease of Use */}
               <div
                 className={`t-stagger min-w-0 lg:col-span-6 ${heroShown ? "is-shown" : ""}`}
               >
-                <h1 className="font-display text-balance">
+                <h1 className="font-display text-balance" id="heading-hero">
                   <span className="t-stagger-line t-stagger-line--1 text-sticker-outline block text-[clamp(3rem,6.5vw,4.75rem)] leading-[1.06] font-bold tracking-[-0.02em] text-[#FFD54F]">
                     UangKU
                   </span>
