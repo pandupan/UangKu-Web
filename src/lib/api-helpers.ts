@@ -14,6 +14,12 @@ import type {
   RecapCoupleSummary,
 } from "./email";
 import { buildRecapEmail, sendEmail } from "./email";
+import type { ServerTiming } from "./perf";
+import {
+  applyWalletDeltasBatchD1,
+  formatD1Timestamp,
+  generateFriendCode,
+} from "./perf";
 import type { AppPrismaClient } from "./prisma";
 import type { StorageFolder } from "./storage";
 import { getFilePublicUrl } from "./storage";
@@ -60,11 +66,20 @@ export const PUBLIC_USER_SELECT = {
   image: true,
 } as const;
 
+export const PUBLIC_FRIEND_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  image: true,
+  friendCode: true,
+} as const;
+
 export const PROFILE_USER_SELECT = {
   id: true,
   name: true,
   email: true,
   image: true,
+  friendCode: true,
   emailVerified: true,
   emailWeeklyRecap: true,
   emailMonthlyRecap: true,
@@ -172,11 +187,40 @@ export function handleApiError(error: unknown): Response {
 }
 
 /**
+ * Returns a JSON Response annotated with Server-Timing and private no-store cache headers.
+ */
+export function withTimingJson(
+  data: unknown,
+  timing: ServerTiming,
+  init?: ResponseInit
+): Response {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Cache-Control")) {
+    headers.set("Cache-Control", "private, no-store");
+  }
+  const response = Response.json(data, {
+    ...init,
+    headers,
+  });
+  return timing.apply(response);
+}
+
+function isD1Database(
+  dbOrPrisma: D1Database | AppPrismaClient
+): dbOrPrisma is D1Database {
+  return (
+    typeof (dbOrPrisma as D1Database).batch === "function" &&
+    typeof (dbOrPrisma as D1Database).prepare === "function"
+  );
+}
+
+/**
  * Applies wallet balance deltas to Cloudflare D1 without interactive
  * transactions (ADR 0002). Deduplicates deltas by walletId before updating.
+ * Uses a single atomic D1 batch round-trip when passed a D1Database binding.
  */
 export async function applyWalletDeltasInD1(
-  prisma: AppPrismaClient,
+  dbOrPrisma: D1Database | AppPrismaClient,
   deltas: readonly WalletDelta[]
 ): Promise<WalletDelta[]> {
   const merged = mergeWalletDeltas(deltas);
@@ -184,9 +228,14 @@ export async function applyWalletDeltasInD1(
     return [];
   }
 
+  if (isD1Database(dbOrPrisma)) {
+    await applyWalletDeltasBatchD1(dbOrPrisma, merged);
+    return merged;
+  }
+
   await Promise.all(
     merged.map(({ walletId, delta }) =>
-      prisma.wallet.update({
+      dbOrPrisma.wallet.update({
         where: { id: walletId },
         data: { balance: { increment: delta } },
       })
@@ -194,6 +243,161 @@ export async function applyWalletDeltasInD1(
   );
 
   return merged;
+}
+
+async function assignFriendCodeWithRetry(
+  db: D1Database,
+  userId: string,
+  attempt = 0
+): Promise<string> {
+  if (attempt >= 5) {
+    throw new ApiError(500, "Gagal membuat Kode Teman unik. Coba lagi.");
+  }
+
+  const candidate = generateFriendCode();
+  try {
+    await db
+      .prepare(
+        'UPDATE "user" SET "friendCode" = ?, "updatedAt" = ? WHERE "id" = ? AND "friendCode" IS NULL'
+      )
+      .bind(candidate, formatD1Timestamp(), userId)
+      .run();
+  } catch {
+    // Collision on unique friendCode index; retry with a fresh code.
+  }
+
+  const refreshed = await db
+    .prepare('SELECT "friendCode" FROM "user" WHERE "id" = ? LIMIT 1')
+    .bind(userId)
+    .first<{ friendCode: string | null }>();
+
+  if (refreshed?.friendCode) {
+    return refreshed.friendCode;
+  }
+
+  return assignFriendCodeWithRetry(db, userId, attempt + 1);
+}
+
+/**
+ * Ensures the user has a unique friendCode persisted on the `user` table.
+ * Retries on unique constraint collisions and handles concurrent callers safely.
+ */
+export async function ensureUserFriendCode(
+  db: D1Database,
+  userId: string
+): Promise<string> {
+  const existing = await db
+    .prepare('SELECT "friendCode" FROM "user" WHERE "id" = ? LIMIT 1')
+    .bind(userId)
+    .first<{ friendCode: string | null }>();
+
+  if (existing?.friendCode) {
+    return existing.friendCode;
+  }
+
+  return assignFriendCodeWithRetry(db, userId);
+}
+
+export interface FriendBalanceRow {
+  amount: number;
+  counterpartyUserId: string | null;
+  type: "DEBT" | "RECEIVABLE" | string;
+}
+
+export interface FriendBalanceSummary {
+  debtTotal: number;
+  netBalance: number;
+  receivableTotal: number;
+}
+
+/**
+ * Computes per-friend debt/receivable/netBalance totals from unsettled rows.
+ * Positive netBalance means the friend owes the current user.
+ */
+export function computeFriendBalances(
+  rows: readonly FriendBalanceRow[],
+  friendIds: readonly string[]
+): Map<string, FriendBalanceSummary> {
+  const allowed = new Set(friendIds);
+  const result = new Map<string, FriendBalanceSummary>();
+  for (const id of friendIds) {
+    result.set(id, { debtTotal: 0, receivableTotal: 0, netBalance: 0 });
+  }
+
+  for (const row of rows) {
+    if (!(row.counterpartyUserId && allowed.has(row.counterpartyUserId))) {
+      continue;
+    }
+    const entry = result.get(row.counterpartyUserId);
+    if (!entry) {
+      continue;
+    }
+    if (row.type === "RECEIVABLE") {
+      entry.receivableTotal += row.amount;
+    } else if (row.type === "DEBT") {
+      entry.debtTotal += row.amount;
+    }
+    entry.netBalance = entry.receivableTotal - entry.debtTotal;
+  }
+
+  return result;
+}
+
+/**
+ * Builds the atomic D1 batch statements to unlink and delete a CoupleSpace
+ * cleanly with zero archive history and zero lost balances/debt records.
+ */
+export function buildCoupleLeaveStatements(
+  db: D1Database,
+  params: {
+    memberIds: readonly string[];
+    nowIso?: string;
+    spaceId: string;
+  }
+): D1PreparedStatement[] {
+  const { spaceId, memberIds, nowIso = formatD1Timestamp() } = params;
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        'UPDATE "Wallet" SET "type" = \'CASH\', "isSharedWithPartner" = 0, "coupleSpaceId" = NULL, "updatedAt" = ? WHERE "coupleSpaceId" = ? AND "type" = \'SHARED\''
+      )
+      .bind(nowIso, spaceId),
+    db
+      .prepare(
+        'UPDATE "Wallet" SET "isSharedWithPartner" = 0, "coupleSpaceId" = NULL, "updatedAt" = ? WHERE "coupleSpaceId" = ?'
+      )
+      .bind(nowIso, spaceId),
+  ];
+
+  if (memberIds.length > 0) {
+    const placeholders = memberIds.map(() => "?").join(", ");
+    statements.push(
+      db
+        .prepare(
+          `UPDATE "Wallet" SET "isSharedWithPartner" = 0, "updatedAt" = ? WHERE "userId" IN (${placeholders}) AND "isSharedWithPartner" = 1`
+        )
+        .bind(nowIso, ...memberIds)
+    );
+  }
+
+  statements.push(
+    db
+      .prepare(
+        'UPDATE "Transaction" SET "counterpartyUserId" = NULL, "linkedTransactionId" = NULL, "counterpartyName" = CASE WHEN "counterpartyName" IS NULL OR "counterpartyName" = \'\' THEN \'Pasangan\' ELSE "counterpartyName" END, "debtStatus" = CASE WHEN "debtStatus" = \'PENDING_CONFIRMATION\' THEN \'UNPAID\' ELSE "debtStatus" END, "settlementWalletId" = CASE WHEN "debtStatus" = \'PENDING_CONFIRMATION\' THEN NULL ELSE "settlementWalletId" END, "coupleSpaceId" = NULL, "isCoupleShared" = 0, "updatedAt" = ? WHERE "coupleSpaceId" = ? AND "type" IN (\'DEBT\', \'RECEIVABLE\') AND "debtStatus" IN (\'UNPAID\', \'PENDING_CONFIRMATION\') AND "counterpartyUserId" IS NOT NULL'
+      )
+      .bind(nowIso, spaceId),
+    db
+      .prepare(
+        'UPDATE "Transaction" SET "coupleSpaceId" = NULL, "isCoupleShared" = 0, "updatedAt" = ? WHERE "coupleSpaceId" = ?'
+      )
+      .bind(nowIso, spaceId),
+    db
+      .prepare('DELETE FROM "CoupleMember" WHERE "coupleSpaceId" = ?')
+      .bind(spaceId),
+    db.prepare('DELETE FROM "CoupleSpace" WHERE "id" = ?').bind(spaceId)
+  );
+
+  return statements;
 }
 
 /**
@@ -341,14 +545,18 @@ export async function getUserActiveCoupleSpace(
 }
 
 /**
- * Fetches all CoupleSpaces (both ACTIVE and ARCHIVED) that the user belongs to.
+ * Fetches active CoupleSpaces that the user belongs to (kept exported for
+ * callers expecting an array shape after couple archive removal).
  */
 export async function getUserAllCoupleSpaces(
   prisma: AppPrismaClient,
   userId: string
 ) {
   const memberships = await prisma.coupleMember.findMany({
-    where: { userId },
+    where: {
+      userId,
+      coupleSpace: { status: "ACTIVE" },
+    },
     include: {
       coupleSpace: {
         include: {

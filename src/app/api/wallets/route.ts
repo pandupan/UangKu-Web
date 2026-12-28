@@ -2,71 +2,79 @@ import { env } from "cloudflare:workers";
 import {
   ApiError,
   getUserActiveCoupleSpace,
-  getUserAllCoupleSpaces,
   handleApiError,
   PUBLIC_USER_SELECT,
   readJsonBody,
   requireSession,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import { createWalletSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
 
 export async function GET(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
+    const { user } = await timing.measure("auth", () =>
+      requireSession(request)
+    );
     const prisma = createPrismaClient(env.DB);
 
-    const [ownWallets, allSpaces] = await Promise.all([
-      prisma.wallet.findMany({
-        where: { userId: user.id, isArchived: false },
-        include: {
-          user: { select: PUBLIC_USER_SELECT },
-          coupleSpace: { select: { id: true, name: true, status: true } },
-        },
-        orderBy: [{ type: "asc" }, { createdAt: "asc" }],
-      }),
-      getUserAllCoupleSpaces(prisma, user.id),
-    ]);
+    const [ownWallets, activeSpace] = await timing.measure("db", () =>
+      Promise.all([
+        prisma.wallet.findMany({
+          where: { userId: user.id, isArchived: false },
+          include: {
+            user: { select: PUBLIC_USER_SELECT },
+            coupleSpace: { select: { id: true, name: true, status: true } },
+          },
+          orderBy: [{ type: "asc" }, { createdAt: "asc" }],
+        }),
+        getUserActiveCoupleSpace(prisma, user.id),
+      ])
+    );
 
-    const spaceIds = allSpaces.map((space) => space.id);
-    const activeSpace =
-      allSpaces.find((space) => space.status === "ACTIVE") ?? null;
     const partnerMember =
       activeSpace?.members.find((member) => member.userId !== user.id) ?? null;
 
-    const [sharedCoupleWallets, partnerSharedWallets] = await Promise.all([
-      spaceIds.length > 0
-        ? prisma.wallet.findMany({
-            where: {
-              coupleSpaceId: { in: spaceIds },
-              type: "SHARED",
-              isArchived: false,
-            },
-            include: {
-              user: { select: PUBLIC_USER_SELECT },
-              coupleSpace: { select: { id: true, name: true, status: true } },
-            },
-            orderBy: { createdAt: "asc" },
-          })
-        : Promise.resolve([]),
-      partnerMember
-        ? prisma.wallet.findMany({
-            where: {
-              userId: partnerMember.userId,
-              isSharedWithPartner: true,
-              type: { not: "SHARED" },
-              isArchived: false,
-            },
-            include: {
-              user: { select: PUBLIC_USER_SELECT },
-              coupleSpace: { select: { id: true, name: true, status: true } },
-            },
-            orderBy: { createdAt: "asc" },
-          })
-        : Promise.resolve([]),
-    ]);
+    const [sharedCoupleWallets, partnerSharedWallets] = activeSpace
+      ? await timing.measure("db_couple", () =>
+          Promise.all([
+            prisma.wallet.findMany({
+              where: {
+                coupleSpaceId: activeSpace.id,
+                type: "SHARED",
+                isArchived: false,
+              },
+              include: {
+                user: { select: PUBLIC_USER_SELECT },
+                coupleSpace: { select: { id: true, name: true, status: true } },
+              },
+              orderBy: { createdAt: "asc" },
+            }),
+            partnerMember
+              ? prisma.wallet.findMany({
+                  where: {
+                    userId: partnerMember.userId,
+                    isSharedWithPartner: true,
+                    type: { not: "SHARED" },
+                    isArchived: false,
+                  },
+                  include: {
+                    user: { select: PUBLIC_USER_SELECT },
+                    coupleSpace: {
+                      select: { id: true, name: true, status: true },
+                    },
+                  },
+                  orderBy: { createdAt: "asc" },
+                })
+              : Promise.resolve([]),
+          ])
+        )
+      : [[], []];
 
-    // Merge user's own wallets + SHARED wallets in their CoupleSpaces (deduplicated)
     const walletMap = new Map<
       string,
       (typeof ownWallets)[number] & { isOwner: boolean }
@@ -84,22 +92,32 @@ export async function GET(request: Request): Promise<Response> {
       }
     }
 
-    return Response.json({
-      wallets: Array.from(walletMap.values()),
-      partnerSharedWallets: partnerSharedWallets.map((wallet) => ({
-        ...wallet,
-        isOwner: false,
-      })),
-    });
+    stopTotal();
+    return withTimingJson(
+      {
+        wallets: Array.from(walletMap.values()),
+        partnerSharedWallets: partnerSharedWallets.map((wallet) => ({
+          ...wallet,
+          isOwner: false,
+        })),
+      },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const body = await readJsonBody(request);
+    const [{ user }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      readJsonBody(request),
+    ]);
     const parsed = createWalletSchema.parse(body);
 
     const prisma = createPrismaClient(env.DB);
@@ -107,7 +125,9 @@ export async function POST(request: Request): Promise<Response> {
     let isSharedWithPartner = parsed.isSharedWithPartner ?? false;
 
     if (parsed.type === "SHARED") {
-      const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
+      const activeSpace = await timing.measure("db_space", () =>
+        getUserActiveCoupleSpace(prisma, user.id)
+      );
       if (!activeSpace) {
         throw new ApiError(
           400,
@@ -133,28 +153,31 @@ export async function POST(request: Request): Promise<Response> {
     } as const;
     const defaults = defaultsByType[parsed.type];
 
-    const wallet = await prisma.wallet.create({
-      data: {
-        userId: user.id,
-        coupleSpaceId,
-        name: parsed.name,
-        type: parsed.type,
-        balance: parsed.balance,
-        color: parsed.color ?? defaults.color,
-        icon: parsed.icon ?? defaults.icon,
-        isSharedWithPartner,
-      },
-      include: {
-        user: { select: PUBLIC_USER_SELECT },
-        coupleSpace: { select: { id: true, name: true, status: true } },
-      },
-    });
-
-    return Response.json(
-      { wallet: { ...wallet, isOwner: true } },
-      { status: 201 }
+    const wallet = await timing.measure("db_create", () =>
+      prisma.wallet.create({
+        data: {
+          userId: user.id,
+          coupleSpaceId,
+          name: parsed.name,
+          type: parsed.type,
+          balance: parsed.balance,
+          color: parsed.color ?? defaults.color,
+          icon: parsed.icon ?? defaults.icon,
+          isSharedWithPartner,
+        },
+        include: {
+          user: { select: PUBLIC_USER_SELECT },
+          coupleSpace: { select: { id: true, name: true, status: true } },
+        },
+      })
     );
+
+    stopTotal();
+    return withTimingJson({ wallet: { ...wallet, isOwner: true } }, timing, {
+      status: 201,
+    });
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

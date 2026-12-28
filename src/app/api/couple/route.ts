@@ -9,7 +9,6 @@ import {
   formatNetDebtText,
   getPartnerWalletsForCouple,
   getUserActiveCoupleSpace,
-  getUserAllCoupleSpaces,
   handleApiError,
   PUBLIC_USER_SELECT,
   parseMonthRange,
@@ -17,18 +16,20 @@ import {
   requireSession,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import { createCoupleSpaceSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
-type SpaceWithMembers = Awaited<
-  ReturnType<typeof getUserAllCoupleSpaces>
->[number];
+type ActiveSpaceWithMembers = NonNullable<
+  Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
+>;
 
-async function buildCoupleSpacePayload(
+async function buildActiveCoupleSpacePayload(
   prisma: AppPrismaClient,
-  space: SpaceWithMembers,
+  space: ActiveSpaceWithMembers,
   currentUserId: string,
   monthRange: { end: Date; month: string; start: Date } | null
 ) {
@@ -39,16 +40,14 @@ async function buildCoupleSpacePayload(
   const partnerMember =
     space.members.find((member) => member.userId !== currentUserId) ?? null;
 
-  // Collect SHARED wallets belonging to this space + shared personal wallets of members
-  const [wallets, partnerWallets] = await Promise.all([
+  // Wave 1: wallets, partner wallet options, and unsettled obligations all in parallel
+  const [wallets, partnerWallets, allPartnerObligations] = await Promise.all([
     prisma.wallet.findMany({
       where: {
         isArchived: false,
         OR: [
           { coupleSpaceId: space.id },
-          ...(space.status === "ACTIVE"
-            ? [{ userId: { in: memberIds }, isSharedWithPartner: true }]
-            : []),
+          { userId: { in: memberIds }, isSharedWithPartner: true },
         ],
       },
       include: {
@@ -56,34 +55,9 @@ async function buildCoupleSpacePayload(
       },
       orderBy: [{ type: "desc" }, { createdAt: "asc" }],
     }),
-    space.status === "ACTIVE" && partnerMember
+    partnerMember
       ? getPartnerWalletsForCouple(prisma, partnerMember.userId)
       : Promise.resolve([]),
-  ]);
-
-  const sharedWalletIds = wallets.map((wallet) => wallet.id);
-
-  // Fetch space transactions (filtered by month if requested) + ALL unsettled partner obligations
-  const [periodTransactions, allPartnerObligations] = await Promise.all([
-    prisma.transaction.findMany({
-      where: {
-        AND: [
-          {
-            OR: [
-              { coupleSpaceId: space.id },
-              ...(space.status === "ACTIVE" && sharedWalletIds.length > 0
-                ? [{ walletId: { in: sharedWalletIds } }]
-                : []),
-            ],
-          },
-          ...(monthRange
-            ? [{ date: { gte: monthRange.start, lt: monthRange.end } }]
-            : []),
-        ],
-      },
-      include: TRANSACTION_INCLUDE,
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    }),
     prisma.transaction.findMany({
       where: {
         coupleSpaceId: space.id,
@@ -95,7 +69,28 @@ async function buildCoupleSpacePayload(
     }),
   ]);
 
-  // Combine period EXPENSE/INCOME with all unsettled partner DEBT rows (deduplicated) for accurate summary
+  const sharedWalletIds = wallets.map((wallet) => wallet.id);
+
+  const periodTransactions = await prisma.transaction.findMany({
+    where: {
+      AND: [
+        {
+          OR: [
+            { coupleSpaceId: space.id },
+            ...(sharedWalletIds.length > 0
+              ? [{ walletId: { in: sharedWalletIds } }]
+              : []),
+          ],
+        },
+        ...(monthRange
+          ? [{ date: { gte: monthRange.start, lt: monthRange.end } }]
+          : []),
+      ],
+    },
+    include: TRANSACTION_INCLUDE,
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+  });
+
   const summaryTxMap = new Map<string, (typeof periodTransactions)[number]>();
   for (const tx of periodTransactions) {
     if (tx.type === "EXPENSE" || tx.type === "INCOME") {
@@ -138,7 +133,6 @@ async function buildCoupleSpacePayload(
     })),
   });
 
-  // Visible shared transactions feed: EXPENSE/INCOME/TRANSFER + current user's own DEBT/RECEIVABLE
   const visibleTransactions = periodTransactions
     .filter(
       (tx) =>
@@ -170,6 +164,7 @@ async function buildCoupleSpacePayload(
     id: space.id,
     name: space.name,
     inviteCode: space.inviteCode,
+    inviteUrl: `/couple?join=${space.inviteCode}`,
     status: space.status,
     archivedAt: space.archivedAt,
     createdAt: space.createdAt,
@@ -194,39 +189,39 @@ async function buildCoupleSpacePayload(
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
+    const { user } = await timing.measure("auth", () =>
+      requireSession(request)
+    );
     const url = new URL(request.url);
     const monthParam = url.searchParams.get("month");
     const monthRange = monthParam ? parseMonthRange(monthParam) : null;
 
     const prisma = createPrismaClient(env.DB);
-    const allSpaces = await getUserAllCoupleSpaces(prisma, user.id);
-
-    const activeRaw =
-      allSpaces.find((space) => space.status === "ACTIVE") ?? null;
-    const archivedRaw = allSpaces.filter(
-      (space) => space.status === "ARCHIVED"
+    const activeRaw = await timing.measure("db_space", () =>
+      getUserActiveCoupleSpace(prisma, user.id)
     );
 
-    const [activeSpace, archivedSpaces] = await Promise.all([
-      activeRaw
-        ? buildCoupleSpacePayload(prisma, activeRaw, user.id, monthRange)
-        : Promise.resolve(null),
-      Promise.all(
-        archivedRaw.map((space) =>
-          buildCoupleSpacePayload(prisma, space, user.id, monthRange)
+    const activeSpace = activeRaw
+      ? await timing.measure("db_detail", () =>
+          buildActiveCoupleSpacePayload(prisma, activeRaw, user.id, monthRange)
         )
-      ),
-    ]);
+      : null;
 
-    return Response.json({
-      month: monthRange?.month ?? null,
-      activeSpace,
-      archivedSpaces,
-    });
+    stopTotal();
+    return withTimingJson(
+      {
+        month: monthRange?.month ?? null,
+        activeSpace,
+      },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
@@ -249,13 +244,24 @@ async function generateUniqueInviteCode(
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const body = await readJsonBody(request);
+    const [{ user }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      readJsonBody(request),
+    ]);
     const parsed = createCoupleSpaceSchema.parse(body);
 
     const prisma = createPrismaClient(env.DB);
-    const existingActive = await getUserActiveCoupleSpace(prisma, user.id);
+    const [existingActive, inviteCode] = await timing.measure("db_check", () =>
+      Promise.all([
+        getUserActiveCoupleSpace(prisma, user.id),
+        generateUniqueInviteCode(prisma),
+      ])
+    );
+
     if (existingActive) {
       throw new ApiError(
         409,
@@ -263,55 +269,56 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const inviteCode = await generateUniqueInviteCode(prisma);
-
-    const space = await prisma.coupleSpace.create({
-      data: {
-        name: parsed.name,
-        inviteCode,
-        status: "ACTIVE",
-      },
-    });
-
-    await prisma.coupleMember.create({
-      data: {
-        coupleSpaceId: space.id,
-        userId: user.id,
-        role: "OWNER",
-      },
-    });
-
-    const defaultWallet = await prisma.wallet.create({
-      data: {
-        userId: user.id,
-        coupleSpaceId: space.id,
-        name: "Dompet Bersama",
-        type: "SHARED",
-        balance: 0,
-        color: "#A78BFA",
-        icon: "users",
-        isSharedWithPartner: true,
-      },
-    });
-
-    const fullSpace = await prisma.coupleSpace.findUnique({
-      where: { id: space.id },
-      include: {
-        members: {
-          include: { user: { select: PUBLIC_USER_SELECT } },
-          orderBy: { joinedAt: "asc" },
+    const space = await timing.measure("db_space", () =>
+      prisma.coupleSpace.create({
+        data: {
+          name: parsed.name,
+          inviteCode,
+          status: "ACTIVE",
         },
-      },
-    });
+      })
+    );
 
-    return Response.json(
+    const [member, defaultWallet] = await timing.measure("db_init", () =>
+      Promise.all([
+        prisma.coupleMember.create({
+          data: {
+            coupleSpaceId: space.id,
+            userId: user.id,
+            role: "OWNER",
+          },
+          include: { user: { select: PUBLIC_USER_SELECT } },
+        }),
+        prisma.wallet.create({
+          data: {
+            userId: user.id,
+            coupleSpaceId: space.id,
+            name: "Dompet Bersama",
+            type: "SHARED",
+            balance: 0,
+            color: "#A78BFA",
+            icon: "users",
+            isSharedWithPartner: true,
+          },
+        }),
+      ])
+    );
+
+    stopTotal();
+    return withTimingJson(
       {
-        space: fullSpace,
+        space: {
+          ...space,
+          inviteUrl: `/couple?join=${space.inviteCode}`,
+          members: [member],
+        },
         defaultWallet,
       },
+      timing,
       { status: 201 }
     );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

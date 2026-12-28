@@ -180,8 +180,22 @@ export const joinCoupleSpaceSchema = z.object({
     .max(12, "Kode undangan maksimal 12 karakter."),
 });
 
+export const friendRequestSchema = z.object({
+  friendCode: z
+    .string()
+    .trim()
+    .min(6, "Kode teman minimal 6 karakter.")
+    .max(12, "Kode teman maksimal 12 karakter."),
+});
+
+export const friendActionSchema = z.object({
+  action: z.enum(["ACCEPT", "REJECT"]),
+});
+
 export type CreateTransactionInput = z.infer<
   typeof createTransactionItemSchema
 >;
 export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;
 export type SettleTransactionInput = z.infer<typeof settleTransactionSchema>;
+export type FriendRequestInput = z.infer<typeof friendRequestSchema>;
+export type FriendActionInput = z.infer<typeof friendActionSchema>;

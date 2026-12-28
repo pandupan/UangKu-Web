@@ -3,8 +3,10 @@ import { ZodError, z } from "zod";
 import {
   ApiError,
   applyWalletDeltasInD1,
+  buildCoupleLeaveStatements,
   buildExportCsv,
   buildExportJsonPayload,
+  computeFriendBalances,
   dispatchScheduledRecaps,
   escapeCsvCell,
   findPairedPartnerTransaction,
@@ -17,12 +19,15 @@ import {
   parseTransactionDate,
   resolveRecapWindow,
   serializeTransaction,
+  withTimingJson,
 } from "../api-helpers";
 import {
   createCategorySchema,
   createCoupleSpaceSchema,
   createTransactionsPayloadSchema,
   createWalletSchema,
+  friendActionSchema,
+  friendRequestSchema,
   joinCoupleSpaceSchema,
   sendRecapSchema,
   settleTransactionSchema,
@@ -37,6 +42,7 @@ import {
   isNonDeliverableTestEmail,
   sendEmail,
 } from "../email";
+import { ServerTiming } from "../perf";
 import type { AppPrismaClient } from "../prisma";
 
 describe("API Payload Schemas (api-types)", () => {
@@ -907,5 +913,131 @@ describe("Email Templates & Provider Routing", () => {
       failedCount: 0,
     });
     expect(sentEmails).toHaveLength(0);
+  });
+});
+
+describe("Friends, Couple Leave Batch, and Server-Timing (v3)", () => {
+  test("validates friendRequestSchema and friendActionSchema cleanly", () => {
+    expect(friendRequestSchema.parse({ friendCode: " abcd2345 " })).toEqual({
+      friendCode: "abcd2345",
+    });
+    expect(() => friendRequestSchema.parse({ friendCode: "AB12" })).toThrow();
+    expect(() =>
+      friendRequestSchema.parse({ friendCode: "ABCDEFGHIJKLM" })
+    ).toThrow();
+
+    expect(friendActionSchema.parse({ action: "ACCEPT" })).toEqual({
+      action: "ACCEPT",
+    });
+    expect(friendActionSchema.parse({ action: "REJECT" })).toEqual({
+      action: "REJECT",
+    });
+    expect(() => friendActionSchema.parse({ action: "IGNORE" })).toThrow();
+  });
+
+  test("computeFriendBalances aggregates debt/receivable netBalance per friend", () => {
+    const balances = computeFriendBalances(
+      [
+        { type: "RECEIVABLE", amount: 150_000, counterpartyUserId: "f_1" },
+        { type: "DEBT", amount: 50_000, counterpartyUserId: "f_1" },
+        { type: "DEBT", amount: 80_000, counterpartyUserId: "f_2" },
+        { type: "RECEIVABLE", amount: 999_000, counterpartyUserId: "stranger" },
+        { type: "RECEIVABLE", amount: 10_000, counterpartyUserId: null },
+      ],
+      ["f_1", "f_2", "f_3"]
+    );
+
+    expect(balances.get("f_1")).toEqual({
+      receivableTotal: 150_000,
+      debtTotal: 50_000,
+      netBalance: 100_000,
+    });
+    expect(balances.get("f_2")).toEqual({
+      receivableTotal: 0,
+      debtTotal: 80_000,
+      netBalance: -80_000,
+    });
+    expect(balances.get("f_3")).toEqual({
+      receivableTotal: 0,
+      debtTotal: 0,
+      netBalance: 0,
+    });
+    expect(balances.has("stranger")).toBe(false);
+  });
+
+  test("applyWalletDeltasInD1 executes merged deltas in one atomic D1 batch call", async () => {
+    const prepared: Array<{ params: unknown[]; sql: string }> = [];
+    let batchCalls = 0;
+
+    const mockDb = {
+      prepare: (sql: string) => ({
+        bind: (...params: unknown[]) => {
+          const stmt = { sql, params };
+          prepared.push(stmt);
+          return stmt;
+        },
+      }),
+      batch: (statements: unknown[]) => {
+        batchCalls += 1;
+        return Promise.resolve(statements.map(() => ({ success: true })));
+      },
+    } as unknown as D1Database;
+
+    const applied = await applyWalletDeltasInD1(mockDb, [
+      { walletId: "w_a", delta: -75_000 },
+      { walletId: "w_a", delta: 25_000 },
+      { walletId: "w_b", delta: 40_000 },
+      { walletId: "w_c", delta: 10_000 },
+      { walletId: "w_c", delta: -10_000 },
+    ]);
+
+    expect(applied).toEqual([
+      { walletId: "w_a", delta: -50_000 },
+      { walletId: "w_b", delta: 40_000 },
+    ]);
+    expect(batchCalls).toBe(1);
+    expect(prepared).toHaveLength(2);
+    expect(prepared[0]?.sql).toContain('UPDATE "Wallet"');
+  });
+
+  test("buildCoupleLeaveStatements produces clean-unlink atomic batch with zero archive", () => {
+    const statements: Array<{ params: unknown[]; sql: string }> = [];
+    const mockDb = {
+      prepare: (sql: string) => ({
+        bind: (...params: unknown[]) => {
+          const stmt = { sql, params };
+          statements.push(stmt);
+          return stmt;
+        },
+      }),
+    } as unknown as D1Database;
+
+    const built = buildCoupleLeaveStatements(mockDb, {
+      spaceId: "cs_1",
+      memberIds: ["u_a", "u_b"],
+      nowIso: "2026-12-28T06:00:00.000+00:00",
+    });
+
+    expect(built).toHaveLength(7);
+    expect(statements[0]?.sql).toContain(`"type" = 'CASH'`);
+    expect(statements[0]?.sql).toContain(`"coupleSpaceId" = NULL`);
+    expect(statements[2]?.sql).toContain(`"userId" IN (?, ?)`);
+    expect(statements[3]?.sql).toContain(`"counterpartyUserId" = NULL`);
+    expect(statements[3]?.sql).toContain("PENDING_CONFIRMATION");
+    expect(statements[3]?.sql).toContain(`'UNPAID'`);
+    expect(statements[5]?.sql).toContain('DELETE FROM "CoupleMember"');
+    expect(statements[6]?.sql).toContain('DELETE FROM "CoupleSpace"');
+  });
+
+  test("withTimingJson attaches Server-Timing and private no-store Cache-Control headers", async () => {
+    const timing = new ServerTiming();
+    timing.record("auth", 1.2);
+    timing.record("db", 8.4);
+
+    const res = withTimingJson({ ok: true }, timing, { status: 201 });
+    expect(res.status).toBe(201);
+    expect(res.headers.get("Server-Timing")).toBe("auth;dur=1.2, db;dur=8.4");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({ ok: true });
   });
 });

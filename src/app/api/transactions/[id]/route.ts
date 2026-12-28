@@ -13,7 +13,6 @@ import {
   assertWalletUsableByUser,
   findPairedPartnerTransaction,
   getUserActiveCoupleSpace,
-  getUserAllCoupleSpaces,
   handleApiError,
   parseTransactionDate,
   readJsonBody,
@@ -21,9 +20,11 @@ import {
   resolvePartnerWalletForEachPays,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import type { UpdateTransactionInput } from "@/lib/api-types";
 import { updateTransactionSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -35,15 +36,22 @@ export async function GET(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
+    const [{ user }, { id }] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+    ]);
     const prisma = createPrismaClient(env.DB);
 
-    const tx = await prisma.transaction.findUnique({
-      where: { id },
-      include: TRANSACTION_INCLUDE,
-    });
+    const tx = await timing.measure("db_read", () =>
+      prisma.transaction.findUnique({
+        where: { id },
+        include: TRANSACTION_INCLUDE,
+      })
+    );
 
     if (!tx) {
       throw new ApiError(404, "Transaksi tidak ditemukan.");
@@ -53,18 +61,22 @@ export async function GET(
     const isCounterparty = tx.counterpartyUserId === user.id;
     let isCoupleVisible = false;
 
-    if (tx.coupleSpaceId && tx.isCoupleShared) {
-      const spaces = await getUserAllCoupleSpaces(prisma, user.id);
-      isCoupleVisible = spaces.some((space) => space.id === tx.coupleSpaceId);
+    if (!(isOwner || isCounterparty) && tx.coupleSpaceId && tx.isCoupleShared) {
+      const activeSpace = await timing.measure("db_space", () =>
+        getUserActiveCoupleSpace(prisma, user.id)
+      );
+      isCoupleVisible = activeSpace?.id === tx.coupleSpaceId;
     }
 
     if (!(isOwner || isCounterparty || isCoupleVisible)) {
       throw new ApiError(403, "Kamu tidak memiliki akses ke transaksi ini.");
     }
 
-    return Response.json({ transaction: serializeTransaction(tx) });
+    stopTotal();
+    return withTimingJson({ transaction: serializeTransaction(tx) }, timing);
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
@@ -354,23 +366,31 @@ export async function PATCH(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
-    const body = await readJsonBody(request);
+    const [{ user }, { id }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+      readJsonBody(request),
+    ]);
     const parsed = updateTransactionSchema.parse(body);
 
     const prisma = createPrismaClient(env.DB);
-    const existing = await prisma.transaction.findUnique({
-      where: { id },
-      include: { coupleSpace: true },
-    });
+    const [existing, activeSpace] = await timing.measure("db_read", () =>
+      Promise.all([
+        prisma.transaction.findUnique({
+          where: { id },
+          include: { coupleSpace: true },
+        }),
+        getUserActiveCoupleSpace(prisma, user.id),
+      ])
+    );
 
     assertTransactionEditable(existing, user.id);
 
-    const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
     const activeSpaceId = activeSpace?.id ?? null;
-
     const {
       nextType,
       nextAmount,
@@ -379,31 +399,34 @@ export async function PATCH(
       nextCategoryId,
     } = resolvePatchTargets(existing, parsed);
 
-    if (nextWalletId && nextType !== "DEBT") {
-      await assertWalletUsableByUser(
-        prisma,
-        nextWalletId,
-        user.id,
-        activeSpaceId
-      );
-    }
-    if (nextTargetWalletId && nextType === "TRANSFER") {
-      await assertWalletUsableByUser(
-        prisma,
-        nextTargetWalletId,
-        user.id,
-        activeSpaceId
-      );
-    }
-
-    const splitState = await syncPatunganSplitOnPatch({
-      prisma,
-      activeSpace,
-      existing,
-      parsed,
-      nextType,
-      nextAmount,
-    });
+    const [, , splitState] = await timing.measure("db_validate", () =>
+      Promise.all([
+        nextWalletId && nextType !== "DEBT"
+          ? assertWalletUsableByUser(
+              prisma,
+              nextWalletId,
+              user.id,
+              activeSpaceId
+            )
+          : Promise.resolve(null),
+        nextTargetWalletId && nextType === "TRANSFER"
+          ? assertWalletUsableByUser(
+              prisma,
+              nextTargetWalletId,
+              user.id,
+              activeSpaceId
+            )
+          : Promise.resolve(null),
+        syncPatunganSplitOnPatch({
+          prisma,
+          activeSpace,
+          existing,
+          parsed,
+          nextType,
+          nextAmount,
+        }),
+      ])
+    );
 
     const oldDeltas = calculateCreationDeltas({
       userId: existing.userId,
@@ -431,41 +454,52 @@ export async function PATCH(
       linkedTransactionId: existing.linkedTransactionId,
     });
 
-    const updated = await prisma.transaction.update({
-      where: { id },
-      data: {
-        type: nextType,
-        amount: nextAmount,
-        description: parsed.description ?? existing.description,
-        date: parsed.date ? parseTransactionDate(parsed.date) : existing.date,
-        walletId: nextType === "DEBT" ? null : nextWalletId,
-        targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
-        partnerWalletId: splitState.partnerWalletId,
-        categoryId: nextType === "TRANSFER" ? null : nextCategoryId,
-        coupleSpaceId: splitState.coupleSpaceId,
-        receiptKey:
-          parsed.receiptKey === undefined
-            ? existing.receiptKey
-            : parsed.receiptKey,
-        isCoupleShared: splitState.isCoupleShared,
-        splitMode: splitState.splitMode,
-        payerShareAmount: splitState.payerShareAmount,
-        partnerShareAmount: splitState.partnerShareAmount,
-        counterpartyUserId: splitState.counterpartyUserId,
-        counterpartyName: splitState.counterpartyName,
-      },
-      include: TRANSACTION_INCLUDE,
-    });
-
     const netDeltas = mergeWalletDeltas([
       ...invertWalletDeltas(oldDeltas),
       ...newDeltas,
     ]);
-    await applyWalletDeltasInD1(prisma, netDeltas);
 
-    return Response.json({ transaction: serializeTransaction(updated) });
+    const [updated] = await timing.measure("db_update", () =>
+      Promise.all([
+        prisma.transaction.update({
+          where: { id },
+          data: {
+            type: nextType,
+            amount: nextAmount,
+            description: parsed.description ?? existing.description,
+            date: parsed.date
+              ? parseTransactionDate(parsed.date)
+              : existing.date,
+            walletId: nextType === "DEBT" ? null : nextWalletId,
+            targetWalletId: nextType === "TRANSFER" ? nextTargetWalletId : null,
+            partnerWalletId: splitState.partnerWalletId,
+            categoryId: nextType === "TRANSFER" ? null : nextCategoryId,
+            coupleSpaceId: splitState.coupleSpaceId,
+            receiptKey:
+              parsed.receiptKey === undefined
+                ? existing.receiptKey
+                : parsed.receiptKey,
+            isCoupleShared: splitState.isCoupleShared,
+            splitMode: splitState.splitMode,
+            payerShareAmount: splitState.payerShareAmount,
+            partnerShareAmount: splitState.partnerShareAmount,
+            counterpartyUserId: splitState.counterpartyUserId,
+            counterpartyName: splitState.counterpartyName,
+          },
+          include: TRANSACTION_INCLUDE,
+        }),
+        applyWalletDeltasInD1(env.DB, netDeltas),
+      ])
+    );
+
+    stopTotal();
+    return withTimingJson(
+      { transaction: serializeTransaction(updated) },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
@@ -473,15 +507,28 @@ export async function DELETE(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
+    const [{ user }, { id }] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+    ]);
     const prisma = createPrismaClient(env.DB);
 
-    const existing = await prisma.transaction.findUnique({
-      where: { id },
-      include: { coupleSpace: true },
-    });
+    const [existing, splitChildren] = await timing.measure("db_read", () =>
+      Promise.all([
+        prisma.transaction.findUnique({
+          where: { id },
+          include: { coupleSpace: true },
+        }),
+        prisma.transaction.findMany({
+          where: { linkedTransactionId: id },
+          include: { coupleSpace: true },
+        }),
+      ])
+    );
 
     if (!existing || existing.userId !== user.id) {
       throw new ApiError(404, "Transaksi tidak ditemukan.");
@@ -494,22 +541,17 @@ export async function DELETE(
       );
     }
 
-    const toDelete = [existing];
-
-    const splitChildren = await prisma.transaction.findMany({
-      where: { linkedTransactionId: existing.id },
-      include: { coupleSpace: true },
-    });
-    for (const child of splitChildren) {
-      toDelete.push(child);
-    }
+    const toDelete = [existing, ...splitChildren];
 
     if (
       splitChildren.length === 0 &&
       (existing.type === "DEBT" || existing.type === "RECEIVABLE") &&
-      existing.counterpartyUserId
+      existing.counterpartyUserId &&
+      existing.coupleSpaceId
     ) {
-      const paired = await findPairedPartnerTransaction(prisma, existing);
+      const paired = await timing.measure("db_paired", () =>
+        findPairedPartnerTransaction(prisma, existing)
+      );
       if (paired && paired.id !== existing.id) {
         const pairedRow = await prisma.transaction.findUnique({
           where: { id: paired.id },
@@ -540,18 +582,26 @@ export async function DELETE(
       )
     );
 
-    await prisma.transaction.deleteMany({
-      where: { id: { in: toDelete.map((record) => record.id) } },
-    });
+    await timing.measure("db_delete", () =>
+      Promise.all([
+        prisma.transaction.deleteMany({
+          where: { id: { in: toDelete.map((record) => record.id) } },
+        }),
+        applyWalletDeltasInD1(env.DB, allReversalDeltas),
+      ])
+    );
 
-    await applyWalletDeltasInD1(prisma, allReversalDeltas);
-
-    return Response.json({
-      deleted: true,
-      id,
-      deletedIds: toDelete.map((record) => record.id),
-    });
+    stopTotal();
+    return withTimingJson(
+      {
+        deleted: true,
+        id,
+        deletedIds: toDelete.map((record) => record.id),
+      },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

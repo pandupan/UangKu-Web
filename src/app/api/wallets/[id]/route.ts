@@ -6,8 +6,10 @@ import {
   PUBLIC_USER_SELECT,
   readJsonBody,
   requireSession,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import { updateWalletSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
 
 interface RouteContext {
@@ -56,14 +58,21 @@ export async function PATCH(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
-    const body = await readJsonBody(request);
+    const [{ user }, { id }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+      readJsonBody(request),
+    ]);
     const parsed = updateWalletSchema.parse(body);
 
     const prisma = createPrismaClient(env.DB);
-    const existing = await resolveEditableWallet(prisma, id, user.id);
+    const existing = await timing.measure("db_read", () =>
+      resolveEditableWallet(prisma, id, user.id)
+    );
 
     const nextType = parsed.type ?? existing.type;
     let nextCoupleSpaceId = existing.coupleSpaceId;
@@ -71,7 +80,9 @@ export async function PATCH(
 
     if (nextType === "SHARED") {
       if (!nextCoupleSpaceId) {
-        const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
+        const activeSpace = await timing.measure("db_space", () =>
+          getUserActiveCoupleSpace(prisma, user.id)
+        );
         if (!activeSpace) {
           throw new ApiError(
             400,
@@ -83,31 +94,36 @@ export async function PATCH(
       nextShared = true;
     }
 
-    const updated = await prisma.wallet.update({
-      where: { id },
-      data: {
-        ...(parsed.name === undefined ? {} : { name: parsed.name }),
-        type: nextType,
-        coupleSpaceId: nextCoupleSpaceId,
-        ...(parsed.balance === undefined ? {} : { balance: parsed.balance }),
-        ...(parsed.color === undefined ? {} : { color: parsed.color }),
-        ...(parsed.icon === undefined ? {} : { icon: parsed.icon }),
-        isSharedWithPartner: nextShared,
-        ...(parsed.isArchived === undefined
-          ? {}
-          : { isArchived: parsed.isArchived }),
-      },
-      include: {
-        user: { select: PUBLIC_USER_SELECT },
-        coupleSpace: { select: { id: true, name: true, status: true } },
-      },
-    });
+    const updated = await timing.measure("db_update", () =>
+      prisma.wallet.update({
+        where: { id },
+        data: {
+          ...(parsed.name === undefined ? {} : { name: parsed.name }),
+          type: nextType,
+          coupleSpaceId: nextCoupleSpaceId,
+          ...(parsed.balance === undefined ? {} : { balance: parsed.balance }),
+          ...(parsed.color === undefined ? {} : { color: parsed.color }),
+          ...(parsed.icon === undefined ? {} : { icon: parsed.icon }),
+          isSharedWithPartner: nextShared,
+          ...(parsed.isArchived === undefined
+            ? {}
+            : { isArchived: parsed.isArchived }),
+        },
+        include: {
+          user: { select: PUBLIC_USER_SELECT },
+          coupleSpace: { select: { id: true, name: true, status: true } },
+        },
+      })
+    );
 
-    return Response.json({
-      wallet: { ...updated, isOwner: updated.userId === user.id },
-    });
+    stopTotal();
+    return withTimingJson(
+      { wallet: { ...updated, isOwner: updated.userId === user.id } },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
@@ -115,39 +131,57 @@ export async function DELETE(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
+    const [{ user }, { id }] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+    ]);
     const prisma = createPrismaClient(env.DB);
 
-    await resolveEditableWallet(prisma, id, user.id);
-
-    const txRefCount = await prisma.transaction.count({
-      where: {
-        OR: [
-          { walletId: id },
-          { targetWalletId: id },
-          { partnerWalletId: id },
-          { settlementWalletId: id },
-        ],
-      },
-    });
+    const [, txRefCount] = await timing.measure("db_check", () =>
+      Promise.all([
+        resolveEditableWallet(prisma, id, user.id),
+        prisma.transaction.count({
+          where: {
+            OR: [
+              { walletId: id },
+              { targetWalletId: id },
+              { partnerWalletId: id },
+              { settlementWalletId: id },
+            ],
+          },
+        }),
+      ])
+    );
 
     if (txRefCount > 0) {
-      const archived = await prisma.wallet.update({
-        where: { id },
-        data: { isArchived: true },
-      });
-      return Response.json({
-        deleted: false,
-        archived: true,
-        wallet: archived,
-      });
+      const archived = await timing.measure("db_archive", () =>
+        prisma.wallet.update({
+          where: { id },
+          data: { isArchived: true },
+        })
+      );
+      stopTotal();
+      return withTimingJson(
+        {
+          deleted: false,
+          archived: true,
+          wallet: archived,
+        },
+        timing
+      );
     }
 
-    await prisma.wallet.delete({ where: { id } });
-    return Response.json({ deleted: true, archived: false, id });
+    await timing.measure("db_delete", () =>
+      prisma.wallet.delete({ where: { id } })
+    );
+    stopTotal();
+    return withTimingJson({ deleted: true, archived: false, id }, timing);
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

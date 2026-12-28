@@ -16,8 +16,10 @@ import {
   requireSession,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import { settleTransactionSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -71,11 +73,13 @@ async function handleSettleExternal(params: {
   activeSpaceId: string | null;
   prisma: AppPrismaClient;
   proofKey?: string | null;
+  timing: ServerTiming;
   tx: NonNullable<Awaited<ReturnType<typeof loadTransaction>>>;
   userId: string;
   walletId?: string;
 }) {
-  const { activeSpaceId, prisma, proofKey, tx, userId, walletId } = params;
+  const { activeSpaceId, prisma, proofKey, timing, tx, userId, walletId } =
+    params;
 
   if (tx.userId !== userId) {
     throw new ApiError(
@@ -87,8 +91,12 @@ async function handleSettleExternal(params: {
     throw new ApiError(400, "Dompet pelunasan wajib dipilih.");
   }
 
-  await assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId);
+  await timing.measure("db_wallet", () =>
+    assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId)
+  );
 
+  // Standalone friend debts (no coupleSpaceId / linkedTransactionId) settle one-way.
+  const isStandaloneOneWay = !(tx.coupleSpaceId || tx.linkedTransactionId);
   const deltas = calculateOneWaySettlementDeltas(
     {
       type: tx.type,
@@ -97,37 +105,49 @@ async function handleSettleExternal(params: {
       counterpartyUserId: tx.counterpartyUserId,
     },
     walletId,
-    { coupleSpaceStatus: tx.coupleSpace?.status ?? null }
+    {
+      coupleSpaceStatus: isStandaloneOneWay
+        ? "ARCHIVED"
+        : (tx.coupleSpace?.status ?? null),
+    }
   );
 
-  const updated = await prisma.transaction.update({
-    where: { id: tx.id },
-    data: {
-      debtStatus: "SETTLED",
-      settlementWalletId: walletId,
-      settlementProofKey: proofKey ?? tx.settlementProofKey,
-      settledAt: new Date(),
+  const [updated] = await timing.measure("db_settle", () =>
+    Promise.all([
+      prisma.transaction.update({
+        where: { id: tx.id },
+        data: {
+          debtStatus: "SETTLED",
+          settlementWalletId: walletId,
+          settlementProofKey: proofKey ?? tx.settlementProofKey,
+          settledAt: new Date(),
+        },
+        include: TRANSACTION_INCLUDE,
+      }),
+      applyWalletDeltasInD1(env.DB, deltas),
+    ])
+  );
+
+  return withTimingJson(
+    {
+      transaction: serializeTransaction(updated),
+      walletDeltas: deltas,
     },
-    include: TRANSACTION_INCLUDE,
-  });
-
-  await applyWalletDeltasInD1(prisma, deltas);
-
-  return Response.json({
-    transaction: serializeTransaction(updated),
-    walletDeltas: deltas,
-  });
+    timing
+  );
 }
 
 async function handleMarkPaid(params: {
   activeSpaceId: string | null;
   prisma: AppPrismaClient;
   proofKey?: string | null;
+  timing: ServerTiming;
   tx: NonNullable<Awaited<ReturnType<typeof loadTransaction>>>;
   userId: string;
   walletId?: string;
 }) {
-  const { activeSpaceId, prisma, proofKey, tx, userId, walletId } = params;
+  const { activeSpaceId, prisma, proofKey, timing, tx, userId, walletId } =
+    params;
 
   if (tx.userId !== userId) {
     throw new ApiError(
@@ -145,8 +165,6 @@ async function handleMarkPaid(params: {
     );
   }
 
-  await assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId);
-
   const validation = validatePartnerSettlementRequest(
     {
       type: tx.type,
@@ -156,7 +174,13 @@ async function handleMarkPaid(params: {
     walletId
   );
 
-  const pairedReceivable = await findPairedPartnerTransaction(prisma, tx);
+  const [, pairedReceivable] = await timing.measure("db_check", () =>
+    Promise.all([
+      assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId),
+      findPairedPartnerTransaction(prisma, tx),
+    ])
+  );
+
   if (pairedReceivable?.type !== "RECEIVABLE") {
     throw new ApiError(
       404,
@@ -164,42 +188,48 @@ async function handleMarkPaid(params: {
     );
   }
 
-  const [updatedDebt, updatedReceivable] = await Promise.all([
-    prisma.transaction.update({
-      where: { id: tx.id },
-      data: {
-        debtStatus: validation.nextStatus,
-        settlementWalletId: walletId,
-        settlementProofKey: proofKey ?? null,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-    prisma.transaction.update({
-      where: { id: pairedReceivable.id },
-      data: {
-        debtStatus: validation.nextStatus,
-        settlementProofKey: proofKey ?? null,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-  ]);
+  const [updatedDebt, updatedReceivable] = await timing.measure("db_mark", () =>
+    Promise.all([
+      prisma.transaction.update({
+        where: { id: tx.id },
+        data: {
+          debtStatus: validation.nextStatus,
+          settlementWalletId: walletId,
+          settlementProofKey: proofKey ?? null,
+        },
+        include: TRANSACTION_INCLUDE,
+      }),
+      prisma.transaction.update({
+        where: { id: pairedReceivable.id },
+        data: {
+          debtStatus: validation.nextStatus,
+          settlementProofKey: proofKey ?? null,
+        },
+        include: TRANSACTION_INCLUDE,
+      }),
+    ])
+  );
 
   // ZERO wallet mutations until creditor confirms receipt!
-  return Response.json({
-    transaction: serializeTransaction(updatedDebt),
-    pairedTransaction: serializeTransaction(updatedReceivable),
-    walletDeltas: validation.walletDeltas,
-  });
+  return withTimingJson(
+    {
+      transaction: serializeTransaction(updatedDebt),
+      pairedTransaction: serializeTransaction(updatedReceivable),
+      walletDeltas: validation.walletDeltas,
+    },
+    timing
+  );
 }
 
 async function handleConfirmReceipt(params: {
   activeSpaceId: string | null;
   prisma: AppPrismaClient;
+  timing: ServerTiming;
   tx: NonNullable<Awaited<ReturnType<typeof loadTransaction>>>;
   userId: string;
   walletId?: string;
 }) {
-  const { activeSpaceId, prisma, tx, userId, walletId } = params;
+  const { activeSpaceId, prisma, timing, tx, userId, walletId } = params;
 
   if (!walletId) {
     throw new ApiError(
@@ -208,12 +238,11 @@ async function handleConfirmReceipt(params: {
     );
   }
 
-  await assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId);
-
-  const { debtTx, receivableTx } = await resolvePartnerPairForCreditor(
-    prisma,
-    tx,
-    userId
+  const [, { debtTx, receivableTx }] = await timing.measure("db_check", () =>
+    Promise.all([
+      assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId),
+      resolvePartnerPairForCreditor(prisma, tx, userId),
+    ])
   );
 
   const confirm = calculatePartnerSettlementConfirmDeltas({
@@ -234,142 +263,174 @@ async function handleConfirmReceipt(params: {
   });
 
   const settledAt = new Date();
-  const [updatedReceivable, updatedDebt] = await Promise.all([
-    prisma.transaction.update({
-      where: { id: receivableTx.id },
-      data: {
-        debtStatus: confirm.nextStatus,
-        settlementWalletId: walletId,
-        settledAt,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-    prisma.transaction.update({
-      where: { id: debtTx.id },
-      data: {
-        debtStatus: confirm.nextStatus,
-        settledAt,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-  ]);
+  const [updatedReceivable, updatedDebt] = await timing.measure(
+    "db_confirm",
+    () =>
+      Promise.all([
+        prisma.transaction.update({
+          where: { id: receivableTx.id },
+          data: {
+            debtStatus: confirm.nextStatus,
+            settlementWalletId: walletId,
+            settledAt,
+          },
+          include: TRANSACTION_INCLUDE,
+        }),
+        prisma.transaction.update({
+          where: { id: debtTx.id },
+          data: {
+            debtStatus: confirm.nextStatus,
+            settledAt,
+          },
+          include: TRANSACTION_INCLUDE,
+        }),
+        applyWalletDeltasInD1(env.DB, confirm.walletDeltas),
+      ])
+  );
 
-  await applyWalletDeltasInD1(prisma, confirm.walletDeltas);
-
-  return Response.json({
-    transaction: serializeTransaction(updatedReceivable),
-    pairedTransaction: serializeTransaction(updatedDebt),
-    walletDeltas: confirm.walletDeltas,
-  });
+  return withTimingJson(
+    {
+      transaction: serializeTransaction(updatedReceivable),
+      pairedTransaction: serializeTransaction(updatedDebt),
+      walletDeltas: confirm.walletDeltas,
+    },
+    timing
+  );
 }
 
 async function handleRejectReceipt(params: {
   prisma: AppPrismaClient;
+  timing: ServerTiming;
   tx: NonNullable<Awaited<ReturnType<typeof loadTransaction>>>;
   userId: string;
 }) {
-  const { prisma, tx, userId } = params;
-  const { debtTx, receivableTx } = await resolvePartnerPairForCreditor(
-    prisma,
-    tx,
-    userId
+  const { prisma, timing, tx, userId } = params;
+  const { debtTx, receivableTx } = await timing.measure("db_pair", () =>
+    resolvePartnerPairForCreditor(prisma, tx, userId)
   );
 
   const reject = validatePartnerSettlementReject({
     debtStatus: debtTx.debtStatus,
   });
 
-  const [updatedReceivable, updatedDebt] = await Promise.all([
-    prisma.transaction.update({
-      where: { id: receivableTx.id },
-      data: {
-        debtStatus: reject.nextStatus,
-        settlementProofKey: null,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-    prisma.transaction.update({
-      where: { id: debtTx.id },
-      data: {
-        debtStatus: reject.nextStatus,
-        settlementWalletId: null,
-        settlementProofKey: null,
-      },
-      include: TRANSACTION_INCLUDE,
-    }),
-  ]);
+  const [updatedReceivable, updatedDebt] = await timing.measure(
+    "db_reject",
+    () =>
+      Promise.all([
+        prisma.transaction.update({
+          where: { id: receivableTx.id },
+          data: {
+            debtStatus: reject.nextStatus,
+            settlementProofKey: null,
+          },
+          include: TRANSACTION_INCLUDE,
+        }),
+        prisma.transaction.update({
+          where: { id: debtTx.id },
+          data: {
+            debtStatus: reject.nextStatus,
+            settlementWalletId: null,
+            settlementProofKey: null,
+          },
+          include: TRANSACTION_INCLUDE,
+        }),
+      ])
+  );
 
-  return Response.json({
-    transaction: serializeTransaction(updatedReceivable),
-    pairedTransaction: serializeTransaction(updatedDebt),
-    walletDeltas: reject.walletDeltas,
-  });
+  return withTimingJson(
+    {
+      transaction: serializeTransaction(updatedReceivable),
+      pairedTransaction: serializeTransaction(updatedDebt),
+      walletDeltas: reject.walletDeltas,
+    },
+    timing
+  );
 }
 
 export async function POST(
   request: Request,
   context: RouteContext
 ): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const { id } = await context.params;
-    const body = await readJsonBody(request);
+    const [{ user }, { id }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      context.params,
+      readJsonBody(request),
+    ]);
     const parsed = settleTransactionSchema.parse(body);
 
     const prisma = createPrismaClient(env.DB);
-    const [tx, activeSpace] = await Promise.all([
-      loadTransaction(prisma, id),
-      getUserActiveCoupleSpace(prisma, user.id),
-    ]);
+    const [tx, activeSpace] = await timing.measure("db_read", () =>
+      Promise.all([
+        loadTransaction(prisma, id),
+        getUserActiveCoupleSpace(prisma, user.id),
+      ])
+    );
 
     if (!tx) {
       throw new ApiError(404, "Transaksi tidak ditemukan.");
     }
 
     const activeSpaceId = activeSpace?.id ?? null;
+    let response: Response;
 
     switch (parsed.action) {
       case "SETTLE_EXTERNAL": {
-        return await handleSettleExternal({
+        response = await handleSettleExternal({
           prisma,
           tx,
           userId: user.id,
           walletId: parsed.walletId,
           proofKey: parsed.proofKey,
           activeSpaceId,
+          timing,
         });
+        break;
       }
       case "MARK_PAID": {
-        return await handleMarkPaid({
+        response = await handleMarkPaid({
           prisma,
           tx,
           userId: user.id,
           walletId: parsed.walletId,
           proofKey: parsed.proofKey,
           activeSpaceId,
+          timing,
         });
+        break;
       }
       case "CONFIRM": {
-        return await handleConfirmReceipt({
+        response = await handleConfirmReceipt({
           prisma,
           tx,
           userId: user.id,
           walletId: parsed.walletId,
           activeSpaceId,
+          timing,
         });
+        break;
       }
       case "REJECT": {
-        return await handleRejectReceipt({
+        response = await handleRejectReceipt({
           prisma,
           tx,
           userId: user.id,
+          timing,
         });
+        break;
       }
       default: {
         throw new ApiError(400, "Aksi pelunasan tidak valid.");
       }
     }
+
+    stopTotal();
+    return timing.apply(response);
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

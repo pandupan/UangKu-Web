@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import type { SplitModeValue } from "@/lib/accounting";
+import type { SplitModeValue, WalletDelta } from "@/lib/accounting";
 import {
   calculateCreationDeltas,
   calculatePatunganSplit,
@@ -9,8 +9,8 @@ import {
   applyWalletDeltasInD1,
   assertWalletUsableByUser,
   getUserActiveCoupleSpace,
-  getUserAllCoupleSpaces,
   handleApiError,
+  PUBLIC_USER_SELECT,
   parseMonthRange,
   parseTransactionDate,
   readJsonBody,
@@ -18,6 +18,7 @@ import {
   resolvePartnerWalletForEachPays,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import type { CreateTransactionInput } from "@/lib/api-types";
 import {
@@ -25,6 +26,7 @@ import {
   debtStatusSchema,
   transactionTypeSchema,
 } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -32,6 +34,11 @@ interface CreateExecutionContext {
   activeSpace: Awaited<ReturnType<typeof getUserActiveCoupleSpace>>;
   prisma: AppPrismaClient;
   user: { id: string; name: string };
+}
+
+interface SingleCreateResult {
+  deltas: WalletDelta[];
+  transactions: Awaited<ReturnType<AppPrismaClient["transaction"]["create"]>>[];
 }
 
 function buildDebtStatusFilter(debtStatusParam: string | null) {
@@ -71,19 +78,18 @@ function parseTransactionQueryParams(url: URL) {
 
 function buildTransactionScopeWhere(
   userId: string,
-  spaceIds: string[],
+  activeSpaceId: string | null,
   coupleOnly: boolean
 ) {
-  const coupleSharedClause =
-    spaceIds.length > 0
-      ? {
-          coupleSpaceId: { in: spaceIds },
-          isCoupleShared: true,
-          type: {
-            in: ["INCOME" as const, "EXPENSE" as const, "TRANSFER" as const],
-          },
-        }
-      : null;
+  const coupleSharedClause = activeSpaceId
+    ? {
+        coupleSpaceId: activeSpaceId,
+        isCoupleShared: true,
+        type: {
+          in: ["INCOME" as const, "EXPENSE" as const, "TRANSFER" as const],
+        },
+      }
+    : null;
 
   const orClauses = [
     { userId },
@@ -92,7 +98,7 @@ function buildTransactionScopeWhere(
 
   if (coupleOnly) {
     return {
-      coupleSpaceId: { in: spaceIds.length > 0 ? spaceIds : ["__none__"] },
+      coupleSpaceId: activeSpaceId ?? "__none__",
       OR: orClauses,
     };
   }
@@ -100,56 +106,64 @@ function buildTransactionScopeWhere(
 }
 
 export async function GET(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
+    const { user } = await timing.measure("auth", () =>
+      requireSession(request)
+    );
     const query = parseTransactionQueryParams(new URL(request.url));
 
     const prisma = createPrismaClient(env.DB);
-    const allSpaces = await getUserAllCoupleSpaces(prisma, user.id);
-    const spaceIds = allSpaces.map((space) => space.id);
+    const activeSpace = await timing.measure("db_space", () =>
+      getUserActiveCoupleSpace(prisma, user.id)
+    );
     const scopeWhere = buildTransactionScopeWhere(
       user.id,
-      spaceIds,
+      activeSpace?.id ?? null,
       query.coupleOnly
     );
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        AND: [
-          scopeWhere,
-          ...(query.parsedType ? [{ type: query.parsedType }] : []),
-          ...(query.walletId
-            ? [
-                {
-                  OR: [
-                    { walletId: query.walletId },
-                    { targetWalletId: query.walletId },
-                    { partnerWalletId: query.walletId },
-                    { settlementWalletId: query.walletId },
-                  ],
-                },
-              ]
-            : []),
-          ...(query.categoryId ? [{ categoryId: query.categoryId }] : []),
-          ...(query.debtStatusFilter
-            ? [{ debtStatus: query.debtStatusFilter }]
-            : []),
-          ...(query.monthRange
-            ? [
-                {
-                  date: {
-                    gte: query.monthRange.start,
-                    lt: query.monthRange.end,
+    const transactions = await timing.measure("db_list", () =>
+      prisma.transaction.findMany({
+        where: {
+          AND: [
+            scopeWhere,
+            ...(query.parsedType ? [{ type: query.parsedType }] : []),
+            ...(query.walletId
+              ? [
+                  {
+                    OR: [
+                      { walletId: query.walletId },
+                      { targetWalletId: query.walletId },
+                      { partnerWalletId: query.walletId },
+                      { settlementWalletId: query.walletId },
+                    ],
                   },
-                },
-              ]
-            : []),
-        ],
-      },
-      include: TRANSACTION_INCLUDE,
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      take: query.search ? Math.min(query.limit * 3, 500) : query.limit,
-    });
+                ]
+              : []),
+            ...(query.categoryId ? [{ categoryId: query.categoryId }] : []),
+            ...(query.debtStatusFilter
+              ? [{ debtStatus: query.debtStatusFilter }]
+              : []),
+            ...(query.monthRange
+              ? [
+                  {
+                    date: {
+                      gte: query.monthRange.start,
+                      lt: query.monthRange.end,
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+        include: TRANSACTION_INCLUDE,
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+        take: query.search ? Math.min(query.limit * 3, 500) : query.limit,
+      })
+    );
 
     const filtered = query.search
       ? transactions
@@ -169,11 +183,16 @@ export async function GET(request: Request): Promise<Response> {
           .slice(0, query.limit)
       : transactions;
 
-    return Response.json({
-      transactions: filtered.map((tx) => serializeTransaction(tx)),
-    });
+    stopTotal();
+    return withTimingJson(
+      {
+        transactions: filtered.map((tx) => serializeTransaction(tx)),
+      },
+      timing
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
@@ -187,6 +206,7 @@ async function assertCategoryUsable(
   }
   const category = await prisma.category.findUnique({
     where: { id: categoryId },
+    select: { id: true, userId: true },
   });
   if (!category || category.userId !== userId) {
     throw new ApiError(400, "Kategori tidak ditemukan.");
@@ -194,12 +214,41 @@ async function assertCategoryUsable(
   return category.id;
 }
 
+async function resolveFriendCounterparty(
+  prisma: AppPrismaClient,
+  userId: string,
+  counterpartyUserId?: string | null
+): Promise<{ id: string; name: string } | null> {
+  if (!counterpartyUserId) {
+    return null;
+  }
+  const friendship = await prisma.friendship.findFirst({
+    where: {
+      status: "ACCEPTED",
+      OR: [
+        { userId, friendUserId: counterpartyUserId },
+        { userId: counterpartyUserId, friendUserId: userId },
+      ],
+    },
+    include: {
+      user: { select: PUBLIC_USER_SELECT },
+      friendUser: { select: PUBLIC_USER_SELECT },
+    },
+  });
+  if (!friendship) {
+    throw new ApiError(403, "Pengguna tujuan bukan teman yang terhubung.");
+  }
+  const friend =
+    friendship.userId === userId ? friendship.friendUser : friendship.user;
+  return { id: friend.id, name: friend.name };
+}
+
 async function createEachPaysExpense(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput,
   date: Date,
   categoryId: string | null
-) {
+): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
 
   if (!activeSpace) {
@@ -221,19 +270,17 @@ async function createEachPaysExpense(
     );
   }
 
-  await assertWalletUsableByUser(
-    prisma,
-    item.walletId,
-    user.id,
-    activeSpace.id
-  );
-
-  const partnerWalletId = await resolvePartnerWalletForEachPays(
-    prisma,
-    activeSpace.partner.id,
-    activeSpace.id,
-    item.partnerWalletId
-  );
+  const { walletId } = item;
+  const partnerId = activeSpace.partner.id;
+  const [, partnerWalletId] = await Promise.all([
+    assertWalletUsableByUser(prisma, walletId, user.id, activeSpace.id),
+    resolvePartnerWalletForEachPays(
+      prisma,
+      partnerId,
+      activeSpace.id,
+      item.partnerWalletId
+    ),
+  ]);
 
   const split = calculatePatunganSplit(
     item.amount,
@@ -244,7 +291,7 @@ async function createEachPaysExpense(
 
   const deltas = calculateCreationDeltas({
     userId: user.id,
-    walletId: item.walletId,
+    walletId,
     partnerWalletId,
     type: "EXPENSE",
     amount: item.amount,
@@ -256,7 +303,7 @@ async function createEachPaysExpense(
   const created = await prisma.transaction.create({
     data: {
       userId: user.id,
-      walletId: item.walletId,
+      walletId,
       partnerWalletId,
       categoryId,
       coupleSpaceId: activeSpace.id,
@@ -269,16 +316,13 @@ async function createEachPaysExpense(
       splitMode: "EACH_PAYS",
       payerShareAmount: split.payerShareAmount,
       partnerShareAmount: split.partnerShareAmount,
-      counterpartyUserId: activeSpace.partner.id,
+      counterpartyUserId: partnerId,
       counterpartyName: activeSpace.partner.name,
     },
     include: TRANSACTION_INCLUDE,
   });
 
-  await applyWalletDeltasInD1(prisma, deltas);
-
-  // ZERO DEBT or RECEIVABLE records created: both wallets are deducted directly.
-  return [created];
+  return { transactions: [created], deltas };
 }
 
 async function createPatunganExpense(
@@ -286,7 +330,7 @@ async function createPatunganExpense(
   item: CreateTransactionInput,
   date: Date,
   categoryId: string | null
-) {
+): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
 
   if (!activeSpace) {
@@ -352,8 +396,6 @@ async function createPatunganExpense(
     include: TRANSACTION_INCLUDE,
   });
 
-  await applyWalletDeltasInD1(prisma, deltas);
-
   const created = [parent];
 
   if (split.partnerShareAmount > 0) {
@@ -399,7 +441,7 @@ async function createPatunganExpense(
     created.push(receivable, debt);
   }
 
-  return created;
+  return { transactions: created, deltas };
 }
 
 async function createDirectPartnerDebtOrReceivable(
@@ -407,7 +449,7 @@ async function createDirectPartnerDebtOrReceivable(
   item: CreateTransactionInput,
   date: Date,
   categoryId: string | null
-) {
+): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
   if (!activeSpace?.partner) {
     throw new ApiError(
@@ -482,21 +524,27 @@ async function createDirectPartnerDebtOrReceivable(
     include: TRANSACTION_INCLUDE,
   });
 
-  await applyWalletDeltasInD1(prisma, deltas);
-
-  return [updatedPrimary, mirrored];
+  return { transactions: [updatedPrimary, mirrored], deltas };
 }
 
 function buildStandardTxData(params: {
   activeSpaceId: string | null;
   categoryId: string | null;
   date: Date;
+  friendCounterparty: { id: string; name: string } | null;
   item: CreateTransactionInput;
   sourceWallet: Awaited<ReturnType<typeof assertWalletUsableByUser>> | null;
   userId: string;
 }) {
-  const { activeSpaceId, categoryId, date, item, sourceWallet, userId } =
-    params;
+  const {
+    activeSpaceId,
+    categoryId,
+    date,
+    friendCounterparty,
+    item,
+    sourceWallet,
+    userId,
+  } = params;
   const isSharedWallet =
     sourceWallet?.type === "SHARED" && sourceWallet.coupleSpaceId !== null;
   const isCoupleShared =
@@ -520,7 +568,11 @@ function buildStandardTxData(params: {
     receiptKey: item.receiptKey ?? null,
     isCoupleShared,
     splitMode: item.type === "EXPENSE" ? ("NONE" as const) : null,
-    counterpartyName: item.counterpartyName?.trim() || null,
+    counterpartyUserId: isDebtOrReceivable
+      ? (friendCounterparty?.id ?? null)
+      : null,
+    counterpartyName:
+      item.counterpartyName?.trim() || friendCounterparty?.name || null,
     debtStatus: isDebtOrReceivable ? ("UNPAID" as const) : null,
   };
 }
@@ -530,32 +582,33 @@ async function createStandardTransaction(
   item: CreateTransactionInput,
   date: Date,
   categoryId: string | null
-) {
+): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
   const activeSpaceId = activeSpace?.id ?? null;
+  const isDebtOrReceivable = item.type === "DEBT" || item.type === "RECEIVABLE";
 
-  const sourceWallet = item.walletId
-    ? await assertWalletUsableByUser(
-        prisma,
-        item.walletId,
-        user.id,
-        activeSpaceId
-      )
-    : null;
-
-  if (item.targetWalletId) {
-    await assertWalletUsableByUser(
-      prisma,
-      item.targetWalletId,
-      user.id,
-      activeSpaceId
-    );
-  }
+  const [sourceWallet, , friendCounterparty] = await Promise.all([
+    item.walletId
+      ? assertWalletUsableByUser(prisma, item.walletId, user.id, activeSpaceId)
+      : Promise.resolve(null),
+    item.targetWalletId
+      ? assertWalletUsableByUser(
+          prisma,
+          item.targetWalletId,
+          user.id,
+          activeSpaceId
+        )
+      : Promise.resolve(null),
+    isDebtOrReceivable
+      ? resolveFriendCounterparty(prisma, user.id, item.counterpartyUserId)
+      : Promise.resolve(null),
+  ]);
 
   const data = buildStandardTxData({
     userId: user.id,
     activeSpaceId,
     sourceWallet,
+    friendCounterparty,
     item,
     date,
     categoryId,
@@ -574,14 +627,13 @@ async function createStandardTransaction(
     include: TRANSACTION_INCLUDE,
   });
 
-  await applyWalletDeltasInD1(prisma, deltas);
-  return [created];
+  return { transactions: [created], deltas };
 }
 
 async function executeSingleCreate(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput
-) {
+): Promise<SingleCreateResult> {
   const date = parseTransactionDate(item.date);
   const categoryId = await assertCategoryUsable(
     ctx.prisma,
@@ -615,34 +667,61 @@ async function executeSingleCreate(
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const body = await readJsonBody(request);
+    const [{ user }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      readJsonBody(request),
+    ]);
     const parsed = createTransactionsPayloadSchema.parse(body);
     const items: CreateTransactionInput[] =
       "items" in parsed ? parsed.items : [parsed];
 
     const prisma = createPrismaClient(env.DB);
-    const activeSpace = await getUserActiveCoupleSpace(prisma, user.id);
+    const activeSpace = await timing.measure("db_space", () =>
+      getUserActiveCoupleSpace(prisma, user.id)
+    );
     const ctx: CreateExecutionContext = { prisma, user, activeSpace };
 
-    // Execute sequentially to preserve deterministic D1 wallet balance updates
-    const createdTransactions = await items.reduce<
-      Promise<Awaited<ReturnType<typeof executeSingleCreate>>>
-    >(async (accPromise, item) => {
-      const acc = await accPromise;
-      const created = await executeSingleCreate(ctx, item);
-      return [...acc, ...created];
-    }, Promise.resolve([]));
+    const batchResult = await timing.measure("db_create", () =>
+      items.reduce<
+        Promise<{
+          deltas: WalletDelta[];
+          transactions: SingleCreateResult["transactions"];
+        }>
+      >(
+        async (accPromise, item) => {
+          const acc = await accPromise;
+          const single = await executeSingleCreate(ctx, item);
+          return {
+            transactions: [...acc.transactions, ...single.transactions],
+            deltas: [...acc.deltas, ...single.deltas],
+          };
+        },
+        Promise.resolve({ transactions: [], deltas: [] })
+      )
+    );
 
-    return Response.json(
+    // Apply ALL wallet balance deltas across the entire batch in ONE atomic D1 round-trip
+    await timing.measure("db_batch_deltas", () =>
+      applyWalletDeltasInD1(env.DB, batchResult.deltas)
+    );
+
+    stopTotal();
+    return withTimingJson(
       {
-        transactions: createdTransactions.map((tx) => serializeTransaction(tx)),
-        createdCount: createdTransactions.length,
+        transactions: batchResult.transactions.map((tx) =>
+          serializeTransaction(tx)
+        ),
+        createdCount: batchResult.transactions.length,
       },
+      timing,
       { status: 201 }
     );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }

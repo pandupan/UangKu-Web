@@ -6,35 +6,44 @@ import {
   parseMonthRange,
   readJsonBody,
   requireSession,
+  withTimingJson,
 } from "@/lib/api-helpers";
 import { upsertBudgetSchema } from "@/lib/api-types";
+import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
 
 export async function GET(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
+    const { user } = await timing.measure("auth", () =>
+      requireSession(request)
+    );
     const url = new URL(request.url);
     const { month, start, end } = parseMonthRange(
       url.searchParams.get("month")
     );
 
     const prisma = createPrismaClient(env.DB);
-    const [budgets, expenseTransactions] = await Promise.all([
-      prisma.budget.findMany({
-        where: { userId: user.id, month },
-        include: { category: true },
-        orderBy: { category: { name: "asc" } },
-      }),
-      prisma.transaction.findMany({
-        where: {
-          userId: user.id,
-          type: "EXPENSE",
-          date: { gte: start, lt: end },
-          categoryId: { not: null },
-        },
-        select: { categoryId: true, amount: true },
-      }),
-    ]);
+    const [budgets, expenseTransactions] = await timing.measure("db", () =>
+      Promise.all([
+        prisma.budget.findMany({
+          where: { userId: user.id, month },
+          include: { category: true },
+          orderBy: { category: { name: "asc" } },
+        }),
+        prisma.transaction.findMany({
+          where: {
+            userId: user.id,
+            type: "EXPENSE",
+            date: { gte: start, lt: end },
+            categoryId: { not: null },
+          },
+          select: { categoryId: true, amount: true },
+        }),
+      ])
+    );
 
     const spentByCategory = new Map<string, number>();
     for (const tx of expenseTransactions) {
@@ -55,69 +64,84 @@ export async function GET(request: Request): Promise<Response> {
       };
     });
 
-    return Response.json({ month, budgets: enrichedBudgets });
+    stopTotal();
+    return withTimingJson({ month, budgets: enrichedBudgets }, timing);
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
+
   try {
-    const { user } = await requireSession(request);
-    const body = await readJsonBody(request);
+    const [{ user }, body] = await Promise.all([
+      timing.measure("auth", () => requireSession(request)),
+      readJsonBody(request),
+    ]);
     const parsed = upsertBudgetSchema.parse(body);
+    const { start, end } = parseMonthRange(parsed.month);
 
     const prisma = createPrismaClient(env.DB);
-    const category = await prisma.category.findUnique({
-      where: { id: parsed.categoryId },
-    });
+    const [category, expenses] = await timing.measure("db_check", () =>
+      Promise.all([
+        prisma.category.findUnique({
+          where: { id: parsed.categoryId },
+        }),
+        prisma.transaction.findMany({
+          where: {
+            userId: user.id,
+            type: "EXPENSE",
+            categoryId: parsed.categoryId,
+            date: { gte: start, lt: end },
+          },
+          select: { amount: true },
+        }),
+      ])
+    );
 
     if (!category || category.userId !== user.id) {
       throw new ApiError(404, "Kategori tidak ditemukan.");
     }
 
-    const budget = await prisma.budget.upsert({
-      where: {
-        userId_categoryId_month: {
+    const budget = await timing.measure("db_upsert", () =>
+      prisma.budget.upsert({
+        where: {
+          userId_categoryId_month: {
+            userId: user.id,
+            categoryId: parsed.categoryId,
+            month: parsed.month,
+          },
+        },
+        update: { limitAmount: parsed.limitAmount },
+        create: {
           userId: user.id,
           categoryId: parsed.categoryId,
           month: parsed.month,
+          limitAmount: parsed.limitAmount,
         },
-      },
-      update: { limitAmount: parsed.limitAmount },
-      create: {
-        userId: user.id,
-        categoryId: parsed.categoryId,
-        month: parsed.month,
-        limitAmount: parsed.limitAmount,
-      },
-      include: { category: true },
-    });
-
-    const { start, end } = parseMonthRange(parsed.month);
-    const expenses = await prisma.transaction.findMany({
-      where: {
-        userId: user.id,
-        type: "EXPENSE",
-        categoryId: parsed.categoryId,
-        date: { gte: start, lt: end },
-      },
-      select: { amount: true },
-    });
+        include: { category: true },
+      })
+    );
 
     const spent = expenses.reduce((sum, tx) => sum + tx.amount, 0);
     const progress = calculateBudgetProgress(spent, budget.limitAmount);
 
-    return Response.json(
+    stopTotal();
+    return withTimingJson(
       {
         budget: {
           ...budget,
           ...progress,
         },
       },
+      timing,
       { status: 201 }
     );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return timing.apply(handleApiError(error));
   }
 }
