@@ -4,16 +4,18 @@ import {
   computeFriendBalances,
   ensureUserFriendCode,
   handleApiError,
-  PARTNER_WALLET_SAFE_SELECT,
-  PUBLIC_FRIEND_SELECT,
-  PUBLIC_USER_SELECT,
   requireSession,
   serializeTransaction,
-  TRANSACTION_INCLUDE,
   withTimingJson,
 } from "@/lib/api-helpers";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  SAFE_FRIEND_SELECT,
+  ServerTiming,
+  TRANSACTION_LIST_SELECT,
+} from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 type LookupRelation =
   "SELF" | "NONE" | "PENDING_OUT" | "PENDING_IN" | "ACCEPTED";
@@ -47,7 +49,7 @@ async function handleFriendLookup(params: {
   const candidate = await timing.measure("db_lookup", () =>
     prisma.user.findUnique({
       where: { friendCode: lookupCode },
-      select: PUBLIC_FRIEND_SELECT,
+      select: SAFE_FRIEND_SELECT,
     })
   );
 
@@ -102,6 +104,15 @@ export async function GET(request: Request): Promise<Response> {
     const rawLookup = url.searchParams.get("lookup");
 
     if (rawLookup !== null) {
+      const rateLimit = await checkRateLimit({
+        key: `friends-lookup:${user.id}`,
+        limit: 20,
+        windowMs: 60_000,
+      });
+      if (!rateLimit.allowed) {
+        stopTotal();
+        return timing.apply(rateLimitResponse(rateLimit.retryAfterSec));
+      }
       const lookupPayload = await handleFriendLookup({
         prisma,
         rawLookup,
@@ -124,20 +135,27 @@ export async function GET(request: Request): Promise<Response> {
           where: {
             OR: [{ userId: user.id }, { friendUserId: user.id }],
           },
-          include: {
-            user: { select: PUBLIC_FRIEND_SELECT },
-            friendUser: { select: PUBLIC_FRIEND_SELECT },
+          select: {
+            id: true,
+            userId: true,
+            friendUserId: true,
+            status: true,
+            createdAt: true,
+            updatedAt: true,
+            user: { select: SAFE_FRIEND_SELECT },
+            friendUser: { select: SAFE_FRIEND_SELECT },
           },
           orderBy: { updatedAt: "desc" },
         }),
         prisma.transaction.findMany({
           where: {
             userId: user.id,
+            coupleSpaceId: null,
             type: { in: ["DEBT", "RECEIVABLE"] },
             debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
             counterpartyUserId: { not: null },
           },
-          include: TRANSACTION_INCLUDE,
+          select: TRANSACTION_LIST_SELECT,
           orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         }),
         prisma.transaction.findMany({
@@ -148,15 +166,7 @@ export async function GET(request: Request): Promise<Response> {
             type: { in: ["DEBT", "RECEIVABLE"] },
             debtStatus: "PENDING_CONFIRMATION",
           },
-          include: {
-            wallet: { select: PARTNER_WALLET_SAFE_SELECT },
-            targetWallet: { select: PARTNER_WALLET_SAFE_SELECT },
-            partnerWallet: { select: PARTNER_WALLET_SAFE_SELECT },
-            settlementWallet: { select: PARTNER_WALLET_SAFE_SELECT },
-            category: true,
-            user: { select: PUBLIC_USER_SELECT },
-            counterpartyUser: { select: PUBLIC_USER_SELECT },
-          },
+          select: TRANSACTION_LIST_SELECT,
           orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         }),
       ])
@@ -171,14 +181,11 @@ export async function GET(request: Request): Promise<Response> {
       friendUsers.map((friend) => friend.id)
     );
 
-    const friendOnlyUnsettled = userUnsettledRows.filter(
-      (tx) => tx.coupleSpaceId === null
-    );
-    const unsettledDebts = friendOnlyUnsettled.map((tx) =>
+    const unsettledDebts = userUnsettledRows.map((tx) =>
       serializeTransaction(tx)
     );
 
-    const ownPending = friendOnlyUnsettled.filter(
+    const ownPending = userUnsettledRows.filter(
       (tx) => tx.debtStatus === "PENDING_CONFIRMATION"
     );
     const coveredIds = new Set(ownPending.map((tx) => tx.id));
@@ -248,6 +255,6 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

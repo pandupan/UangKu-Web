@@ -10,7 +10,6 @@ import {
   handleApiError,
   parseMonthRange,
   requireSession,
-  TRANSACTION_INCLUDE,
 } from "@/lib/api-helpers";
 import type {
   PdfDataScope,
@@ -19,6 +18,14 @@ import type {
   PdfReportWallet,
 } from "@/lib/pdf-report";
 import { generateUangkuPdfReport } from "@/lib/pdf-report";
+import {
+  applyPrivateNoStore,
+  COUPLE_SUMMARY_TX_SELECT,
+  PRIVATE_NO_STORE,
+  ServerTiming,
+  TRANSACTION_LIST_SELECT,
+  WALLET_ITEM_SELECT,
+} from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -249,20 +256,6 @@ function buildSafeExportLabel(
   return `${prefix}${baseLabel}`.replace(SAFE_FILENAME_REGEX, "-") || "uangku";
 }
 
-function formatServerTimingHeader(parts: {
-  authMs: number;
-  dbMs: number;
-  renderMs: number;
-  totalMs: number;
-}): string {
-  return [
-    `auth;dur=${parts.authMs.toFixed(1)}`,
-    `db;dur=${parts.dbMs.toFixed(1)}`,
-    `render;dur=${parts.renderMs.toFixed(1)}`,
-    `total;dur=${parts.totalMs.toFixed(1)}`,
-  ].join(", ");
-}
-
 function resolveScopeWhere(params: {
   activeSpace: ActiveCoupleSpace | null;
   dataScope: PdfDataScope;
@@ -405,9 +398,13 @@ function buildCoupleReportSummary(params: {
 function fetchCoupleWalletsIfNeeded(
   prisma: AppPrismaClient,
   activeSpace: ActiveCoupleSpace | null,
-  dataScope: PdfDataScope
+  parsed: ParsedExportRequest
 ): Promise<WalletRowLike[]> {
-  if (!activeSpace || dataScope === "personal") {
+  const needed =
+    Boolean(activeSpace) &&
+    parsed.dataScope !== "personal" &&
+    (parsed.format === "pdf" || parsed.dataScope === "couple");
+  if (!(needed && activeSpace)) {
     return Promise.resolve([]);
   }
   const memberIds = activeSpace.members.map((member) => member.userId);
@@ -419,6 +416,7 @@ function fetchCoupleWalletsIfNeeded(
         { userId: { in: memberIds }, isSharedWithPartner: true },
       ],
     },
+    select: WALLET_ITEM_SELECT,
     orderBy: [{ type: "desc" }, { createdAt: "asc" }],
   });
 }
@@ -428,12 +426,18 @@ async function fetchExportDataset(
   userId: string,
   parsed: ParsedExportRequest
 ) {
+  const needOwnedWallets =
+    parsed.format === "pdf" && parsed.dataScope !== "couple";
+
   const [activeSpace, ownedWallets] = await Promise.all([
     getUserActiveCoupleSpace(prisma, userId),
-    prisma.wallet.findMany({
-      where: { userId, isArchived: false },
-      orderBy: [{ createdAt: "asc" }],
-    }),
+    needOwnedWallets
+      ? prisma.wallet.findMany({
+          where: { userId, isArchived: false },
+          select: WALLET_ITEM_SELECT,
+          orderBy: [{ createdAt: "asc" }],
+        })
+      : Promise.resolve<WalletRowLike[]>([]),
   ]);
 
   if (parsed.dataScope === "couple" && !activeSpace) {
@@ -447,7 +451,7 @@ async function fetchExportDataset(
   const coupleWallets = await fetchCoupleWalletsIfNeeded(
     prisma,
     activeSpace,
-    parsed.dataScope
+    parsed
   );
   const scopeWhere = resolveScopeWhere({
     activeSpace,
@@ -467,7 +471,7 @@ async function fetchExportDataset(
   const [transactions, unsettledObligations] = await Promise.all([
     prisma.transaction.findMany({
       where: { AND: [scopeWhere, ...dateFilter] },
-      include: TRANSACTION_INCLUDE,
+      select: TRANSACTION_LIST_SELECT,
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     }),
     loadDebt && activeSpace
@@ -477,23 +481,7 @@ async function fetchExportDataset(
             type: { in: ["DEBT", "RECEIVABLE"] },
             debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
           },
-          select: {
-            amount: true,
-            counterpartyUserId: true,
-            coupleSpaceId: true,
-            debtStatus: true,
-            id: true,
-            isCoupleShared: true,
-            linkedTransactionId: true,
-            partnerShareAmount: true,
-            partnerWalletId: true,
-            payerShareAmount: true,
-            splitMode: true,
-            targetWalletId: true,
-            type: true,
-            userId: true,
-            walletId: true,
-          },
+          select: COUPLE_SUMMARY_TX_SELECT,
         })
       : Promise.resolve<CoupleSummaryTxRow[]>([]),
   ]);
@@ -532,21 +520,22 @@ function buildPdfTransactionList(
 }
 
 export async function GET(request: Request): Promise<Response> {
-  const reqStart = performance.now();
+  const timing = new ServerTiming();
+  const stopTotal = timing.start("total");
   try {
-    const authStart = performance.now();
-    const { user } = await requireSession(request);
-    const authMs = performance.now() - authStart;
+    const { user } = await timing.measure("auth", () =>
+      requireSession(request)
+    );
 
     const parsed = parseExportRequest(new URL(request.url));
     const prisma = createPrismaClient(env.DB);
 
-    const dbStart = performance.now();
-    const dataset = await fetchExportDataset(prisma, user.id, parsed);
-    const dbMs = performance.now() - dbStart;
+    const dataset = await timing.measure("db", () =>
+      fetchExportDataset(prisma, user.id, parsed)
+    );
 
     const safeLabel = buildSafeExportLabel(parsed.dataScope, parsed.label);
-    const renderStart = performance.now();
+    const stopRender = timing.start("render");
 
     if (parsed.format === "pdf") {
       const coupleSummary =
@@ -573,21 +562,18 @@ export async function GET(request: Request): Promise<Response> {
         transactions: buildPdfTransactionList(dataset.transactions),
       });
 
-      const renderMs = performance.now() - renderStart;
-      return new Response(new Uint8Array(pdfBytes), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="uangku-laporan-${safeLabel}.pdf"`,
-          "Cache-Control": "no-store",
-          "Server-Timing": formatServerTimingHeader({
-            authMs,
-            dbMs,
-            renderMs,
-            totalMs: performance.now() - reqStart,
-          }),
-        },
-      });
+      stopRender();
+      stopTotal();
+      return timing.apply(
+        new Response(new Uint8Array(pdfBytes), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `attachment; filename="uangku-laporan-${safeLabel}.pdf"`,
+            "Cache-Control": PRIVATE_NO_STORE,
+          },
+        })
+      );
     }
 
     if (parsed.format === "json") {
@@ -603,40 +589,35 @@ export async function GET(request: Request): Promise<Response> {
           userId: user.id,
         }),
       };
-      const renderMs = performance.now() - renderStart;
-      return new Response(JSON.stringify(payload, null, 2), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Content-Disposition": `attachment; filename="uangku-ekspor-${safeLabel}.json"`,
-          "Cache-Control": "no-store",
-          "Server-Timing": formatServerTimingHeader({
-            authMs,
-            dbMs,
-            renderMs,
-            totalMs: performance.now() - reqStart,
-          }),
-        },
-      });
+      stopRender();
+      stopTotal();
+      return timing.apply(
+        new Response(JSON.stringify(payload, null, 2), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="uangku-ekspor-${safeLabel}.json"`,
+            "Cache-Control": PRIVATE_NO_STORE,
+          },
+        })
+      );
     }
 
     const csv = buildExportCsv(dataset.transactions);
-    const renderMs = performance.now() - renderStart;
-    return new Response(csv, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="uangku-ekspor-${safeLabel}.csv"`,
-        "Cache-Control": "no-store",
-        "Server-Timing": formatServerTimingHeader({
-          authMs,
-          dbMs,
-          renderMs,
-          totalMs: performance.now() - reqStart,
-        }),
-      },
-    });
+    stopRender();
+    stopTotal();
+    return timing.apply(
+      new Response(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="uangku-ekspor-${safeLabel}.csv"`,
+          "Cache-Control": PRIVATE_NO_STORE,
+        },
+      })
+    );
   } catch (error) {
-    return handleApiError(error);
+    stopTotal();
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

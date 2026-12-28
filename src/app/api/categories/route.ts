@@ -7,7 +7,11 @@ import {
   withTimingJson,
 } from "@/lib/api-helpers";
 import { categoryKindSchema, createCategorySchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  CATEGORY_ITEM_SELECT,
+  ServerTiming,
+} from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
 
 export async function GET(request: Request): Promise<Response> {
@@ -30,6 +34,7 @@ export async function GET(request: Request): Promise<Response> {
           userId: user.id,
           ...(kind ? { kind } : {}),
         },
+        select: CATEGORY_ITEM_SELECT,
         orderBy: [{ kind: "asc" }, { name: "asc" }],
       })
     );
@@ -38,7 +43,7 @@ export async function GET(request: Request): Promise<Response> {
     return withTimingJson({ categories }, timing);
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -63,6 +68,7 @@ export async function POST(request: Request): Promise<Response> {
             kind: parsed.kind,
           },
         },
+        select: { id: true },
       })
     );
 
@@ -84,6 +90,7 @@ export async function POST(request: Request): Promise<Response> {
             parsed.color ?? (parsed.kind === "INCOME" ? "#8AE8A8" : "#FFD54F"),
           isDefault: false,
         },
+        select: CATEGORY_ITEM_SELECT,
       })
     );
 
@@ -91,6 +98,6 @@ export async function POST(request: Request): Promise<Response> {
     return withTimingJson({ category }, timing, { status: 201 });
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

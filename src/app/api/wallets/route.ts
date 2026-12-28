@@ -3,14 +3,36 @@ import {
   ApiError,
   getUserActiveCoupleSpace,
   handleApiError,
-  PUBLIC_USER_SELECT,
   readJsonBody,
   requireSession,
   withTimingJson,
 } from "@/lib/api-helpers";
 import { createWalletSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  SAFE_USER_REF_SELECT,
+  ServerTiming,
+  WALLET_ITEM_SELECT,
+} from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import { parseSafeStorageKey } from "@/lib/rate-limit";
+
+function assertOwnedWalletIcon(icon: string | undefined, userId: string): void {
+  if (!icon?.startsWith("img:")) {
+    return;
+  }
+  const key = icon.slice("img:".length);
+  const parsed = parseSafeStorageKey(key.split("/"));
+  if (parsed?.folder !== "wallets" || parsed.ownerId !== userId) {
+    throw new ApiError(403, "Ikon dompet bukan milik akun kamu.");
+  }
+}
+
+const WALLET_WITH_RELATIONS_SELECT = {
+  ...WALLET_ITEM_SELECT,
+  user: { select: SAFE_USER_REF_SELECT },
+  coupleSpace: { select: { id: true, name: true, status: true } },
+} as const;
 
 export async function GET(request: Request): Promise<Response> {
   const timing = new ServerTiming();
@@ -26,10 +48,7 @@ export async function GET(request: Request): Promise<Response> {
       Promise.all([
         prisma.wallet.findMany({
           where: { userId: user.id, isArchived: false },
-          include: {
-            user: { select: PUBLIC_USER_SELECT },
-            coupleSpace: { select: { id: true, name: true, status: true } },
-          },
+          select: WALLET_WITH_RELATIONS_SELECT,
           orderBy: [{ type: "asc" }, { createdAt: "asc" }],
         }),
         getUserActiveCoupleSpace(prisma, user.id),
@@ -48,10 +67,7 @@ export async function GET(request: Request): Promise<Response> {
                 type: "SHARED",
                 isArchived: false,
               },
-              include: {
-                user: { select: PUBLIC_USER_SELECT },
-                coupleSpace: { select: { id: true, name: true, status: true } },
-              },
+              select: WALLET_WITH_RELATIONS_SELECT,
               orderBy: { createdAt: "asc" },
             }),
             partnerMember
@@ -62,12 +78,7 @@ export async function GET(request: Request): Promise<Response> {
                     type: { not: "SHARED" },
                     isArchived: false,
                   },
-                  include: {
-                    user: { select: PUBLIC_USER_SELECT },
-                    coupleSpace: {
-                      select: { id: true, name: true, status: true },
-                    },
-                  },
+                  select: WALLET_WITH_RELATIONS_SELECT,
                   orderBy: { createdAt: "asc" },
                 })
               : Promise.resolve([]),
@@ -105,7 +116,7 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -119,6 +130,7 @@ export async function POST(request: Request): Promise<Response> {
       readJsonBody(request),
     ]);
     const parsed = createWalletSchema.parse(body);
+    assertOwnedWalletIcon(parsed.icon, user.id);
 
     const prisma = createPrismaClient(env.DB);
     let coupleSpaceId: string | null = null;
@@ -165,10 +177,7 @@ export async function POST(request: Request): Promise<Response> {
           icon: parsed.icon ?? defaults.icon,
           isSharedWithPartner,
         },
-        include: {
-          user: { select: PUBLIC_USER_SELECT },
-          coupleSpace: { select: { id: true, name: true, status: true } },
-        },
+        select: WALLET_WITH_RELATIONS_SELECT,
       })
     );
 
@@ -178,6 +187,6 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

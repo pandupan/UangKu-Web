@@ -9,8 +9,46 @@ import {
   withTimingJson,
 } from "@/lib/api-helpers";
 import { updateProfileSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import { applyPrivateNoStore, ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import { parseSafeStorageKey } from "@/lib/rate-limit";
+
+function validateProfileImage(
+  image: string | null | undefined,
+  userId: string
+): string | null | undefined {
+  if (image === undefined || image === null) {
+    return image;
+  }
+  const trimmed = image.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith("https://")) {
+    try {
+      const parsedUrl = new URL(trimmed);
+      if (parsedUrl.protocol === "https:") {
+        return trimmed;
+      }
+    } catch (error) {
+      throw new ApiError(400, "Tautan foto profil tidak valid.", undefined, {
+        cause: error,
+      });
+    }
+  }
+  const normalizedKey = trimmed.startsWith("/api/files/")
+    ? trimmed.slice("/api/files/".length)
+    : trimmed;
+  const parsedKey = parseSafeStorageKey(normalizedKey.split("/"));
+  if (
+    parsedKey &&
+    parsedKey.folder === "avatars" &&
+    parsedKey.ownerId === userId
+  ) {
+    return trimmed;
+  }
+  throw new ApiError(400, "Tautan foto profil tidak valid.");
+}
 
 async function loadLinkedProviders(
   prisma: ReturnType<typeof createPrismaClient>,
@@ -33,22 +71,25 @@ export async function GET(request: Request): Promise<Response> {
     );
     const prisma = createPrismaClient(env.DB);
 
-    const [profile, linkedProviders, friendCode] = await timing.measure(
-      "db",
-      () =>
-        Promise.all([
-          prisma.user.findUnique({
-            where: { id: user.id },
-            select: PROFILE_USER_SELECT,
-          }),
-          loadLinkedProviders(prisma, user.id),
-          ensureUserFriendCode(env.DB, user.id),
-        ])
+    const [profile, linkedProviders] = await timing.measure("db", () =>
+      Promise.all([
+        prisma.user.findUnique({
+          where: { id: user.id },
+          select: PROFILE_USER_SELECT,
+        }),
+        loadLinkedProviders(prisma, user.id),
+      ])
     );
 
     if (!profile) {
       throw new ApiError(404, "Profil pengguna tidak ditemukan.");
     }
+
+    const friendCode =
+      profile.friendCode ??
+      (await timing.measure("db_friend_code", () =>
+        ensureUserFriendCode(env.DB, user.id)
+      ));
 
     stopTotal();
     return withTimingJson(
@@ -60,7 +101,7 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -74,6 +115,7 @@ export async function PATCH(request: Request): Promise<Response> {
       readJsonBody(request),
     ]);
     const parsed = updateProfileSchema.parse(body);
+    const validatedImage = validateProfileImage(parsed.image, user.id);
 
     const prisma = createPrismaClient(env.DB);
     const [updated, linkedProviders] = await timing.measure("db", () =>
@@ -82,7 +124,7 @@ export async function PATCH(request: Request): Promise<Response> {
           where: { id: user.id },
           data: {
             ...(parsed.name === undefined ? {} : { name: parsed.name }),
-            ...(parsed.image === undefined ? {} : { image: parsed.image }),
+            ...(validatedImage === undefined ? {} : { image: validatedImage }),
             ...(parsed.emailWeeklyRecap === undefined
               ? {}
               : { emailWeeklyRecap: parsed.emailWeeklyRecap }),
@@ -100,6 +142,6 @@ export async function PATCH(request: Request): Promise<Response> {
     return withTimingJson({ user: updated, linkedProviders }, timing);
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

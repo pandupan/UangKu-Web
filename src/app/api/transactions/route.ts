@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import type { Prisma } from "@/generated/prisma/client";
 import type { SplitModeValue, WalletDelta } from "@/lib/accounting";
 import {
   calculateCreationDeltas,
@@ -10,14 +11,12 @@ import {
   assertWalletUsableByUser,
   getUserActiveCoupleSpace,
   handleApiError,
-  PUBLIC_USER_SELECT,
   parseMonthRange,
   parseTransactionDate,
   readJsonBody,
   requireSession,
   resolvePartnerWalletForEachPays,
   serializeTransaction,
-  TRANSACTION_INCLUDE,
   withTimingJson,
 } from "@/lib/api-helpers";
 import type { CreateTransactionInput } from "@/lib/api-types";
@@ -26,9 +25,14 @@ import {
   debtStatusSchema,
   transactionTypeSchema,
 } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  ServerTiming,
+  TRANSACTION_LIST_SELECT,
+} from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
+import { parseSafeStorageKey } from "@/lib/rate-limit";
 
 interface CreateExecutionContext {
   activeSpace: Awaited<ReturnType<typeof getUserActiveCoupleSpace>>;
@@ -36,9 +40,13 @@ interface CreateExecutionContext {
   user: { id: string; name: string };
 }
 
+type SlimTransaction = Prisma.TransactionGetPayload<{
+  select: typeof TRANSACTION_LIST_SELECT;
+}>;
+
 interface SingleCreateResult {
   deltas: WalletDelta[];
-  transactions: Awaited<ReturnType<AppPrismaClient["transaction"]["create"]>>[];
+  transactions: SlimTransaction[];
 }
 
 function buildDebtStatusFilter(debtStatusParam: string | null) {
@@ -65,10 +73,15 @@ function parseTransactionQueryParams(url: URL) {
     parsedType: typeParam ? transactionTypeSchema.parse(typeParam) : undefined,
     walletId: params.get("walletId")?.trim() || undefined,
     categoryId: params.get("categoryId")?.trim() || undefined,
+    friendId: params.get("friendId")?.trim() || undefined,
     debtStatusFilter: buildDebtStatusFilter(params.get("debtStatus")),
     coupleOnly:
       params.get("coupleOnly") === "true" || params.get("coupleOnly") === "1",
-    search: params.get("search")?.trim().toLowerCase() || "",
+    search: (
+      params.get("search")?.trim() ||
+      params.get("q")?.trim() ||
+      ""
+    ).toLowerCase(),
     monthRange: params.get("month")
       ? parseMonthRange(params.get("month"))
       : null,
@@ -144,6 +157,9 @@ export async function GET(request: Request): Promise<Response> {
                 ]
               : []),
             ...(query.categoryId ? [{ categoryId: query.categoryId }] : []),
+            ...(query.friendId
+              ? [{ userId: user.id, counterpartyUserId: query.friendId }]
+              : []),
             ...(query.debtStatusFilter
               ? [{ debtStatus: query.debtStatusFilter }]
               : []),
@@ -159,7 +175,7 @@ export async function GET(request: Request): Promise<Response> {
               : []),
           ],
         },
-        include: TRANSACTION_INCLUDE,
+        select: TRANSACTION_LIST_SELECT,
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         take: query.search ? Math.min(query.limit * 3, 500) : query.limit,
       })
@@ -171,6 +187,7 @@ export async function GET(request: Request): Promise<Response> {
             const haystack = [
               tx.description,
               tx.counterpartyName ?? "",
+              tx.counterpartyUser?.name ?? "",
               tx.category?.name ?? "",
               tx.wallet?.name ?? "",
               tx.targetWallet?.name ?? "",
@@ -192,7 +209,7 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -230,9 +247,10 @@ async function resolveFriendCounterparty(
         { userId: counterpartyUserId, friendUserId: userId },
       ],
     },
-    include: {
-      user: { select: PUBLIC_USER_SELECT },
-      friendUser: { select: PUBLIC_USER_SELECT },
+    select: {
+      userId: true,
+      user: { select: { id: true, name: true } },
+      friendUser: { select: { id: true, name: true } },
     },
   });
   if (!friendship) {
@@ -246,8 +264,7 @@ async function resolveFriendCounterparty(
 async function createEachPaysExpense(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput,
-  date: Date,
-  categoryId: string | null
+  date: Date
 ): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
 
@@ -272,7 +289,8 @@ async function createEachPaysExpense(
 
   const { walletId } = item;
   const partnerId = activeSpace.partner.id;
-  const [, partnerWalletId] = await Promise.all([
+  const [categoryId, , partnerWalletId] = await Promise.all([
+    assertCategoryUsable(prisma, item.categoryId, user.id),
     assertWalletUsableByUser(prisma, walletId, user.id, activeSpace.id),
     resolvePartnerWalletForEachPays(
       prisma,
@@ -319,7 +337,7 @@ async function createEachPaysExpense(
       counterpartyUserId: partnerId,
       counterpartyName: activeSpace.partner.name,
     },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   return { transactions: [created], deltas };
@@ -328,8 +346,7 @@ async function createEachPaysExpense(
 async function createPatunganExpense(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput,
-  date: Date,
-  categoryId: string | null
+  date: Date
 ): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
 
@@ -349,12 +366,11 @@ async function createPatunganExpense(
     throw new ApiError(400, "Dompet pembayar wajib dipilih untuk Patungan.");
   }
 
-  await assertWalletUsableByUser(
-    prisma,
-    item.walletId,
-    user.id,
-    activeSpace.id
-  );
+  const { walletId } = item;
+  const [categoryId] = await Promise.all([
+    assertCategoryUsable(prisma, item.categoryId, user.id),
+    assertWalletUsableByUser(prisma, walletId, user.id, activeSpace.id),
+  ]);
 
   const splitMode: SplitModeValue =
     item.splitMode === "CUSTOM" ? "CUSTOM" : "EQUAL";
@@ -367,7 +383,7 @@ async function createPatunganExpense(
 
   const deltas = calculateCreationDeltas({
     userId: user.id,
-    walletId: item.walletId,
+    walletId,
     type: "EXPENSE",
     amount: item.amount,
     splitMode,
@@ -378,7 +394,7 @@ async function createPatunganExpense(
   const parent = await prisma.transaction.create({
     data: {
       userId: user.id,
-      walletId: item.walletId,
+      walletId,
       categoryId,
       coupleSpaceId: activeSpace.id,
       type: "EXPENSE",
@@ -393,7 +409,7 @@ async function createPatunganExpense(
       counterpartyUserId: activeSpace.partner.id,
       counterpartyName: activeSpace.partner.name,
     },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   const created = [parent];
@@ -417,7 +433,7 @@ async function createPatunganExpense(
           debtStatus: "UNPAID",
           linkedTransactionId: parent.id,
         },
-        include: TRANSACTION_INCLUDE,
+        select: TRANSACTION_LIST_SELECT,
       }),
       prisma.transaction.create({
         data: {
@@ -434,7 +450,7 @@ async function createPatunganExpense(
           debtStatus: "UNPAID",
           linkedTransactionId: parent.id,
         },
-        include: TRANSACTION_INCLUDE,
+        select: TRANSACTION_LIST_SELECT,
       }),
     ]);
 
@@ -447,8 +463,7 @@ async function createPatunganExpense(
 async function createDirectPartnerDebtOrReceivable(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput,
-  date: Date,
-  categoryId: string | null
+  date: Date
 ): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
   if (!activeSpace?.partner) {
@@ -459,18 +474,16 @@ async function createDirectPartnerDebtOrReceivable(
   }
 
   const { partner } = activeSpace;
-
-  if (item.type === "RECEIVABLE") {
-    if (!item.walletId) {
-      throw new ApiError(400, "Dompet pemberi wajib dipilih untuk Piutang.");
-    }
-    await assertWalletUsableByUser(
-      prisma,
-      item.walletId,
-      user.id,
-      activeSpace.id
-    );
+  if (item.type === "RECEIVABLE" && !item.walletId) {
+    throw new ApiError(400, "Dompet pemberi wajib dipilih untuk Piutang.");
   }
+
+  const [categoryId] = await Promise.all([
+    assertCategoryUsable(prisma, item.categoryId, user.id),
+    item.type === "RECEIVABLE" && item.walletId
+      ? assertWalletUsableByUser(prisma, item.walletId, user.id, activeSpace.id)
+      : Promise.resolve(null),
+  ]);
 
   const deltas = calculateCreationDeltas({
     userId: user.id,
@@ -496,7 +509,7 @@ async function createDirectPartnerDebtOrReceivable(
       counterpartyName: partner.name,
       debtStatus: "UNPAID",
     },
-    include: TRANSACTION_INCLUDE,
+    select: { id: true },
   });
 
   const mirroredType = item.type === "RECEIVABLE" ? "DEBT" : "RECEIVABLE";
@@ -515,13 +528,13 @@ async function createDirectPartnerDebtOrReceivable(
       debtStatus: "UNPAID",
       linkedTransactionId: primary.id,
     },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   const updatedPrimary = await prisma.transaction.update({
     where: { id: primary.id },
     data: { linkedTransactionId: mirrored.id },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   return { transactions: [updatedPrimary, mirrored], deltas };
@@ -534,19 +547,7 @@ async function createDirectFriendDebtOrReceivable(
   categoryId: string | null,
   friend: { id: string; name: string }
 ): Promise<SingleCreateResult> {
-  const { prisma, user, activeSpace } = ctx;
-
-  if (item.type === "RECEIVABLE") {
-    if (!item.walletId) {
-      throw new ApiError(400, "Dompet pemberi wajib dipilih untuk Piutang.");
-    }
-    await assertWalletUsableByUser(
-      prisma,
-      item.walletId,
-      user.id,
-      activeSpace?.id ?? null
-    );
-  }
+  const { prisma, user } = ctx;
 
   // Compute deltas BEFORE linking so standalone RECEIVABLE deducts the lender's wallet.
   const deltas = calculateCreationDeltas({
@@ -573,7 +574,7 @@ async function createDirectFriendDebtOrReceivable(
       counterpartyName: friend.name,
       debtStatus: "UNPAID",
     },
-    include: TRANSACTION_INCLUDE,
+    select: { id: true },
   });
 
   // Mirrored friend row starts with ZERO wallet delta until confirmed settlement.
@@ -593,13 +594,13 @@ async function createDirectFriendDebtOrReceivable(
       debtStatus: "UNPAID",
       linkedTransactionId: primary.id,
     },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   const updatedPrimary = await prisma.transaction.update({
     where: { id: primary.id },
     data: { linkedTransactionId: mirrored.id },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   return { transactions: [updatedPrimary, mirrored], deltas };
@@ -658,14 +659,14 @@ function buildStandardTxData(params: {
 async function createStandardTransaction(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput,
-  date: Date,
-  categoryId: string | null
+  date: Date
 ): Promise<SingleCreateResult> {
   const { prisma, user, activeSpace } = ctx;
   const activeSpaceId = activeSpace?.id ?? null;
   const isDebtOrReceivable = item.type === "DEBT" || item.type === "RECEIVABLE";
 
-  const [sourceWallet, , friendCounterparty] = await Promise.all([
+  const [categoryId, sourceWallet, , friendCounterparty] = await Promise.all([
+    assertCategoryUsable(prisma, item.categoryId, user.id),
     item.walletId
       ? assertWalletUsableByUser(prisma, item.walletId, user.id, activeSpaceId)
       : Promise.resolve(null),
@@ -702,25 +703,34 @@ async function createStandardTransaction(
 
   const created = await prisma.transaction.create({
     data,
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
   });
 
   return { transactions: [created], deltas };
+}
+
+function assertOwnedReceiptKey(
+  receiptKey: string | null | undefined,
+  userId: string
+): void {
+  if (!receiptKey) {
+    return;
+  }
+  const parsed = parseSafeStorageKey(receiptKey.split("/"));
+  if (parsed?.folder !== "receipts" || parsed.ownerId !== userId) {
+    throw new ApiError(403, "Lampiran struk bukan milik akun kamu.");
+  }
 }
 
 async function executeSingleCreate(
   ctx: CreateExecutionContext,
   item: CreateTransactionInput
 ): Promise<SingleCreateResult> {
+  assertOwnedReceiptKey(item.receiptKey, ctx.user.id);
   const date = parseTransactionDate(item.date);
-  const categoryId = await assertCategoryUsable(
-    ctx.prisma,
-    item.categoryId,
-    ctx.user.id
-  );
 
   if (item.type === "EXPENSE" && item.splitMode === "EACH_PAYS") {
-    return createEachPaysExpense(ctx, item, date, categoryId);
+    return createEachPaysExpense(ctx, item, date);
   }
 
   const isPatunganSplit =
@@ -728,7 +738,7 @@ async function executeSingleCreate(
     (item.splitMode === "EQUAL" || item.splitMode === "CUSTOM");
 
   if (isPatunganSplit) {
-    return createPatunganExpense(ctx, item, date, categoryId);
+    return createPatunganExpense(ctx, item, date);
   }
 
   const isPartnerLoan =
@@ -738,7 +748,7 @@ async function executeSingleCreate(
     item.counterpartyUserId === ctx.activeSpace.partner.id;
 
   if (isPartnerLoan) {
-    return createDirectPartnerDebtOrReceivable(ctx, item, date, categoryId);
+    return createDirectPartnerDebtOrReceivable(ctx, item, date);
   }
 
   const isFriendLoan =
@@ -746,11 +756,25 @@ async function executeSingleCreate(
     Boolean(item.counterpartyUserId);
 
   if (isFriendLoan) {
-    const friend = await resolveFriendCounterparty(
-      ctx.prisma,
-      ctx.user.id,
-      item.counterpartyUserId
-    );
+    if (item.type === "RECEIVABLE" && !item.walletId) {
+      throw new ApiError(400, "Dompet pemberi wajib dipilih untuk Piutang.");
+    }
+    const [categoryId, friend] = await Promise.all([
+      assertCategoryUsable(ctx.prisma, item.categoryId, ctx.user.id),
+      resolveFriendCounterparty(
+        ctx.prisma,
+        ctx.user.id,
+        item.counterpartyUserId
+      ),
+      item.type === "RECEIVABLE" && item.walletId
+        ? assertWalletUsableByUser(
+            ctx.prisma,
+            item.walletId,
+            ctx.user.id,
+            ctx.activeSpace?.id ?? null
+          )
+        : Promise.resolve(null),
+    ]);
     if (friend) {
       return createDirectFriendDebtOrReceivable(
         ctx,
@@ -762,7 +786,7 @@ async function executeSingleCreate(
     }
   }
 
-  return createStandardTransaction(ctx, item, date, categoryId);
+  return createStandardTransaction(ctx, item, date);
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -821,6 +845,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

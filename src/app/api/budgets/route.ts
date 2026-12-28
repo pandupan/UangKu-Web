@@ -9,7 +9,11 @@ import {
   withTimingJson,
 } from "@/lib/api-helpers";
 import { upsertBudgetSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  BUDGET_WITH_CATEGORY_SELECT,
+  ServerTiming,
+} from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
 
 export async function GET(request: Request): Promise<Response> {
@@ -30,7 +34,7 @@ export async function GET(request: Request): Promise<Response> {
       Promise.all([
         prisma.budget.findMany({
           where: { userId: user.id, month },
-          include: { category: true },
+          select: BUDGET_WITH_CATEGORY_SELECT,
           orderBy: { category: { name: "asc" } },
         }),
         prisma.transaction.findMany({
@@ -68,7 +72,7 @@ export async function GET(request: Request): Promise<Response> {
     return withTimingJson({ month, budgets: enrichedBudgets }, timing);
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -89,6 +93,7 @@ export async function POST(request: Request): Promise<Response> {
       Promise.all([
         prisma.category.findUnique({
           where: { id: parsed.categoryId },
+          select: { id: true, userId: true },
         }),
         prisma.transaction.findMany({
           where: {
@@ -122,7 +127,7 @@ export async function POST(request: Request): Promise<Response> {
           month: parsed.month,
           limitAmount: parsed.limitAmount,
         },
-        include: { category: true },
+        select: BUDGET_WITH_CATEGORY_SELECT,
       })
     );
 
@@ -142,6 +147,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

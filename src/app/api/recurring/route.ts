@@ -9,15 +9,34 @@ import {
   withTimingJson,
 } from "@/lib/api-helpers";
 import { createRecurringSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  CATEGORY_ITEM_SELECT,
+  ServerTiming,
+  WALLET_REF_SELECT,
+} from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 import { getTodayWibYmd } from "@/lib/recurring";
 
-const RECURRING_INCLUDE = {
-  wallet: true,
-  targetWallet: true,
-  category: true,
+const RECURRING_SELECT = {
+  id: true,
+  userId: true,
+  walletId: true,
+  targetWalletId: true,
+  categoryId: true,
+  type: true,
+  amount: true,
+  description: true,
+  frequency: true,
+  dayOfMonth: true,
+  dayOfWeek: true,
+  nextRunDate: true,
+  lastRunDate: true,
+  isActive: true,
+  wallet: { select: WALLET_REF_SELECT },
+  targetWallet: { select: WALLET_REF_SELECT },
+  category: { select: CATEGORY_ITEM_SELECT },
 } as const;
 
 async function assertCategoryOwnedByUser(
@@ -51,7 +70,7 @@ export async function GET(request: Request): Promise<Response> {
     const items = await timing.measure("db", () =>
       prisma.recurringTransaction.findMany({
         where: { userId: user.id },
-        include: RECURRING_INCLUDE,
+        select: RECURRING_SELECT,
         orderBy: [
           { isActive: "desc" },
           { nextRunDate: "asc" },
@@ -64,7 +83,7 @@ export async function GET(request: Request): Promise<Response> {
     return withTimingJson({ items }, timing);
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -135,7 +154,7 @@ export async function POST(request: Request): Promise<Response> {
           nextRunDate,
           isActive: parsed.isActive ?? true,
         },
-        include: RECURRING_INCLUDE,
+        select: RECURRING_SELECT,
       })
     );
 
@@ -143,6 +162,6 @@ export async function POST(request: Request): Promise<Response> {
     return withTimingJson({ item }, timing, { status: 201 });
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

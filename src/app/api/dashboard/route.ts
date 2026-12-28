@@ -15,14 +15,24 @@ import {
   parseMonthRange,
   requireSession,
   serializeTransaction,
-  TRANSACTION_INCLUDE,
   toWibDateKey,
   withTimingJson,
 } from "@/lib/api-helpers";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  BUDGET_WITH_CATEGORY_SELECT,
+  CATEGORY_ITEM_SELECT,
+  COUPLE_SUMMARY_TX_SELECT,
+  ServerTiming,
+  TRANSACTION_LIST_SELECT,
+  WALLET_ITEM_SELECT,
+} from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
-import { materializeDueRecurringTransactions } from "@/lib/recurring";
+import {
+  getTodayWibYmd,
+  materializeDueRecurringTransactions,
+} from "@/lib/recurring";
 
 type ActiveSpaceItem = NonNullable<
   Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
@@ -52,6 +62,8 @@ async function buildCoupleQuickSummary(
           { userId: { in: memberIds }, isSharedWithPartner: true },
         ],
       },
+      select: WALLET_ITEM_SELECT,
+      orderBy: [{ type: "asc" }, { createdAt: "asc" }],
     }),
     partnerMember
       ? getPartnerWalletsForCouple(prisma, partnerMember.userId)
@@ -62,6 +74,7 @@ async function buildCoupleQuickSummary(
         type: { in: ["DEBT", "RECEIVABLE"] },
         debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
       },
+      select: COUPLE_SUMMARY_TX_SELECT,
     }),
   ]);
 
@@ -78,6 +91,7 @@ async function buildCoupleQuickSummary(
           : []),
       ],
     },
+    select: COUPLE_SUMMARY_TX_SELECT,
   });
 
   const txMap = new Map<string, (typeof monthSpaceTxs)[number]>();
@@ -310,13 +324,7 @@ export async function GET(request: Request): Promise<Response> {
     );
 
     const prisma = createPrismaClient(env.DB);
-    await timing.measure("db_recurring", () =>
-      materializeDueRecurringTransactions({
-        db: env.DB,
-        prisma,
-        userId: user.id,
-      })
-    );
+    const todayYmd = getTodayWibYmd();
 
     const personalTxScope = {
       OR: [
@@ -325,36 +333,79 @@ export async function GET(request: Request): Promise<Response> {
       ],
     };
 
-    // Wave 1: run ALL independent reads (including activeSpace + friend counts) in parallel!
+    // Wave 1: fast recurring existence pre-check in parallel with reads unaffected by materialization.
     const [
+      hasDueRecurring,
       activeSpace,
       profile,
-      ownWallets,
       categories,
-      budgets,
-      monthTransactions,
-      unsettledDebts,
-      recentTransactions,
       friendCount,
       pendingFriendRequestsCount,
-    ] = await timing.measure("db", () =>
+    ] = await timing.measure("db_meta", () =>
       Promise.all([
+        prisma.recurringTransaction.findFirst({
+          where: {
+            userId: user.id,
+            isActive: true,
+            nextRunDate: { lte: todayYmd },
+          },
+          select: { id: true },
+        }),
         getUserActiveCoupleSpace(prisma, user.id),
         prisma.user.findUnique({
           where: { id: user.id },
           select: PROFILE_USER_SELECT,
         }),
-        prisma.wallet.findMany({
-          where: { userId: user.id, isArchived: false },
-          orderBy: [{ type: "asc" }, { createdAt: "asc" }],
-        }),
         prisma.category.findMany({
           where: { userId: user.id },
+          select: CATEGORY_ITEM_SELECT,
           orderBy: [{ kind: "asc" }, { name: "asc" }],
+        }),
+        prisma.friendship.count({
+          where: {
+            status: "ACCEPTED",
+            OR: [{ userId: user.id }, { friendUserId: user.id }],
+          },
+        }),
+        prisma.friendship.count({
+          where: {
+            status: "PENDING",
+            friendUserId: user.id,
+          },
+        }),
+      ])
+    );
+
+    if (hasDueRecurring) {
+      await timing.measure("db_recurring", () =>
+        materializeDueRecurringTransactions({
+          db: env.DB,
+          prisma,
+          userId: user.id,
+          todayYmd,
+        })
+      );
+    }
+
+    // Wave 2: read balances, budgets, transactions, and couple summary (if active) in parallel
+    // after any due recurring rules have materialized.
+    const [
+      ownWallets,
+      budgets,
+      monthTransactions,
+      unsettledDebts,
+      recentTransactions,
+      coupleData,
+    ] = await timing.measure("db", () =>
+      Promise.all([
+        prisma.wallet.findMany({
+          where: { userId: user.id, isArchived: false },
+          select: WALLET_ITEM_SELECT,
+          orderBy: [{ type: "asc" }, { createdAt: "asc" }],
         }),
         prisma.budget.findMany({
           where: { userId: user.id, month },
-          include: { category: true },
+          select: BUDGET_WITH_CATEGORY_SELECT,
           orderBy: { category: { name: "asc" } },
         }),
         prisma.transaction.findMany({
@@ -365,7 +416,19 @@ export async function GET(request: Request): Promise<Response> {
               { type: { in: ["INCOME", "EXPENSE", "TRANSFER"] } },
             ],
           },
-          include: { category: true },
+          select: {
+            userId: true,
+            type: true,
+            amount: true,
+            date: true,
+            categoryId: true,
+            debtStatus: true,
+            splitMode: true,
+            payerShareAmount: true,
+            partnerShareAmount: true,
+            counterpartyUserId: true,
+            category: { select: { name: true, color: true, icon: true } },
+          },
           orderBy: { date: "asc" },
         }),
         prisma.transaction.findMany({
@@ -387,30 +450,18 @@ export async function GET(request: Request): Promise<Response> {
         }),
         prisma.transaction.findMany({
           where: personalTxScope,
-          include: TRANSACTION_INCLUDE,
+          select: TRANSACTION_LIST_SELECT,
           orderBy: [{ date: "desc" }, { createdAt: "desc" }],
           take: 10,
         }),
-        prisma.friendship.count({
-          where: {
-            status: "ACCEPTED",
-            OR: [{ userId: user.id }, { friendUserId: user.id }],
-          },
-        }),
-        prisma.friendship.count({
-          where: {
-            status: "PENDING",
-            friendUserId: user.id,
-          },
-        }),
+        activeSpace
+          ? buildCoupleQuickSummary(prisma, activeSpace, user.id, {
+              start,
+              end,
+            })
+          : Promise.resolve(null),
       ])
     );
-
-    const coupleData = activeSpace
-      ? await timing.measure("db_couple", () =>
-          buildCoupleQuickSummary(prisma, activeSpace, user.id, { start, end })
-        )
-      : null;
 
     const sharedSpaceWallets = coupleData?.sharedSpaceWallets ?? [];
     const coupleSummary = coupleData?.coupleSummary ?? {
@@ -504,6 +555,6 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }

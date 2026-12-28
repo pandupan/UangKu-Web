@@ -10,16 +10,20 @@ import {
   getPartnerWalletsForCouple,
   getUserActiveCoupleSpace,
   handleApiError,
-  PUBLIC_USER_SELECT,
   parseMonthRange,
   readJsonBody,
   requireSession,
   serializeTransaction,
-  TRANSACTION_INCLUDE,
   withTimingJson,
 } from "@/lib/api-helpers";
 import { createCoupleSpaceSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import {
+  applyPrivateNoStore,
+  SAFE_USER_REF_SELECT,
+  ServerTiming,
+  TRANSACTION_LIST_SELECT,
+  WALLET_ITEM_SELECT,
+} from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
 
@@ -50,8 +54,9 @@ async function buildActiveCoupleSpacePayload(
           { userId: { in: memberIds }, isSharedWithPartner: true },
         ],
       },
-      include: {
-        user: { select: PUBLIC_USER_SELECT },
+      select: {
+        ...WALLET_ITEM_SELECT,
+        user: { select: SAFE_USER_REF_SELECT },
       },
       orderBy: [{ type: "desc" }, { createdAt: "asc" }],
     }),
@@ -64,7 +69,7 @@ async function buildActiveCoupleSpacePayload(
         type: { in: ["DEBT", "RECEIVABLE"] },
         debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
       },
-      include: TRANSACTION_INCLUDE,
+      select: TRANSACTION_LIST_SELECT,
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     }),
   ]);
@@ -87,7 +92,7 @@ async function buildActiveCoupleSpacePayload(
           : []),
       ],
     },
-    include: TRANSACTION_INCLUDE,
+    select: TRANSACTION_LIST_SELECT,
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
   });
 
@@ -221,7 +226,7 @@ export async function GET(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
 
@@ -276,6 +281,14 @@ export async function POST(request: Request): Promise<Response> {
           inviteCode,
           status: "ACTIVE",
         },
+        select: {
+          id: true,
+          name: true,
+          inviteCode: true,
+          status: true,
+          archivedAt: true,
+          createdAt: true,
+        },
       })
     );
 
@@ -287,7 +300,14 @@ export async function POST(request: Request): Promise<Response> {
             userId: user.id,
             role: "OWNER",
           },
-          include: { user: { select: PUBLIC_USER_SELECT } },
+          select: {
+            id: true,
+            coupleSpaceId: true,
+            userId: true,
+            role: true,
+            joinedAt: true,
+            user: { select: SAFE_USER_REF_SELECT },
+          },
         }),
         prisma.wallet.create({
           data: {
@@ -300,6 +320,7 @@ export async function POST(request: Request): Promise<Response> {
             icon: "users",
             isSharedWithPartner: true,
           },
+          select: WALLET_ITEM_SELECT,
         }),
       ])
     );
@@ -319,6 +340,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (error) {
     stopTotal();
-    return timing.apply(handleApiError(error));
+    return applyPrivateNoStore(timing.apply(handleApiError(error)));
   }
 }
