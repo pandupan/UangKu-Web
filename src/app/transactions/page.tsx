@@ -5,17 +5,21 @@ import {
   Download,
   Image as ImageIcon,
   Pencil,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -56,6 +60,117 @@ const ExportModal = lazy(() =>
 
 type FilterTab =
   "ALL" | "EXPENSE" | "INCOME" | "TRANSFER" | "DEBT" | "RECEIVABLE" | "UNPAID";
+
+type DebtStatusFilter = "UNPAID" | "PENDING_CONFIRMATION" | "SETTLED";
+
+const MONTH_KEY_RE = /^\d{4}-\d{2}$/u;
+
+const VALID_TYPE_FILTERS: ReadonlySet<string> = new Set([
+  "INCOME",
+  "EXPENSE",
+  "TRANSFER",
+  "DEBT",
+  "RECEIVABLE",
+]);
+
+const VALID_DEBT_STATUS_FILTERS: ReadonlySet<string> = new Set([
+  "UNPAID",
+  "PENDING_CONFIRMATION",
+  "SETTLED",
+]);
+
+const DEBT_STATUS_FILTER_LABELS: Readonly<Record<DebtStatusFilter, string>> = {
+  UNPAID: "Belum Lunas",
+  PENDING_CONFIRMATION: "Menunggu Konfirmasi",
+  SETTLED: "Lunas",
+};
+
+interface UrlFilterState {
+  activeFilter: FilterTab;
+  debtStatusFilter: DebtStatusFilter | null;
+  friendId: string;
+  month: string;
+  search: string;
+}
+
+function parseFiltersFromSearchParams(
+  params: Pick<URLSearchParams, "get">
+): UrlFilterState {
+  const rawType = params.get("type")?.trim().toUpperCase() ?? "";
+  const validType = VALID_TYPE_FILTERS.has(rawType)
+    ? (rawType as Exclude<FilterTab, "ALL" | "UNPAID">)
+    : null;
+
+  const rawDebtStatus = params.get("debtStatus")?.trim().toUpperCase() ?? "";
+  const validDebtStatus = VALID_DEBT_STATUS_FILTERS.has(rawDebtStatus)
+    ? (rawDebtStatus as DebtStatusFilter)
+    : null;
+
+  const friendId = params.get("friendId")?.trim() ?? "";
+  const search = params.get("q") ?? params.get("search") ?? "";
+
+  let activeFilter: FilterTab = "ALL";
+  if (validType) {
+    activeFilter = validType;
+  } else if (validDebtStatus === "UNPAID") {
+    activeFilter = "UNPAID";
+  }
+
+  const rawMonth = params.get("month")?.trim() ?? "";
+  let month = getCurrentMonthKey();
+  if (rawMonth.toUpperCase() === "ALL") {
+    month = "ALL";
+  } else if (MONTH_KEY_RE.test(rawMonth)) {
+    month = rawMonth;
+  } else if (
+    validType === "DEBT" ||
+    validType === "RECEIVABLE" ||
+    validDebtStatus !== null ||
+    friendId
+  ) {
+    month = "ALL";
+  }
+
+  return {
+    activeFilter,
+    debtStatusFilter: validDebtStatus,
+    friendId,
+    month,
+    search,
+  };
+}
+
+function buildTransactionsUrl(
+  pathname: string,
+  state: {
+    activeFilter: FilterTab;
+    debtStatusFilter: DebtStatusFilter | null;
+    friendId: string;
+    month: string;
+    search: string;
+  }
+): string {
+  const params = new URLSearchParams();
+  if (state.activeFilter !== "ALL" && state.activeFilter !== "UNPAID") {
+    params.set("type", state.activeFilter);
+  }
+  if (state.activeFilter === "UNPAID") {
+    params.set("debtStatus", "UNPAID");
+  } else if (state.debtStatusFilter) {
+    params.set("debtStatus", state.debtStatusFilter);
+  }
+  if (state.month !== getCurrentMonthKey()) {
+    params.set("month", state.month);
+  }
+  if (state.friendId) {
+    params.set("friendId", state.friendId);
+  }
+  if (state.search.trim()) {
+    params.set("q", state.search.trim());
+  }
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
 
 const FILTER_PILLS: readonly { id: FilterTab; label: string }[] = [
   { id: "ALL", label: "Semua" },
@@ -389,14 +504,62 @@ function TransactionsContent() {
   } = useUangkuShell();
   const currentUserId = user?.id ?? "";
 
-  const [month, setMonth] = useState(getCurrentMonthKey);
-  const [activeFilter, setActiveFilter] = useState<FilterTab>("ALL");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchParamsKey = searchParams.toString();
+
+  const [initialFilters] = useState<UrlFilterState>(() =>
+    parseFiltersFromSearchParams(new URLSearchParams(searchParamsKey))
+  );
+
+  const [month, setMonth] = useState(initialFilters.month);
+  const [activeFilter, setActiveFilter] = useState<FilterTab>(
+    initialFilters.activeFilter
+  );
+  const [debtStatusFilter, setDebtStatusFilter] =
+    useState<DebtStatusFilter | null>(initialFilters.debtStatusFilter);
+  const [friendIdFilter, setFriendIdFilter] = useState(initialFilters.friendId);
   const [walletFilter, setWalletFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [coupleOnly, setCoupleOnly] = useState(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialFilters.search);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportLoaded, setExportLoaded] = useState(false);
+
+  const lastPushedUrlRef = useRef<string | null>(null);
+
+  const syncUrlFilters = useCallback(
+    (next: {
+      activeFilter: FilterTab;
+      debtStatusFilter: DebtStatusFilter | null;
+      friendId: string;
+      month: string;
+      search: string;
+    }) => {
+      const nextUrl = buildTransactionsUrl(pathname, next);
+      lastPushedUrlRef.current = nextUrl.includes("?")
+        ? nextUrl.slice(nextUrl.indexOf("?") + 1)
+        : "";
+      router.replace(nextUrl, { scroll: false });
+    },
+    [pathname, router]
+  );
+
+  useEffect(() => {
+    if (lastPushedUrlRef.current === searchParamsKey) {
+      lastPushedUrlRef.current = null;
+      return;
+    }
+    const parsed = parseFiltersFromSearchParams(
+      new URLSearchParams(searchParamsKey)
+    );
+    setMonth(parsed.month);
+    setActiveFilter(parsed.activeFilter);
+    setDebtStatusFilter(parsed.debtStatusFilter);
+    setFriendIdFilter(parsed.friendId);
+    setSearch(parsed.search);
+  }, [searchParamsKey]);
 
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -444,8 +607,16 @@ function TransactionsContent() {
     }
     if (activeFilter === "UNPAID") {
       params.set("debtStatus", "UNPAID");
-    } else if (activeFilter !== "ALL") {
-      params.set("type", activeFilter);
+    } else {
+      if (activeFilter !== "ALL") {
+        params.set("type", activeFilter);
+      }
+      if (debtStatusFilter) {
+        params.set("debtStatus", debtStatusFilter);
+      }
+    }
+    if (friendIdFilter) {
+      params.set("friendId", friendIdFilter);
     }
     if (walletFilter) {
       params.set("walletId", walletFilter);
@@ -461,7 +632,99 @@ function TransactionsContent() {
     }
     params.set("limit", "100");
     return `/api/transactions?${params.toString()}`;
-  }, [month, activeFilter, walletFilter, categoryFilter, coupleOnly, search]);
+  }, [
+    month,
+    activeFilter,
+    debtStatusFilter,
+    friendIdFilter,
+    walletFilter,
+    categoryFilter,
+    coupleOnly,
+    search,
+  ]);
+
+  const hasActiveFilter =
+    activeFilter !== "ALL" ||
+    debtStatusFilter !== null ||
+    Boolean(friendIdFilter) ||
+    Boolean(search.trim()) ||
+    Boolean(walletFilter) ||
+    Boolean(categoryFilter) ||
+    coupleOnly;
+
+  const handleResetFilters = useCallback(() => {
+    const defaultMonth = getCurrentMonthKey();
+    setMonth(defaultMonth);
+    setActiveFilter("ALL");
+    setDebtStatusFilter(null);
+    setFriendIdFilter("");
+    setWalletFilter("");
+    setCategoryFilter("");
+    setCoupleOnly(false);
+    setSearch("");
+    syncUrlFilters({
+      activeFilter: "ALL",
+      debtStatusFilter: null,
+      friendId: "",
+      month: defaultMonth,
+      search: "",
+    });
+  }, [syncUrlFilters]);
+
+  const handleSelectFilterPill = useCallback(
+    (nextFilter: FilterTab) => {
+      const nextDebtStatus: DebtStatusFilter | null =
+        nextFilter === "UNPAID" ? "UNPAID" : null;
+      setActiveFilter(nextFilter);
+      setDebtStatusFilter(nextDebtStatus);
+      syncUrlFilters({
+        activeFilter: nextFilter,
+        debtStatusFilter: nextDebtStatus,
+        friendId: friendIdFilter,
+        month,
+        search,
+      });
+    },
+    [friendIdFilter, month, search, syncUrlFilters]
+  );
+
+  const handleMonthChange = useCallback(
+    (nextMonth: string) => {
+      setMonth(nextMonth);
+      syncUrlFilters({
+        activeFilter,
+        debtStatusFilter,
+        friendId: friendIdFilter,
+        month: nextMonth,
+        search,
+      });
+    },
+    [activeFilter, debtStatusFilter, friendIdFilter, search, syncUrlFilters]
+  );
+
+  const handleClearDebtStatus = useCallback(() => {
+    setDebtStatusFilter(null);
+    const nextFilter = activeFilter === "UNPAID" ? "ALL" : activeFilter;
+    setActiveFilter(nextFilter);
+    syncUrlFilters({
+      activeFilter: nextFilter,
+      debtStatusFilter: null,
+      friendId: friendIdFilter,
+      month,
+      search,
+    });
+  }, [activeFilter, friendIdFilter, month, search, syncUrlFilters]);
+
+  const handleClearFriendFilter = useCallback(() => {
+    setFriendIdFilter("");
+    syncUrlFilters({
+      activeFilter,
+      debtStatusFilter,
+      friendId: "",
+      month,
+      search,
+    });
+  }, [activeFilter, debtStatusFilter, month, search, syncUrlFilters]);
 
   const loadTransactions = useCallback(async () => {
     setError(null);
@@ -557,13 +820,28 @@ function TransactionsContent() {
         <div className="uangku-empty">
           <EmptyState
             action={
-              <button
-                className="sticker-btn t-btn t-focus rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
-                onClick={() => openTransactionModal()}
-                type="button"
-              >
-                + Catat Transaksi
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {hasActiveFilter ? (
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                    onClick={handleResetFilters}
+                    type="button"
+                  >
+                    <RotateCcw
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Reset Filter</span>
+                  </button>
+                ) : null}
+                <button
+                  className="sticker-btn t-btn t-focus rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                  onClick={() => openTransactionModal()}
+                  type="button"
+                >
+                  + Catat Transaksi
+                </button>
+              </div>
             }
             text="Tidak ada transaksi yang cocok dengan filter saat ini."
             title="Belum ada Transaksi"
@@ -610,7 +888,7 @@ function TransactionsContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <MonthPicker allowAll month={month} onChange={setMonth} />
+            <MonthPicker allowAll month={month} onChange={handleMonthChange} />
             <button
               className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
               data-testid="open-export-btn"
@@ -641,7 +919,7 @@ function TransactionsContent() {
                   }`}
                   data-testid={`filter-pill-${pill.id}`}
                   key={pill.id}
-                  onClick={() => setActiveFilter(pill.id)}
+                  onClick={() => handleSelectFilterPill(pill.id)}
                   type="button"
                 >
                   {pill.label}
@@ -662,6 +940,49 @@ function TransactionsContent() {
                 type="button"
               >
                 Hanya Bersama
+              </button>
+            ) : null}
+
+            {debtStatusFilter && activeFilter !== "UNPAID" ? (
+              <button
+                aria-label={`Hapus filter status ${DEBT_STATUS_FILTER_LABELS[debtStatusFilter]}`}
+                className="sticker-btn t-btn t-focus inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-3 py-1.5 text-xs font-extrabold text-[#111111]"
+                data-testid="tx-debt-status-chip"
+                onClick={handleClearDebtStatus}
+                type="button"
+              >
+                <span>
+                  Status: {DEBT_STATUS_FILTER_LABELS[debtStatusFilter]}
+                </span>
+                <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              </button>
+            ) : null}
+
+            {friendIdFilter ? (
+              <button
+                aria-label="Hapus filter teman"
+                className="sticker-btn t-btn t-focus inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3 py-1.5 text-xs font-extrabold text-[#111111]"
+                data-testid="tx-friend-filter-chip"
+                onClick={handleClearFriendFilter}
+                type="button"
+              >
+                <span>Filter Teman</span>
+                <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              </button>
+            ) : null}
+
+            {hasActiveFilter ? (
+              <button
+                className="sticker-btn t-btn t-focus inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                data-testid="tx-reset-filters-btn"
+                onClick={handleResetFilters}
+                type="button"
+              >
+                <RotateCcw
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+                <span>Reset Filter</span>
               </button>
             ) : null}
           </div>
@@ -751,7 +1072,17 @@ function TransactionsContent() {
 export default function TransactionsPage() {
   return (
     <AppShell>
-      <TransactionsContent />
+      <Suspense
+        fallback={
+          <div className="space-y-4">
+            <Skeleton height={72} radius={24} />
+            <Skeleton height={128} radius={24} />
+            <Skeleton height={240} radius={24} />
+          </div>
+        }
+      >
+        <TransactionsContent />
+      </Suspense>
     </AppShell>
   );
 }

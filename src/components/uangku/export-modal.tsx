@@ -682,25 +682,27 @@ export function ExportModal({
               <div className="flex items-center gap-3 rounded-2xl border-2 border-[#111111] bg-[#8AE8A8] px-3.5 py-2.5 text-xs font-extrabold text-[#111111]">
                 <span
                   aria-hidden="true"
-                  className="t-success-check flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white"
+                  className="t-success-check flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white leading-none text-[#111111]"
                   data-state="in"
                 >
                   <svg
                     aria-hidden="true"
-                    className="h-3.5 w-3.5"
+                    className="block h-3.5 w-3.5 shrink-0"
                     fill="none"
                     viewBox="0 0 24 24"
                   >
                     <path
-                      d="M5 12.5L10 17.5L19 7.5"
-                      stroke="#111111"
+                      d="M5 13L9 17L19 7"
+                      stroke="currentColor"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       strokeWidth="3"
                     />
                   </svg>
                 </span>
-                <span>{successMessage}</span>
+                <span className="min-w-0 leading-snug break-words">
+                  {successMessage}
+                </span>
               </div>
             ) : null}
           </div>

@@ -103,15 +103,15 @@
   --modal-close-ease: ease-out;
 
   /* Success check (10-success-check) */
-  --check-opacity-dur: 500ms;
-  --check-rotate-dur: 500ms;
-  --check-rotate-from: 80deg;
-  --check-bob-dur: 500ms;
-  --check-y-amount: 40px;
-  --check-blur-dur: 500ms;
-  --check-blur-from: 10px;
-  --check-path-dur: 500ms;
-  --check-path-delay: 80ms;
+  --check-opacity-dur: 300ms;
+  --check-rotate-dur: 300ms;
+  --check-rotate-from: 20deg;
+  --check-bob-dur: 300ms;
+  --check-y-amount: 8px;
+  --check-blur-dur: 300ms;
+  --check-blur-from: 4px;
+  --check-path-dur: 280ms;
+  --check-path-delay: 60ms;
   --check-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --check-ease-opacity: cubic-bezier(0.22, 1, 0.36, 1);
   --check-ease-rotate: cubic-bezier(0.22, 1, 0.36, 1);
@@ -372,6 +372,61 @@ body {
     var(--press-hover-in);
 }
 
+/* Interactive KPI summary links on /dashboard */
+.kpi-card-link {
+  border: 2.5px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-md);
+  transition:
+    transform var(--press-release) var(--press-ease),
+    border-color var(--press-release) var(--press-ease),
+    background-color var(--press-release) var(--press-ease),
+    box-shadow var(--press-release) var(--press-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kpi-card-link:hover:not(:disabled):not([aria-disabled="true"]) {
+    box-shadow: var(--shadow-sticker-lg);
+    transform: translate(-1px, -2px);
+    transition-duration:
+      var(--press-hover-in), var(--press-hover-in), var(--press-hover-in),
+      var(--press-hover-in);
+  }
+}
+
+.kpi-card-link:not(:disabled):not([aria-disabled="true"]):active {
+  box-shadow: 1px 1px 0px var(--ink-black);
+  transform: translate(2px, 2px) scale(var(--press-scale));
+  transition-duration:
+    var(--press-dur), var(--press-dur), var(--press-dur), var(--press-dur);
+}
+
+.kpi-subcard-link {
+  border: 2px solid var(--ink-black);
+  box-shadow: var(--shadow-sticker-sm);
+  transition:
+    transform var(--press-release) var(--press-ease),
+    border-color var(--press-release) var(--press-ease),
+    background-color var(--press-release) var(--press-ease),
+    box-shadow var(--press-release) var(--press-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kpi-subcard-link:hover:not(:disabled):not([aria-disabled="true"]) {
+    box-shadow: 3px 3px 0px var(--ink-black);
+    transform: translate(-1px, -1px);
+    transition-duration:
+      var(--press-hover-in), var(--press-hover-in), var(--press-hover-in),
+      var(--press-hover-in);
+  }
+}
+
+.kpi-subcard-link:not(:disabled):not([aria-disabled="true"]):active {
+  box-shadow: 0px 0px 0px var(--ink-black);
+  transform: translate(1px, 1px) scale(var(--press-scale));
+  transition-duration:
+    var(--press-dur), var(--press-dur), var(--press-dur), var(--press-dur);
+}
+
 /* Comic sticker text stroke for hero headings on dark textured backgrounds */
 .text-sticker-outline {
   -webkit-text-stroke: 2px var(--ink-black);
@@ -541,14 +596,20 @@ body {
 
 /* 10: Success check */
 .t-success-check {
-  display: inline-block;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
   opacity: 0;
   transform-origin: center;
 }
 
 .t-success-check svg {
   display: block;
+  flex-shrink: 0;
   overflow: visible;
+  transform-origin: center;
 }
 
 .t-success-check svg path {
@@ -1037,6 +1098,12 @@ body {
   .sticker-btn,
   .sticker-btn:hover,
   .sticker-btn:active,
+  .kpi-card-link,
+  .kpi-card-link:hover,
+  .kpi-card-link:active,
+  .kpi-subcard-link,
+  .kpi-subcard-link:hover,
+  .kpi-subcard-link:active,
   .voice-wave-bar {
     transform: none;
     scale: none;
