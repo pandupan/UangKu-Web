@@ -1,134 +1,167 @@
-# UangKU
+<div align="center">
+  <img src="src/app/icon.svg" alt="Ikon UangKU" width="84" height="84" />
+  <h1>UangKU</h1>
+  <p>
+    <strong>Catat keuangan pribadi dan pasangan semudah ngobrol.</strong><br />
+    Cukup rekam suara, foto struk belanja, atau ketik singkat dalam Bahasa Indonesia (termasuk bahasa daerah).<br />
+    Semua dalam Rupiah (IDR), tanpa perlu menghubungkan rekening bank.
+  </p>
 
-**UangKU** adalah aplikasi web pencatatan keuangan pribadi dan pasangan berbahasa Indonesia (mata uang **IDR / Rupiah** bilangan bulat tanpa desimal, 100% manual dan catatan suara tanpa perlu hubungkan rekening bank).
+  <p>
+    <a href="https://uangku-web.uangku-pandupan.workers.dev">
+      <strong>Coba Aplikasi Live</strong>
+    </a>
+    &nbsp;&middot;&nbsp;
+    <a href="#tampilan-fitur">Lihat Fitur</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#pengembangan-lokal">Panduan Developer</a>
+  </p>
 
-## Fitur Utama (v2)
+  <p>
+    <img src="docs/screenshots/01-landing.png" alt="Tampilan Utama UangKU" width="100%" />
+  </p>
+</div>
 
-- **Catatan Suara Tanpa Ribet**: Rekam suara singkat atau ketik kalimat sehari-hari Bahasa Indonesia (mendukung beberapa transaksi sekaligus serta mode _Bayar Masing-Masing_ pasangan), lalu cek dan ubah semua rincian di **Kartu Konfirmasi** sebelum disimpan (tidak pernah auto-save).
-- **Multi-Dompet, Ikon Merek & Investasi**: Tunai, Bank (`BCA`, `Mandiri`, `BRI`, `BNI`, `BSI`, `Jago`, `SeaBank`, dll.), E-Wallet (`GoPay`, `OVO`, `DANA`, `ShopeePay`, `LinkAja`), **Sekuritas / Investasi** (`Bibit`, `Stockbit`, `Ajaib`, `Bareksa`, `Pluang`, `IPOT`), Dompet Bersama, hingga unggah foto ikon kustom sendiri.
-- **Arus Kas, Kalender & Anggaran**: Transfer antar Dompet tanpa hitung ganda, pemilih tanggal kalender Bahasa Indonesia (_Hari ini_, _Kemarin_, atau tanggal lampau), serta batas Anggaran bulanan per Kategori.
-- **Hutang & Piutang (ADR 0005)**: Piutang mengurangi Dompet saat dicatat dan menambah saat `Lunas`; Hutang tidak mengubah Dompet saat dicatat dan mengurangi saat `Lunas`.
-- **Ruang Pasangan Hybrid**: Menu `Pasangan` otomatis tersembunyi saat dipakai sendiri (tersedia di bagian bawah Beranda & Pengaturan). Saat berpasangan, dukung **Bayar Masing-Masing (`EACH_PAYS`)** yang langsung memotong dompet kedua pihak tanpa hutang, **Patungan Talangan** 50/50 atau porsi kustom dengan **Konfirmasi Pelunasan** dua arah + foto bukti, serta **Arsip Ruang Pasangan** baca-saja saat Unpair.
-- **Ekspor Data & Rekap Email Otomatis**: Unduh riwayat transaksi **Per Bulan**, **Per Periode**, atau **Keseluruhan** dalam format **CSV (UTF-8 BOM untuk Excel / Google Sheets)** maupun **JSON**, plus kirim & jadwalkan **Rekap Mingguan & Bulanan** ke email melalui Resend + Cloudflare Cron Triggers.
-- **Autentikasi Google OAuth & Pemulihan Akun**: Daftar/masuk lewat Email atau Google OAuth, hubungkan akun Google dari halaman Pengaturan, verifikasi email, dan lupa kata sandi.
+---
 
-## Design & Documentation
+## Kenapa UangKU?
 
-- **Stitch Canvas**: [UangKU Design Project](https://stitch.google.com/projects/317733438965334402)
-- **Design System**: [DESIGN.md](DESIGN.md)
-- **Product Requirements**: [docs/PRD.md](docs/PRD.md)
-- **Domain Glossary**: [GLOSSARY.md](GLOSSARY.md)
-- **Architecture Decision Records**: [docs/adr/](docs/adr/)
+Banyak aplikasi keuangan terasa ribet karena mengharuskan input panjang atau menghubungkan akun bank. **UangKU** dibuat agar mencatat uang harian terasa ringan, cepat, dan aman untuk dipakai sendiri, bareng pasangan, maupun saat berurusan hutang-piutang dengan teman.
 
-## Tech Stack
+- **Tanpa hubungkan rekening bank** (privasi tetap di tangan Anda).
+- **100% Rupiah bulat** (tanpa angka desimal yang membingungkan).
+- **Cek dulu sebelum tersimpan**: setiap catatan suara maupun foto struk selalu tampil sebagai draf yang bisa Anda ubah dulu.
+- **Gratis dipakai di desktop maupun HP.**
 
-| Layer                      | Technology                                                                                                                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework                  | Next.js App Router on **vinext** (`@vinext/cloudflare`, Vite 8)                                                                                             |
-| Runtime & Package Manager  | **Bun** + Cloudflare Workers (`workerd`, `nodejs_compat`, custom `worker/index.ts` for `fetch` + `scheduled`)                                               |
-| Database                   | **Cloudflare D1** (`uangku-db`) + **Prisma v7 (`7.10.1`)** (`@prisma/adapter-d1`)                                                                           |
-| Object Storage             | **Cloudflare R2** (`uangku-storage` via `STORAGE` binding) with automatic D1 `FileAttachment` fallback                                                      |
-| Auth                       | **Better Auth** (Email/Password, Google OAuth + account linking, email verification, password reset)                                                        |
-| Voice Pipeline             | **Cloudflare Workers AI** (`@cf/openai/whisper-large-v3-turbo`, ephemeral in-memory) + **Gemini 2.5 Flash** (`@google/genai`)                               |
-| Transactional Email & Cron | **Resend** REST API (Cloudflare Email Service ready) + Cloudflare Cron Triggers (`0 12 * * SUN` weekly, `0 1 1 * *` monthly)                                |
-| UI & Motion                | **Tailwind CSS v4**, custom Pelesir sticker primitives (`StickerSelect`, `StickerDatePicker`, `FloatingFab`, `WalletIcon`), `transitions-dev` motion tokens |
-| Code Quality & Testing     | **Ultracite (Biome)**, **TypeScript**, **Bun Test**, **Playwright E2E**                                                                                     |
+---
 
-## Local Development
+## Tampilan Fitur
 
-1. **Install dependencies**:
+### 1. Beranda Interaktif & Ringkasan Jelas
+Lihat total saldo pribadi, arus kas harian, komposisi pengeluaran per kategori, hingga sisa hutang dan piutang dalam satu layar. Setiap kartu (**Pemasukan**, **Pengeluaran**, **Piutang**, **Hutang**) bisa langsung diklik untuk membuka daftar transaksi yang sudah terfilter otomatis.
 
-   ```bash
-   bun install
-   ```
+<p align="center">
+  <img src="docs/screenshots/02-dashboard.png" alt="Beranda UangKU dengan kartu ringkasan dan grafik" width="100%" />
+</p>
 
-2. **Create `.dev.vars` from `.env.example`** and fill in your credentials (`GOOGLE_AI_STUDIO_API_KEY`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`):
+---
 
-   ```bash
-   cp .env.example .dev.vars
-   ```
+### 2. Catat Pakai Suara (Paham Bahasa Daerah & Slang)
+Ucapkan transaksi sehari-hari secara santai, misalnya *"Bima nyilih 50rb pakai BCA"* atau *"wingi tuku sego pecel limolas ewu nggo gopei"*. Anda juga bisa langsung **menambah dompet dan kategori baru lewat suara**, serta otomatis menautkan nama teman yang sudah terhubung untuk hutang-piutang dua arah.
 
-3. **Configure Google OAuth Authorized Redirect URIs** in Google Cloud Console:
-   - Local dev: `http://localhost:3000/api/auth/callback/google` (or `http://localhost:5173/api/auth/callback/google`)
-   - Production: `https://uangku-web.uangku-pandupan.workers.dev/api/auth/callback/google`
+Permintaan di luar topik keuangan (seperti meminta resep kue atau tulisan bebas) otomatis ditolak dengan ramah agar tetap fokus pada catatan uang Anda.
 
-4. **Generate Prisma client & apply local Cloudflare D1 migrations**:
+<p align="center">
+  <img src="docs/screenshots/03-voice-note.png" alt="Catat Pakai Suara dengan tautan otomatis nama teman" width="100%" />
+</p>
 
-   ```bash
-   bun run db:generate
-   bun run db:migrate:local
-   ```
+---
 
-5. **Start the local development server** (`vinext` + local `workerd` / Miniflare):
+### 3. Foto Struk Jadi Draf Otomatis
+Cukup foto struk belanja atau pilih dari galeri. Nominal total, nama toko, metode bayar, dan kategorinya langsung terbaca menjadi draf transaksi. **Foto struk tidak disimpan di server** dan hanya dipakai sebentar untuk membaca rincian.
 
-   ```bash
-   bun run dev
-   ```
+<p align="center">
+  <img src="docs/screenshots/04-receipt-scan.png" alt="Foto Struk otomatis menjadi draf transaksi" width="100%" />
+</p>
 
-   _(To run on port `3000`, pass `bun run dev -- --port 3000 --strictPort`.)_
+---
 
-## Testing & Quality Checks
+### 4. Multi-Dompet, Anggaran, Transaksi Berulang & Kategori
+Pisahkan uang **Tunai**, rekening **Bank** (`BCA`, `Mandiri`, `BRI`, `BNI`, `BSI`, `Jago`, `SeaBank`, dll.), **E-Wallet** (`GoPay`, `OVO`, `DANA`, `ShopeePay`), akun **Sekuritas** (`Bibit`, `Stockbit`, `Ajaib`), hingga **Dompet Bersama**. Pasang batas anggaran bulanan, jadwalkan tagihan atau gaji **Transaksi Berulang**, dan kelola semua kategori (termasuk menghapus kategori bawaan dengan konfirmasi aman).
 
+<p align="center">
+  <img src="docs/screenshots/05-wallets-recurring.png" alt="Halaman Dompet, Anggaran, Transaksi Berulang, dan Kategori" width="100%" />
+</p>
+
+---
+
+### 5. Teman, QR Berbagi & Hutang-Piutang 2 Arah
+Tambahkan teman lewat **kode 8 karakter** atau **scan QR** langsung dari kamera maupun foto. Saat hutang atau piutang ditandai sudah dibayar oleh satu pihak, pihak lain menerima banner konfirmasi terima sehingga saldo kedua dompet selalu sinkron dan adil.
+
+<p align="center">
+  <img src="docs/screenshots/06-friends-qr.png" alt="Halaman Teman dengan QR berbagi dan kode teman" width="100%" />
+</p>
+
+---
+
+### 6. Ruang Pasangan yang Transparan
+Menu **Pasangan** otomatis tersembunyi saat Anda memakai UangKU sendiri. Begitu terhubung dengan pasangan, Anda dapat melihat total uang bersama, memakai mode **Bayar Masing-Masing** (saldo berdua langsung terpotong tanpa hutang), atau **Patungan** 50/50 dan porsi kustom lengkap dengan konfirmasi pelunasan dua arah.
+
+<p align="center">
+  <img src="docs/screenshots/07-couple.png" alt="Ruang Pasangan dengan konfirmasi pelunasan dua arah" width="100%" />
+</p>
+
+---
+
+### 7. Laporan PDF, CSV, JSON & Tampilan Nyaman di HP
+Unduh laporan keuangan rapi (**Per Bulan**, **Per Periode**, atau **Keseluruhan**) untuk data pribadi, pasangan, maupun gabungan. Tersedia juga pengingat rekap mingguan dan bulanan ke email, serta tombol **Urungkan** saat Anda tidak sengaja menghapus transaksi.
+
+<table>
+  <tr>
+    <td width="64%" valign="top">
+      <img src="docs/screenshots/08-export-pdf.png" alt="Unduh laporan PDF, CSV, dan JSON" width="100%" />
+      <p align="center"><sub>Ekspor laporan PDF, CSV, dan JSON kapan saja</sub></p>
+    </td>
+    <td width="36%" valign="top">
+      <img src="docs/screenshots/09-mobile.png" alt="Tampilan seluler UangKU" width="100%" />
+      <p align="center"><sub>Nyaman digunakan di layar HP</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Ringkasan Keamanan & Kenyamanan
+- Login email/kata sandi dan **Google OAuth**, verifikasi email, dan pemulihan kata sandi.
+- File unggahan (avatar, bukti pelunasan, ikon dompet kustom) terproteksi per pemilik dan pihak terkait.
+- Perlindungan pembatasan permintaan otomatis pada fitur suara, foto struk, email rekap, dan autentikasi.
+- Data ekspor CSV terlindung dari injeksi formula spreadsheet, dan seluruh respons finansial memakai header keamanan modern tanpa cache publik.
+
+---
+
+<details id="pengembangan-lokal">
+<summary><strong>Panduan Developer & Teknologi (Klik untuk membuka)</strong></summary>
+
+### Tech Stack
+| Layer | Teknologi |
+| --- | --- |
+| Framework | Next.js App Router di atas **vinext** (`@vinext/cloudflare`, Vite 8) |
+| Runtime | **Bun** + **Cloudflare Workers** (Smart Placement, Cron Triggers, Native Rate Limiting) |
+| Database | **Cloudflare D1** (`uangku-db`) + **Prisma v7 (`7.10.1`)** (`@prisma/adapter-d1`) |
+| Storage | **Cloudflare R2** (`uangku-storage`) dengan fallback D1 |
+| Autentikasi | **Better Auth** (Email/Password, Google OAuth, `cookieCache`, `rateLimit`) |
+| Suara & Foto | **Cloudflare Workers AI** (Whisper) + **Google Gemini** (`v1beta` fallback chain) |
+| Email & Laporan | **Resend** (`noreply@uangku.pandupangestu.my.id`), **`pdf-lib`**, **`uqr`**, **`jsqr`** |
+| UI & Kualitas | **Tailwind CSS v4**, **Ultracite (Biome)**, **TypeScript**, **Bun Test**, **Playwright** |
+
+### Menjalankan Secara Lokal
 ```bash
-bun test              # Unit tests (accounting invariants, EACH_PAYS, export, email/cron, voice pipeline)
-bun run test:e2e      # Comprehensive Playwright E2E suite (Desktop 1440x900 & Mobile 390x844)
-bun run lint          # Ultracite / Biome lint & format check
-bun run typecheck     # Strict TypeScript check (tsc --noEmit)
-bun run build         # Production RSC + SSR + Client + Cron Worker bundle
+bun install
+cp .env.example .dev.vars
+bun run db:generate
+bun run db:migrate:local
+bun run dev
 ```
 
-> First-time Playwright setup: `bunx playwright install chromium`.
+### Pengujian
+```bash
+bun test src          # Unit test
+bun run typecheck     # TypeScript strict check
+bun run lint          # Ultracite / Biome
+bun run test:e2e      # Playwright E2E
+bun run build         # Production build
+```
 
-## Deploying to Cloudflare Workers
+### Dokumentasi Tambahan
+- [DESIGN.md](DESIGN.md) (Sistem desain Pelesir)
+- [GLOSSARY.md](GLOSSARY.md) (Glosarium domain)
+- [docs/PRD.md](docs/PRD.md) (Spesifikasi produk)
+- [docs/adr/](docs/adr/) (Catatan keputusan arsitektur)
+- [docs/email-setup.md](docs/email-setup.md) (Pengaturan email Resend & domain)
+- [docs/research/friends-feature-roadmap.md](docs/research/friends-feature-roadmap.md) (Roadmap fitur Teman)
 
-1. **Authenticate with Cloudflare**:
+</details>
 
-   ```bash
-   bunx wrangler login
-   ```
-
-2. **Ensure Cloudflare R2 bucket `uangku-storage` exists** (referenced by `wrangler.jsonc` `STORAGE` binding):
-
-   ```bash
-   bunx wrangler r2 bucket create uangku-storage
-   ```
-
-3. **Apply D1 migrations to the remote database** (`0001_init.sql` & `0002_v2_features.sql`):
-
-   ```bash
-   bun run db:migrate:remote
-   ```
-
-4. **Upload production Worker secrets** (never commit `.dev.vars`; ensure `BETTER_AUTH_URL` points to `https://uangku-web.uangku-pandupan.workers.dev`):
-
-   ```bash
-   bunx wrangler secret put GOOGLE_AI_STUDIO_API_KEY
-   bunx wrangler secret put BETTER_AUTH_SECRET
-   bunx wrangler secret put BETTER_AUTH_URL
-   bunx wrangler secret put GOOGLE_CLIENT_ID
-   bunx wrangler secret put GOOGLE_CLIENT_SECRET
-   bunx wrangler secret put RESEND_API_KEY
-   bunx wrangler secret put EMAIL_FROM
-   ```
-
-5. **Build and deploy the Worker** (includes R2 `uangku-storage`, D1 `uangku-db`, Workers AI, and Cron Triggers `0 12 * * SUN` & `0 1 1 * *`):
-
-   ```bash
-   bun run build
-   bunx wrangler deploy
-   ```
-
-6. **Verify live deployment health**:
-
-   `GET https://uangku-web.uangku-pandupan.workers.dev/api/health` returns `bindings: { db: true, ai: true, storage: true }`.
-
-## Demo / Test Accounts (Live Deployment)
-
-The live deployment is seeded with 2 realistic **unpaired** accounts so you can test personal finance, couple pairing, _Bayar Masing-Masing_ (`EACH_PAYS`), and Patungan end-to-end:
-
-| Account | Name         | Email              | Seeded Wallets                                                      | Status   |
-| ------- | ------------ | ------------------ | ------------------------------------------------------------------- | -------- |
-| Akun 1  | Andi Pratama | `andi@uangku.test` | `Tunai`, `BCA` (Bank), `GoPay` (E-Wallet), `Bibit` (Sekuritas)      | Unpaired |
-| Akun 2  | Sari Dewi    | `sari@uangku.test` | `Tunai`, `Mandiri` (Bank), `OVO` (E-Wallet), `Stockbit` (Sekuritas) | Unpaired |
-
-_(Demo password for both test accounts is `Uangku123!`.)_
+<p align="center">
+  <sub>Dibuat dengan hati-hati untuk pengelolaan keuangan harian yang tenang &amp; rapi. &middot; <a href="https://uangku-web.uangku-pandupan.workers.dev">uangku-web.uangku-pandupan.workers.dev</a></sub>
+</p>
