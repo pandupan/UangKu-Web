@@ -3,6 +3,11 @@ import { z } from "zod";
 import { getPartnerWalletsForCouple } from "@/lib/api-helpers";
 import { getSessionFromRequest } from "@/lib/auth";
 import { createPrismaClient } from "@/lib/prisma";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  withPrivateNoStore,
+} from "@/lib/rate-limit";
 import type {
   VoiceCategoryContext,
   VoicePartnerContext,
@@ -13,6 +18,9 @@ import {
   MAX_TRANSCRIPT_LENGTH,
   VoicePipelineError,
 } from "@/lib/voice";
+
+const VOICE_CATEGORIZE_LIMIT = 25;
+const VOICE_CATEGORIZE_WINDOW_MS = 60_000;
 
 const categorizeRequestSchema = z.object({
   transcript: z
@@ -36,9 +44,23 @@ const categorizeRequestSchema = z.object({
 export async function POST(request: Request): Promise<Response> {
   const session = await getSessionFromRequest(request);
   if (!session?.user) {
-    return Response.json(
-      { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
-      { status: 401 }
+    return withPrivateNoStore(
+      Response.json(
+        { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
+        { status: 401 }
+      )
+    );
+  }
+
+  const rate = await checkRateLimit({
+    key: `voice:categorize:${session.user.id}`,
+    limit: VOICE_CATEGORIZE_LIMIT,
+    windowMs: VOICE_CATEGORIZE_WINDOW_MS,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(
+      rate.retryAfterSec,
+      "Terlalu banyak permintaan catat suara dalam satu menit. Tunggu sebentar ya."
     );
   }
 
@@ -46,14 +68,18 @@ export async function POST(request: Request): Promise<Response> {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ error: "Body JSON tidak valid." }, { status: 400 });
+    return withPrivateNoStore(
+      Response.json({ error: "Body JSON tidak valid." }, { status: 400 })
+    );
   }
 
   const parsedBody = categorizeRequestSchema.safeParse(body);
   if (!parsedBody.success) {
     const firstIssue =
       parsedBody.error.issues[0]?.message ?? "Input transkrip tidak valid.";
-    return Response.json({ error: firstIssue }, { status: 400 });
+    return withPrivateNoStore(
+      Response.json({ error: firstIssue }, { status: 400 })
+    );
   }
 
   const userId = session.user.id;
@@ -205,21 +231,25 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
 
-    return Response.json(result, { status: 200 });
+    return withPrivateNoStore(Response.json(result, { status: 200 }));
   } catch (error) {
     if (error instanceof VoicePipelineError) {
-      return Response.json(
-        { error: error.message, code: error.code },
-        { status: error.status }
+      return withPrivateNoStore(
+        Response.json(
+          { error: error.message, code: error.code },
+          { status: error.status }
+        )
       );
     }
 
-    return Response.json(
-      {
-        error:
-          "Gagal memproses kategorisasi catatan suara. Silakan coba lagi beberapa saat.",
-      },
-      { status: 500 }
+    return withPrivateNoStore(
+      Response.json(
+        {
+          error:
+            "Gagal memproses kategorisasi catatan suara. Silakan coba lagi beberapa saat.",
+        },
+        { status: 500 }
+      )
     );
   }
 }

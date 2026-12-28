@@ -3,6 +3,11 @@ import { getPartnerWalletsForCouple, withTimingJson } from "@/lib/api-helpers";
 import { getSessionFromRequest } from "@/lib/auth";
 import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  verifyImageMagicBytes,
+} from "@/lib/rate-limit";
 import type {
   VoiceCategoryContext,
   VoicePartnerContext,
@@ -13,6 +18,57 @@ import {
   VoicePipelineError,
   validateReceiptImageUpload,
 } from "@/lib/voice";
+
+const RECEIPT_SCAN_LIMIT = 15;
+const RECEIPT_SCAN_WINDOW_MS = 60_000;
+
+function validateReceiptFormImage(formData: FormData):
+  | {
+      clientDate: string | undefined;
+      imageEntry: Blob;
+      mimeType: string;
+      ok: true;
+    }
+  | { code?: string; error: string; ok: false; status: number } {
+  const imageEntry = formData.get("image");
+  if (!(imageEntry instanceof Blob)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Field 'image' wajib berisi berkas foto struk.",
+    };
+  }
+
+  const rawClientDate = formData.get("clientDate");
+  const clientDate =
+    typeof rawClientDate === "string" && rawClientDate.trim().length > 0
+      ? rawClientDate.trim().slice(0, 32)
+      : undefined;
+
+  const fileName =
+    "name" in imageEntry && typeof imageEntry.name === "string"
+      ? imageEntry.name
+      : undefined;
+
+  try {
+    const mimeType = validateReceiptImageUpload({
+      contentType: imageEntry.type,
+      fileName,
+      size: imageEntry.size,
+    });
+    return { ok: true, imageEntry, clientDate, mimeType };
+  } catch (error) {
+    if (error instanceof VoicePipelineError) {
+      return {
+        ok: false,
+        status: error.status,
+        error: error.message,
+        code: error.code,
+      };
+    }
+    return { ok: false, status: 400, error: "Berkas foto tidak valid." };
+  }
+}
 
 /**
  * Ephemeral Receipt Photo OCR -> Structured Transaction Drafts.
@@ -38,6 +94,21 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const rate = await checkRateLimit({
+    key: `receipt:scan:${session.user.id}`,
+    limit: RECEIPT_SCAN_LIMIT,
+    windowMs: RECEIPT_SCAN_WINDOW_MS,
+  });
+  if (!rate.allowed) {
+    stopTotal();
+    return timing.apply(
+      rateLimitResponse(
+        rate.retryAfterSec,
+        "Terlalu banyak pemindaian struk dalam satu menit. Tunggu sebentar ya."
+      )
+    );
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -53,47 +124,18 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const imageEntry = formData.get("image");
-  if (!(imageEntry instanceof Blob)) {
+  const validated = validateReceiptFormImage(formData);
+  if (!validated.ok) {
     stopTotal();
     return withTimingJson(
-      { error: "Field 'image' wajib berisi berkas foto struk." },
+      validated.code
+        ? { error: validated.error, code: validated.code }
+        : { error: validated.error },
       timing,
-      { status: 400 }
+      { status: validated.status }
     );
   }
-
-  const rawClientDate = formData.get("clientDate");
-  const clientDate =
-    typeof rawClientDate === "string" && rawClientDate.trim().length > 0
-      ? rawClientDate.trim().slice(0, 32)
-      : undefined;
-
-  const fileName =
-    "name" in imageEntry && typeof imageEntry.name === "string"
-      ? imageEntry.name
-      : undefined;
-
-  let mimeType: string;
-  try {
-    mimeType = validateReceiptImageUpload({
-      contentType: imageEntry.type,
-      fileName,
-      size: imageEntry.size,
-    });
-  } catch (error) {
-    stopTotal();
-    if (error instanceof VoicePipelineError) {
-      return withTimingJson(
-        { error: error.message, code: error.code },
-        timing,
-        { status: error.status }
-      );
-    }
-    return withTimingJson({ error: "Berkas foto tidak valid." }, timing, {
-      status: 400,
-    });
-  }
+  const { clientDate, imageEntry, mimeType } = validated;
 
   const userId = session.user.id;
   const prisma = createPrismaClient(env.DB);
@@ -241,11 +283,26 @@ export async function POST(request: Request): Promise<Response> {
       kind: c.kind,
     }));
 
+    const imageBytes = new Uint8Array(imageBuffer);
+    const { detectedMime, valid } = verifyImageMagicBytes(imageBytes, mimeType);
+    if (!(valid && detectedMime)) {
+      stopTotal();
+      return withTimingJson(
+        {
+          error:
+            "Isi foto struk bukan gambar yang valid. Gunakan JPG, PNG, WebP, atau HEIC.",
+          code: "INVALID_RECEIPT_MAGIC_BYTES",
+        },
+        timing,
+        { status: 400 }
+      );
+    }
+
     const result = await timing.measure("scan", () =>
       scanReceiptImageWithGemini({
         apiKey: env.GOOGLE_AI_STUDIO_API_KEY,
-        bytes: new Uint8Array(imageBuffer),
-        mimeType,
+        bytes: imageBytes,
+        mimeType: detectedMime,
         context: {
           clientDate,
           wallets: combinedWallets,

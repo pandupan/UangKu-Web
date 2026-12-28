@@ -1,6 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { dispatchScheduledRecaps } from "../src/lib/api-helpers";
 import { createPrismaClient } from "../src/lib/prisma";
+import { applySecurityHeaders } from "../src/lib/rate-limit";
 import { materializeDueRecurringTransactions } from "../src/lib/recurring";
 
 const MONTHLY_RECAP_CRON = "0 1 1 * *";
@@ -8,12 +9,13 @@ const FALLBACK_APP_ORIGIN = "https://uangku-web.workers.dev";
 
 export default {
   ...handler,
-  fetch(
+  async fetch(
     request: Request,
     env: Cloudflare.Env,
     ctx: ExecutionContext
   ): Promise<Response> {
-    return handler.fetch(request, env, ctx);
+    const response = await handler.fetch(request, env, ctx);
+    return applySecurityHeaders(response);
   },
   async scheduled(
     controller: ScheduledController,

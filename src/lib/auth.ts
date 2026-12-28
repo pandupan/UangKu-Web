@@ -206,6 +206,30 @@ export function createAuth(
         strategy: "compact",
       },
     },
+    rateLimit: {
+      enabled: true,
+      storage: "memory",
+      window: 60,
+      max: 60,
+      customRules: {
+        "/get-session": {
+          window: 60,
+          max: 300,
+        },
+        "/sign-in/email": {
+          window: 10,
+          max: 5,
+        },
+        "/sign-up/email": {
+          window: 60,
+          max: 5,
+        },
+        "/request-password-reset": {
+          window: 60,
+          max: 3,
+        },
+      },
+    },
     ...(socialProviders ? { socialProviders } : {}),
     account: {
       accountLinking: {

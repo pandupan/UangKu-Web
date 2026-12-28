@@ -1,12 +1,20 @@
 import { env } from "cloudflare:workers";
 import { getSessionFromRequest } from "@/lib/auth";
 import {
+  checkRateLimit,
+  rateLimitResponse,
+  withPrivateNoStore,
+} from "@/lib/rate-limit";
+import {
   STT_UNAVAILABLE_CODE,
   STT_UNAVAILABLE_MESSAGE,
   transcribeAudioWithWorkersAI,
   VoicePipelineError,
   validateAudioUpload,
 } from "@/lib/voice";
+
+const VOICE_TRANSCRIBE_LIMIT = 20;
+const VOICE_TRANSCRIBE_WINDOW_MS = 60_000;
 
 /**
  * Stage 1: Ephemeral Speech-to-Text via Cloudflare Workers AI Whisper.
@@ -18,9 +26,23 @@ import {
 export async function POST(request: Request): Promise<Response> {
   const session = await getSessionFromRequest(request);
   if (!session?.user) {
-    return Response.json(
-      { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
-      { status: 401 }
+    return withPrivateNoStore(
+      Response.json(
+        { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
+        { status: 401 }
+      )
+    );
+  }
+
+  const rate = await checkRateLimit({
+    key: `voice:transcribe:${session.user.id}`,
+    limit: VOICE_TRANSCRIBE_LIMIT,
+    windowMs: VOICE_TRANSCRIBE_WINDOW_MS,
+  });
+  if (!rate.allowed) {
+    return rateLimitResponse(
+      rate.retryAfterSec,
+      "Terlalu banyak rekaman suara dalam satu menit. Tunggu sebentar ya."
     );
   }
 
@@ -28,20 +50,24 @@ export async function POST(request: Request): Promise<Response> {
   try {
     formData = await request.formData();
   } catch {
-    return Response.json(
-      {
-        error:
-          "Permintaan tidak valid. Kirim berkas audio menggunakan multipart/form-data dengan field 'audio'.",
-      },
-      { status: 400 }
+    return withPrivateNoStore(
+      Response.json(
+        {
+          error:
+            "Permintaan tidak valid. Kirim berkas audio menggunakan multipart/form-data dengan field 'audio'.",
+        },
+        { status: 400 }
+      )
     );
   }
 
   const audioEntry = formData.get("audio");
   if (!(audioEntry instanceof Blob)) {
-    return Response.json(
-      { error: "Field 'audio' wajib berisi berkas rekaman suara." },
-      { status: 400 }
+    return withPrivateNoStore(
+      Response.json(
+        { error: "Field 'audio' wajib berisi berkas rekaman suara." },
+        { status: 400 }
+      )
     );
   }
 
@@ -58,24 +84,27 @@ export async function POST(request: Request): Promise<Response> {
     });
   } catch (error) {
     if (error instanceof VoicePipelineError) {
-      return Response.json(
-        { error: error.message, code: error.code },
-        { status: error.status }
+      return withPrivateNoStore(
+        Response.json(
+          { error: error.message, code: error.code },
+          { status: error.status }
+        )
       );
     }
-    return Response.json(
-      { error: "Berkas audio tidak valid." },
-      { status: 400 }
+    return withPrivateNoStore(
+      Response.json({ error: "Berkas audio tidak valid." }, { status: 400 })
     );
   }
 
   if (!env.AI) {
-    return Response.json(
-      {
-        error: STT_UNAVAILABLE_MESSAGE,
-        code: STT_UNAVAILABLE_CODE,
-      },
-      { status: 503 }
+    return withPrivateNoStore(
+      Response.json(
+        {
+          error: STT_UNAVAILABLE_MESSAGE,
+          code: STT_UNAVAILABLE_CODE,
+        },
+        { status: 503 }
+      )
     );
   }
 
@@ -88,24 +117,28 @@ export async function POST(request: Request): Promise<Response> {
       language: "id",
     });
 
-    return Response.json(result, { status: 200 });
+    return withPrivateNoStore(Response.json(result, { status: 200 }));
   } catch (error) {
     if (error instanceof VoicePipelineError) {
-      return Response.json(
-        {
-          error: error.message,
-          code: error.code,
-        },
-        { status: error.status }
+      return withPrivateNoStore(
+        Response.json(
+          {
+            error: error.message,
+            code: error.code,
+          },
+          { status: error.status }
+        )
       );
     }
 
-    return Response.json(
-      {
-        error: STT_UNAVAILABLE_MESSAGE,
-        code: STT_UNAVAILABLE_CODE,
-      },
-      { status: 503 }
+    return withPrivateNoStore(
+      Response.json(
+        {
+          error: STT_UNAVAILABLE_MESSAGE,
+          code: STT_UNAVAILABLE_CODE,
+        },
+        { status: 503 }
+      )
     );
   }
 }
