@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import type { SplitModeValue } from "@/lib/accounting";
 import {
   calculateCreationDeltas,
-  calculateFullReversalDeltas,
   calculatePatunganSplit,
   invertWalletDeltas,
   mergeWalletDeltas,
@@ -11,6 +10,7 @@ import {
   ApiError,
   applyWalletDeltasInD1,
   assertWalletUsableByUser,
+  calculateRecordReversalDeltas,
   findPairedPartnerTransaction,
   getUserActiveCoupleSpace,
   handleApiError,
@@ -20,6 +20,7 @@ import {
   resolvePartnerWalletForEachPays,
   serializeTransaction,
   TRANSACTION_INCLUDE,
+  toTransactionUndoSnapshot,
   withTimingJson,
 } from "@/lib/api-helpers";
 import type { UpdateTransactionInput } from "@/lib/api-types";
@@ -546,13 +547,16 @@ export async function DELETE(
     if (
       splitChildren.length === 0 &&
       (existing.type === "DEBT" || existing.type === "RECEIVABLE") &&
-      existing.counterpartyUserId &&
-      existing.coupleSpaceId
+      (existing.counterpartyUserId || existing.linkedTransactionId)
     ) {
       const paired = await timing.measure("db_paired", () =>
         findPairedPartnerTransaction(prisma, existing)
       );
-      if (paired && paired.id !== existing.id) {
+      if (
+        paired &&
+        paired.id !== existing.id &&
+        !toDelete.some((record) => record.id === paired.id)
+      ) {
         const pairedRow = await prisma.transaction.findUnique({
           where: { id: paired.id },
           include: { coupleSpace: true },
@@ -563,9 +567,13 @@ export async function DELETE(
       }
     }
 
+    const undoSnapshot = toDelete.map((record) =>
+      toTransactionUndoSnapshot(record)
+    );
+
     const allReversalDeltas = mergeWalletDeltas(
       toDelete.flatMap((record) =>
-        calculateFullReversalDeltas({
+        calculateRecordReversalDeltas({
           userId: record.userId,
           walletId: record.walletId,
           targetWalletId: record.targetWalletId,
@@ -597,6 +605,7 @@ export async function DELETE(
         deleted: true,
         id,
         deletedIds: toDelete.map((record) => record.id),
+        undoSnapshot,
       },
       timing
     );

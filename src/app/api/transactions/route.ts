@@ -527,6 +527,84 @@ async function createDirectPartnerDebtOrReceivable(
   return { transactions: [updatedPrimary, mirrored], deltas };
 }
 
+async function createDirectFriendDebtOrReceivable(
+  ctx: CreateExecutionContext,
+  item: CreateTransactionInput,
+  date: Date,
+  categoryId: string | null,
+  friend: { id: string; name: string }
+): Promise<SingleCreateResult> {
+  const { prisma, user, activeSpace } = ctx;
+
+  if (item.type === "RECEIVABLE") {
+    if (!item.walletId) {
+      throw new ApiError(400, "Dompet pemberi wajib dipilih untuk Piutang.");
+    }
+    await assertWalletUsableByUser(
+      prisma,
+      item.walletId,
+      user.id,
+      activeSpace?.id ?? null
+    );
+  }
+
+  // Compute deltas BEFORE linking so standalone RECEIVABLE deducts the lender's wallet.
+  const deltas = calculateCreationDeltas({
+    userId: user.id,
+    walletId: item.type === "RECEIVABLE" ? item.walletId : null,
+    type: item.type,
+    amount: item.amount,
+    counterpartyUserId: friend.id,
+  });
+
+  const primary = await prisma.transaction.create({
+    data: {
+      userId: user.id,
+      walletId: item.type === "RECEIVABLE" ? (item.walletId ?? null) : null,
+      categoryId,
+      coupleSpaceId: null,
+      type: item.type,
+      amount: item.amount,
+      description: item.description,
+      date,
+      receiptKey: item.receiptKey ?? null,
+      isCoupleShared: false,
+      counterpartyUserId: friend.id,
+      counterpartyName: friend.name,
+      debtStatus: "UNPAID",
+    },
+    include: TRANSACTION_INCLUDE,
+  });
+
+  // Mirrored friend row starts with ZERO wallet delta until confirmed settlement.
+  const mirroredType = item.type === "RECEIVABLE" ? "DEBT" : "RECEIVABLE";
+  const mirrored = await prisma.transaction.create({
+    data: {
+      userId: friend.id,
+      coupleSpaceId: null,
+      type: mirroredType,
+      amount: item.amount,
+      description: item.description,
+      date,
+      receiptKey: item.receiptKey ?? null,
+      isCoupleShared: false,
+      counterpartyUserId: user.id,
+      counterpartyName: user.name,
+      debtStatus: "UNPAID",
+      linkedTransactionId: primary.id,
+    },
+    include: TRANSACTION_INCLUDE,
+  });
+
+  const updatedPrimary = await prisma.transaction.update({
+    where: { id: primary.id },
+    data: { linkedTransactionId: mirrored.id },
+    include: TRANSACTION_INCLUDE,
+  });
+
+  return { transactions: [updatedPrimary, mirrored], deltas };
+}
+
 function buildStandardTxData(params: {
   activeSpaceId: string | null;
   categoryId: string | null;
@@ -661,6 +739,27 @@ async function executeSingleCreate(
 
   if (isPartnerLoan) {
     return createDirectPartnerDebtOrReceivable(ctx, item, date, categoryId);
+  }
+
+  const isFriendLoan =
+    (item.type === "DEBT" || item.type === "RECEIVABLE") &&
+    Boolean(item.counterpartyUserId);
+
+  if (isFriendLoan) {
+    const friend = await resolveFriendCounterparty(
+      ctx.prisma,
+      ctx.user.id,
+      item.counterpartyUserId
+    );
+    if (friend) {
+      return createDirectFriendDebtOrReceivable(
+        ctx,
+        item,
+        date,
+        categoryId,
+        friend
+      );
+    }
   }
 
   return createStandardTransaction(ctx, item, date, categoryId);

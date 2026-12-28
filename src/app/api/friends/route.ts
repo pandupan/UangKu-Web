@@ -4,8 +4,12 @@ import {
   computeFriendBalances,
   ensureUserFriendCode,
   handleApiError,
+  PARTNER_WALLET_SAFE_SELECT,
   PUBLIC_FRIEND_SELECT,
+  PUBLIC_USER_SELECT,
   requireSession,
+  serializeTransaction,
+  TRANSACTION_INCLUDE,
   withTimingJson,
 } from "@/lib/api-helpers";
 import { ServerTiming } from "@/lib/perf";
@@ -108,35 +112,54 @@ export async function GET(request: Request): Promise<Response> {
       return withTimingJson(lookupPayload, timing);
     }
 
-    const [myFriendCode, friendships, unsettledRows] = await timing.measure(
-      "db",
-      () =>
-        Promise.all([
-          ensureUserFriendCode(env.DB, user.id),
-          prisma.friendship.findMany({
-            where: {
-              OR: [{ userId: user.id }, { friendUserId: user.id }],
-            },
-            include: {
-              user: { select: PUBLIC_FRIEND_SELECT },
-              friendUser: { select: PUBLIC_FRIEND_SELECT },
-            },
-            orderBy: { updatedAt: "desc" },
-          }),
-          prisma.transaction.findMany({
-            where: {
-              userId: user.id,
-              type: { in: ["DEBT", "RECEIVABLE"] },
-              debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
-              counterpartyUserId: { not: null },
-            },
-            select: {
-              type: true,
-              amount: true,
-              counterpartyUserId: true,
-            },
-          }),
-        ])
+    const [
+      myFriendCode,
+      friendships,
+      userUnsettledRows,
+      pendingCounterpartyRows,
+    ] = await timing.measure("db", () =>
+      Promise.all([
+        ensureUserFriendCode(env.DB, user.id),
+        prisma.friendship.findMany({
+          where: {
+            OR: [{ userId: user.id }, { friendUserId: user.id }],
+          },
+          include: {
+            user: { select: PUBLIC_FRIEND_SELECT },
+            friendUser: { select: PUBLIC_FRIEND_SELECT },
+          },
+          orderBy: { updatedAt: "desc" },
+        }),
+        prisma.transaction.findMany({
+          where: {
+            userId: user.id,
+            type: { in: ["DEBT", "RECEIVABLE"] },
+            debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
+            counterpartyUserId: { not: null },
+          },
+          include: TRANSACTION_INCLUDE,
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+        }),
+        prisma.transaction.findMany({
+          where: {
+            coupleSpaceId: null,
+            counterpartyUserId: user.id,
+            userId: { not: user.id },
+            type: { in: ["DEBT", "RECEIVABLE"] },
+            debtStatus: "PENDING_CONFIRMATION",
+          },
+          include: {
+            wallet: { select: PARTNER_WALLET_SAFE_SELECT },
+            targetWallet: { select: PARTNER_WALLET_SAFE_SELECT },
+            partnerWallet: { select: PARTNER_WALLET_SAFE_SELECT },
+            settlementWallet: { select: PARTNER_WALLET_SAFE_SELECT },
+            category: true,
+            user: { select: PUBLIC_USER_SELECT },
+            counterpartyUser: { select: PUBLIC_USER_SELECT },
+          },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+        }),
+      ])
     );
 
     const acceptedRows = friendships.filter((row) => row.status === "ACCEPTED");
@@ -144,9 +167,38 @@ export async function GET(request: Request): Promise<Response> {
       row.userId === user.id ? row.friendUser : row.user
     );
     const balances = computeFriendBalances(
-      unsettledRows,
+      userUnsettledRows,
       friendUsers.map((friend) => friend.id)
     );
+
+    const friendOnlyUnsettled = userUnsettledRows.filter(
+      (tx) => tx.coupleSpaceId === null
+    );
+    const unsettledDebts = friendOnlyUnsettled.map((tx) =>
+      serializeTransaction(tx)
+    );
+
+    const ownPending = friendOnlyUnsettled.filter(
+      (tx) => tx.debtStatus === "PENDING_CONFIRMATION"
+    );
+    const coveredIds = new Set(ownPending.map((tx) => tx.id));
+    const coveredLinks = new Set(
+      ownPending.flatMap((tx) =>
+        tx.linkedTransactionId ? [tx.linkedTransactionId] : []
+      )
+    );
+    const extraCounterpartyPending = pendingCounterpartyRows.filter(
+      (tx) =>
+        !(
+          coveredIds.has(tx.id) ||
+          coveredLinks.has(tx.id) ||
+          (tx.linkedTransactionId && coveredIds.has(tx.linkedTransactionId))
+        )
+    );
+    const pendingConfirmations = [
+      ...ownPending.map((tx) => serializeTransaction(tx)),
+      ...extraCounterpartyPending.map((tx) => serializeTransaction(tx)),
+    ];
 
     const friends = acceptedRows.map((row) => {
       const other = row.userId === user.id ? row.friendUser : row.user;
@@ -189,6 +241,8 @@ export async function GET(request: Request): Promise<Response> {
         friends,
         incomingRequests,
         outgoingRequests,
+        pendingConfirmations,
+        unsettledDebts,
       },
       timing
     );

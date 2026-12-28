@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const MONTH_PARAM_REGEX = /^\d{4}-(?:0[1-9]|1[0-2])$/u;
+export const DATE_ONLY_PARAM_REGEX = /^\d{4}-\d{2}-\d{2}$/u;
 export const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u;
 
 export const walletTypeSchema = z.enum([
@@ -23,6 +24,12 @@ export const debtStatusSchema = z.enum([
   "UNPAID",
   "PENDING_CONFIRMATION",
   "SETTLED",
+]);
+export const recurringFrequencySchema = z.enum(["DAILY", "WEEKLY", "MONTHLY"]);
+export const recurringTransactionTypeSchema = z.enum([
+  "INCOME",
+  "EXPENSE",
+  "TRANSFER",
 ]);
 
 export const updateProfileSchema = z
@@ -192,6 +199,107 @@ export const friendActionSchema = z.object({
   action: z.enum(["ACCEPT", "REJECT"]),
 });
 
+export const createRecurringSchema = z
+  .object({
+    type: recurringTransactionTypeSchema,
+    amount: z
+      .number()
+      .int("Nominal harus bilangan bulat IDR.")
+      .positive("Nominal harus lebih dari Rp 0."),
+    description: z
+      .string()
+      .trim()
+      .min(1, "Deskripsi transaksi berulang wajib diisi.")
+      .max(240, "Deskripsi maksimal 240 karakter."),
+    walletId: z.string().trim().min(1, "Dompet wajib dipilih."),
+    targetWalletId: z.string().trim().min(1).nullable().optional(),
+    categoryId: z.string().trim().min(1).nullable().optional(),
+    frequency: recurringFrequencySchema,
+    dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+    startDate: z
+      .string()
+      .trim()
+      .regex(DATE_ONLY_PARAM_REGEX, "Format tanggal mulai harus YYYY-MM-DD.")
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === "TRANSFER") {
+      if (!data.targetWalletId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Dompet tujuan wajib dipilih untuk Transfer berulang.",
+          path: ["targetWalletId"],
+        });
+      } else if (data.targetWalletId === data.walletId) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Dompet asal dan Dompet tujuan tidak boleh sama.",
+          path: ["targetWalletId"],
+        });
+      }
+    }
+  });
+
+export const updateRecurringSchema = z
+  .object({
+    type: recurringTransactionTypeSchema.optional(),
+    amount: z.number().int().positive().optional(),
+    description: z.string().trim().min(1).max(240).optional(),
+    walletId: z.string().trim().min(1).nullable().optional(),
+    targetWalletId: z.string().trim().min(1).nullable().optional(),
+    categoryId: z.string().trim().min(1).nullable().optional(),
+    frequency: recurringFrequencySchema.optional(),
+    dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+    nextRunDate: z
+      .string()
+      .trim()
+      .regex(
+        DATE_ONLY_PARAM_REGEX,
+        "Format tanggal berikutnya harus YYYY-MM-DD."
+      )
+      .optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Minimal satu kolom transaksi berulang harus diubah.",
+  });
+
+export const transactionUndoSnapshotSchema = z.object({
+  id: z.string().trim().min(1),
+  userId: z.string().trim().min(1),
+  walletId: z.string().trim().min(1).nullable().optional(),
+  targetWalletId: z.string().trim().min(1).nullable().optional(),
+  partnerWalletId: z.string().trim().min(1).nullable().optional(),
+  categoryId: z.string().trim().min(1).nullable().optional(),
+  coupleSpaceId: z.string().trim().min(1).nullable().optional(),
+  type: transactionTypeSchema,
+  amount: z.number().int().positive(),
+  description: z.string().trim().min(1).max(240),
+  date: z.string().trim().min(1),
+  receiptKey: z.string().trim().min(1).max(300).nullable().optional(),
+  isCoupleShared: z.boolean().default(false),
+  splitMode: splitModeSchema.nullable().optional(),
+  payerShareAmount: z.number().int().nonnegative().nullable().optional(),
+  partnerShareAmount: z.number().int().nonnegative().nullable().optional(),
+  counterpartyName: z.string().trim().max(100).nullable().optional(),
+  counterpartyUserId: z.string().trim().min(1).nullable().optional(),
+  debtStatus: debtStatusSchema.nullable().optional(),
+  linkedTransactionId: z.string().trim().min(1).nullable().optional(),
+  settlementWalletId: z.string().trim().min(1).nullable().optional(),
+  settlementProofKey: z.string().trim().min(1).max(300).nullable().optional(),
+  settledAt: z.string().trim().min(1).nullable().optional(),
+});
+
+export const restoreTransactionSchema = z.object({
+  snapshot: z
+    .array(transactionUndoSnapshotSchema)
+    .min(1, "Snapshot transaksi tidak boleh kosong.")
+    .max(10, "Maksimal 10 transaksi dapat dipulihkan sekaligus."),
+});
+
 export type CreateTransactionInput = z.infer<
   typeof createTransactionItemSchema
 >;
@@ -199,3 +307,9 @@ export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;
 export type SettleTransactionInput = z.infer<typeof settleTransactionSchema>;
 export type FriendRequestInput = z.infer<typeof friendRequestSchema>;
 export type FriendActionInput = z.infer<typeof friendActionSchema>;
+export type CreateRecurringInput = z.infer<typeof createRecurringSchema>;
+export type UpdateRecurringInput = z.infer<typeof updateRecurringSchema>;
+export type TransactionUndoSnapshot = z.infer<
+  typeof transactionUndoSnapshotSchema
+>;
+export type RestoreTransactionInput = z.infer<typeof restoreTransactionSchema>;

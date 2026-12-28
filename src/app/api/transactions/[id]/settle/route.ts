@@ -91,12 +91,22 @@ async function handleSettleExternal(params: {
     throw new ApiError(400, "Dompet pelunasan wajib dipilih.");
   }
 
-  await timing.measure("db_wallet", () =>
-    assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId)
+  const [, paired] = await timing.measure("db_check", () =>
+    Promise.all([
+      assertWalletUsableByUser(prisma, walletId, userId, activeSpaceId),
+      findPairedPartnerTransaction(prisma, tx),
+    ])
   );
 
-  // Standalone friend debts (no coupleSpaceId / linkedTransactionId) settle one-way.
-  const isStandaloneOneWay = !(tx.coupleSpaceId || tx.linkedTransactionId);
+  // Only allow one-way external settlement when there is NO paired counterpart
+  // (true external non-friend debt, legacy unlinked row, or detached after unpair).
+  if (paired && tx.coupleSpace?.status !== "ARCHIVED") {
+    throw new ApiError(
+      400,
+      "Pelunasan transaksi yang terhubung dua arah wajib melalui Konfirmasi Pelunasan (Tandai Sudah Bayar & Konfirmasi Terima)."
+    );
+  }
+
   const deltas = calculateOneWaySettlementDeltas(
     {
       type: tx.type,
@@ -106,9 +116,7 @@ async function handleSettleExternal(params: {
     },
     walletId,
     {
-      coupleSpaceStatus: isStandaloneOneWay
-        ? "ARCHIVED"
-        : (tx.coupleSpace?.status ?? null),
+      coupleSpaceStatus: "ARCHIVED",
     }
   );
 

@@ -22,6 +22,7 @@ import {
 import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
+import { materializeDueRecurringTransactions } from "@/lib/recurring";
 
 type ActiveSpaceItem = NonNullable<
   Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
@@ -309,6 +310,14 @@ export async function GET(request: Request): Promise<Response> {
     );
 
     const prisma = createPrismaClient(env.DB);
+    await timing.measure("db_recurring", () =>
+      materializeDueRecurringTransactions({
+        db: env.DB,
+        prisma,
+        userId: user.id,
+      })
+    );
+
     const personalTxScope = {
       OR: [
         { userId: user.id },

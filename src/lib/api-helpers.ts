@@ -1,11 +1,18 @@
 import { ZodError } from "zod";
-import type { SplitModeValue, WalletDelta, WalletSnapshot } from "./accounting";
+import type {
+  SplitModeValue,
+  TransactionAccountingInput,
+  WalletDelta,
+  WalletSnapshot,
+} from "./accounting";
 import {
   calculateCoupleDashboardSummary,
+  calculateFullReversalDeltas,
   calculatePatunganSplit,
   formatIDR,
   mergeWalletDeltas,
 } from "./accounting";
+import type { TransactionUndoSnapshot } from "./api-types";
 import { MONTH_PARAM_REGEX } from "./api-types";
 import type {
   EmailResultCode,
@@ -636,9 +643,123 @@ export async function assertWalletUsableByUser(
 }
 
 /**
- * Finds the mirrored partner DEBT <-> RECEIVABLE transaction for two-way
- * Konfirmasi Pelunasan (supports both Patungan split children and direct
- * partner-to-partner loans).
+ * Checks whether two users have an ACCEPTED friendship in either direction.
+ */
+export async function isAcceptedFriendship(
+  prisma: AppPrismaClient,
+  userA: string,
+  userB: string
+): Promise<boolean> {
+  if (!(userA && userB) || userA === userB) {
+    return false;
+  }
+
+  const friendship = await prisma.friendship.findFirst({
+    where: {
+      status: "ACCEPTED",
+      OR: [
+        { userId: userA, friendUserId: userB },
+        { userId: userB, friendUserId: userA },
+      ],
+    },
+    select: { id: true },
+  });
+
+  return Boolean(friendship);
+}
+
+/**
+ * Serializes a Prisma transaction row into an exact snapshot payload for
+ * idempotent undo/restore via `POST /api/transactions/restore`.
+ */
+export function toTransactionUndoSnapshot(record: {
+  amount: number;
+  categoryId: string | null;
+  counterpartyName: string | null;
+  counterpartyUserId: string | null;
+  coupleSpaceId: string | null;
+  date: Date | string;
+  debtStatus: "UNPAID" | "PENDING_CONFIRMATION" | "SETTLED" | null;
+  description: string;
+  id: string;
+  isCoupleShared: boolean;
+  linkedTransactionId: string | null;
+  partnerShareAmount: number | null;
+  partnerWalletId: string | null;
+  payerShareAmount: number | null;
+  receiptKey: string | null;
+  settledAt: Date | string | null;
+  settlementProofKey: string | null;
+  settlementWalletId: string | null;
+  splitMode: SplitModeValue | null;
+  targetWalletId: string | null;
+  type: "INCOME" | "EXPENSE" | "TRANSFER" | "DEBT" | "RECEIVABLE";
+  userId: string;
+  walletId: string | null;
+}): TransactionUndoSnapshot {
+  const isoDate =
+    record.date instanceof Date
+      ? record.date.toISOString()
+      : new Date(record.date).toISOString();
+  let isoSettledAt: string | null = null;
+  if (record.settledAt) {
+    isoSettledAt =
+      record.settledAt instanceof Date
+        ? record.settledAt.toISOString()
+        : new Date(record.settledAt).toISOString();
+  }
+
+  return {
+    id: record.id,
+    userId: record.userId,
+    walletId: record.walletId,
+    targetWalletId: record.targetWalletId,
+    partnerWalletId: record.partnerWalletId,
+    categoryId: record.categoryId,
+    coupleSpaceId: record.coupleSpaceId,
+    type: record.type,
+    amount: record.amount,
+    description: record.description,
+    date: isoDate,
+    receiptKey: record.receiptKey,
+    isCoupleShared: record.isCoupleShared,
+    splitMode: record.splitMode,
+    payerShareAmount: record.payerShareAmount,
+    partnerShareAmount: record.partnerShareAmount,
+    counterpartyName: record.counterpartyName,
+    counterpartyUserId: record.counterpartyUserId,
+    debtStatus: record.debtStatus,
+    linkedTransactionId: record.linkedTransactionId,
+    settlementWalletId: record.settlementWalletId,
+    settlementProofKey: record.settlementProofKey,
+    settledAt: isoSettledAt,
+  };
+}
+
+/**
+ * Computes reversal wallet deltas for a stored transaction row.
+ * Direct couple/friend RECEIVABLE rows store both `walletId` (the lender's
+ * funded wallet) and `linkedTransactionId` (the mirrored DEBT row), so we
+ * clear `linkedTransactionId` only when computing their wallet reversal
+ * (Patungan-derived and mirrored RECEIVABLE rows keep `walletId: null`).
+ */
+export function calculateRecordReversalDeltas(
+  record: TransactionAccountingInput
+): WalletDelta[] {
+  const isDirectFundedReceivable =
+    record.type === "RECEIVABLE" &&
+    Boolean(record.walletId) &&
+    Boolean(record.linkedTransactionId);
+
+  return calculateFullReversalDeltas(
+    isDirectFundedReceivable ? { ...record, linkedTransactionId: null } : record
+  );
+}
+
+/**
+ * Finds the mirrored partner/friend DEBT <-> RECEIVABLE transaction for two-way
+ * Konfirmasi Pelunasan (supports Patungan split children, direct couple loans,
+ * and accepted Friend loans even when `coupleSpaceId === null`).
  */
 export async function findPairedPartnerTransaction(
   prisma: AppPrismaClient,
@@ -650,13 +771,24 @@ export async function findPairedPartnerTransaction(
     userId: string;
   }
 ) {
+  if (tx.type !== "DEBT" && tx.type !== "RECEIVABLE") {
+    return null;
+  }
+  if (!(tx.linkedTransactionId || tx.counterpartyUserId)) {
+    return null;
+  }
+
   const oppositeType = tx.type === "DEBT" ? "RECEIVABLE" : "DEBT";
+  const counterpartyFilter = tx.counterpartyUserId
+    ? { userId: tx.counterpartyUserId }
+    : {};
 
   if (tx.linkedTransactionId) {
     const directMatch = await prisma.transaction.findFirst({
       where: {
         id: tx.linkedTransactionId,
         type: oppositeType,
+        ...counterpartyFilter,
       },
       include: TRANSACTION_INCLUDE,
     });
@@ -669,7 +801,7 @@ export async function findPairedPartnerTransaction(
         linkedTransactionId: tx.linkedTransactionId,
         type: oppositeType,
         id: { not: tx.id },
-        ...(tx.counterpartyUserId ? { userId: tx.counterpartyUserId } : {}),
+        ...counterpartyFilter,
       },
       include: TRANSACTION_INCLUDE,
     });
@@ -682,6 +814,7 @@ export async function findPairedPartnerTransaction(
     where: {
       linkedTransactionId: tx.id,
       type: oppositeType,
+      ...counterpartyFilter,
     },
     include: TRANSACTION_INCLUDE,
   });

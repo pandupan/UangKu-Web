@@ -6,6 +6,7 @@ import {
   buildCoupleLeaveStatements,
   buildExportCsv,
   buildExportJsonPayload,
+  calculateRecordReversalDeltas,
   computeFriendBalances,
   dispatchScheduledRecaps,
   escapeCsvCell,
@@ -13,25 +14,30 @@ import {
   formatNetDebtText,
   getCurrentMonthWIB,
   handleApiError,
+  isAcceptedFriendship,
   normalizeUploadFolder,
   parseExportQuery,
   parseMonthRange,
   parseTransactionDate,
   resolveRecapWindow,
   serializeTransaction,
+  toTransactionUndoSnapshot,
   withTimingJson,
 } from "../api-helpers";
 import {
   createCategorySchema,
   createCoupleSpaceSchema,
+  createRecurringSchema,
   createTransactionsPayloadSchema,
   createWalletSchema,
   friendActionSchema,
   friendRequestSchema,
   joinCoupleSpaceSchema,
+  restoreTransactionSchema,
   sendRecapSchema,
   settleTransactionSchema,
   updateProfileSchema,
+  updateRecurringSchema,
   upsertBudgetSchema,
 } from "../api-types";
 import {
@@ -1039,5 +1045,303 @@ describe("Friends, Couple Leave Batch, and Server-Timing (v3)", () => {
     expect(res.headers.get("Server-Timing")).toBe("auth;dur=1.2, db;dur=8.4");
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await res.json()).toEqual({ ok: true });
+  });
+});
+
+describe("Recurring, Undo Restore, and Two-Way Friend Settlement (v4)", () => {
+  test("validates createRecurringSchema and updateRecurringSchema", () => {
+    const monthly = createRecurringSchema.parse({
+      type: "INCOME",
+      amount: 7_500_000,
+      description: "Gaji bulanan",
+      walletId: "w_bca",
+      categoryId: "cat_gaji",
+      frequency: "MONTHLY",
+      dayOfMonth: 25,
+      startDate: "2026-12-25",
+    });
+    expect(monthly.frequency).toBe("MONTHLY");
+    expect(monthly.dayOfMonth).toBe(25);
+
+    const transfer = createRecurringSchema.parse({
+      type: "TRANSFER",
+      amount: 500_000,
+      description: "Tabungan rutin",
+      walletId: "w_bca",
+      targetWalletId: "w_bibit",
+      frequency: "WEEKLY",
+      dayOfWeek: 1,
+    });
+    expect(transfer.targetWalletId).toBe("w_bibit");
+
+    expect(() =>
+      createRecurringSchema.parse({
+        type: "TRANSFER",
+        amount: 500_000,
+        description: "Missing target",
+        walletId: "w_bca",
+        frequency: "DAILY",
+      })
+    ).toThrow();
+
+    expect(() =>
+      createRecurringSchema.parse({
+        type: "TRANSFER",
+        amount: 500_000,
+        description: "Same wallet",
+        walletId: "w_bca",
+        targetWalletId: "w_bca",
+        frequency: "DAILY",
+      })
+    ).toThrow();
+
+    expect(() =>
+      createRecurringSchema.parse({
+        type: "EXPENSE",
+        amount: 1000.5,
+        description: "Non integer",
+        walletId: "w_bca",
+        frequency: "DAILY",
+      })
+    ).toThrow();
+
+    expect(() =>
+      createRecurringSchema.parse({
+        type: "EXPENSE",
+        amount: 50_000,
+        description: "Bad day",
+        walletId: "w_bca",
+        frequency: "MONTHLY",
+        dayOfMonth: 32,
+      })
+    ).toThrow();
+
+    expect(() => updateRecurringSchema.parse({})).toThrow();
+    expect(updateRecurringSchema.parse({ isActive: false })).toEqual({
+      isActive: false,
+    });
+  });
+
+  test("validates restoreTransactionSchema bounds and snapshot fields", () => {
+    const validRow = {
+      id: "tx_1",
+      userId: "user_a",
+      walletId: "w_a",
+      targetWalletId: null,
+      partnerWalletId: null,
+      categoryId: "cat_1",
+      coupleSpaceId: null,
+      type: "EXPENSE" as const,
+      amount: 45_000,
+      description: "Makan siang",
+      date: "2026-12-28T12:00:00.000Z",
+      receiptKey: null,
+      isCoupleShared: false,
+      splitMode: "NONE" as const,
+      payerShareAmount: null,
+      partnerShareAmount: null,
+      counterpartyName: null,
+      counterpartyUserId: null,
+      debtStatus: null,
+      linkedTransactionId: null,
+      settlementWalletId: null,
+      settlementProofKey: null,
+      settledAt: null,
+    };
+
+    const parsed = restoreTransactionSchema.parse({ snapshot: [validRow] });
+    expect(parsed.snapshot).toHaveLength(1);
+    expect(parsed.snapshot[0]?.id).toBe("tx_1");
+
+    expect(() => restoreTransactionSchema.parse({ snapshot: [] })).toThrow();
+    expect(() =>
+      restoreTransactionSchema.parse({
+        snapshot: Array.from({ length: 11 }, (_, idx) => ({
+          ...validRow,
+          id: `tx_${idx}`,
+        })),
+      })
+    ).toThrow();
+  });
+
+  test("isAcceptedFriendship matches accepted friendships in either direction", async () => {
+    let dbCalls = 0;
+    const mockPrisma = {
+      friendship: {
+        findFirst: (args: {
+          where: {
+            OR: Array<{ friendUserId: string; userId: string }>;
+            status: string;
+          };
+        }) => {
+          dbCalls += 1;
+          expect(args.where.status).toBe("ACCEPTED");
+          const match = args.where.OR.some(
+            (clause) =>
+              (clause.userId === "u_a" && clause.friendUserId === "u_b") ||
+              (clause.userId === "u_b" && clause.friendUserId === "u_a")
+          );
+          return Promise.resolve(match ? { id: "fr_1" } : null);
+        },
+      },
+    } as unknown as AppPrismaClient;
+
+    expect(await isAcceptedFriendship(mockPrisma, "u_a", "u_a")).toBe(false);
+    expect(dbCalls).toBe(0);
+    expect(await isAcceptedFriendship(mockPrisma, "u_a", "u_b")).toBe(true);
+    expect(await isAcceptedFriendship(mockPrisma, "u_b", "u_a")).toBe(true);
+    expect(await isAcceptedFriendship(mockPrisma, "u_a", "u_c")).toBe(false);
+  });
+
+  test("findPairedPartnerTransaction resolves accepted Friend pairs with coupleSpaceId null", async () => {
+    const records = [
+      {
+        id: "tx_friend_rec",
+        type: "RECEIVABLE",
+        userId: "user_a",
+        counterpartyUserId: "user_b",
+        coupleSpaceId: null,
+        linkedTransactionId: "tx_friend_debt",
+      },
+      {
+        id: "tx_friend_debt",
+        type: "DEBT",
+        userId: "user_b",
+        counterpartyUserId: "user_a",
+        coupleSpaceId: null,
+        linkedTransactionId: "tx_friend_rec",
+      },
+      {
+        id: "tx_friend_oneway_parent",
+        type: "DEBT",
+        userId: "user_a",
+        counterpartyUserId: "user_b",
+        coupleSpaceId: null,
+        linkedTransactionId: null,
+      },
+      {
+        id: "tx_friend_oneway_child",
+        type: "RECEIVABLE",
+        userId: "user_b",
+        counterpartyUserId: "user_a",
+        coupleSpaceId: null,
+        linkedTransactionId: "tx_friend_oneway_parent",
+      },
+      {
+        id: "tx_detached",
+        type: "DEBT",
+        userId: "user_a",
+        counterpartyUserId: null,
+        coupleSpaceId: null,
+        linkedTransactionId: null,
+      },
+    ];
+
+    const mockPrisma = {
+      transaction: {
+        findFirst: (args: {
+          where: {
+            id?: string | { not: string };
+            linkedTransactionId?: string;
+            type?: string;
+            userId?: string;
+          };
+        }) => {
+          const found = records.find((row) => {
+            if (args.where.type && row.type !== args.where.type) {
+              return false;
+            }
+            if (args.where.userId && row.userId !== args.where.userId) {
+              return false;
+            }
+            if (typeof args.where.id === "string" && row.id !== args.where.id) {
+              return false;
+            }
+            if (
+              typeof args.where.id === "object" &&
+              args.where.id !== null &&
+              row.id === args.where.id.not
+            ) {
+              return false;
+            }
+            if (
+              args.where.linkedTransactionId &&
+              row.linkedTransactionId !== args.where.linkedTransactionId
+            ) {
+              return false;
+            }
+            return true;
+          });
+          return Promise.resolve(found ?? null);
+        },
+      },
+    } as unknown as AppPrismaClient;
+
+    // Mutual friend link with coupleSpaceId: null
+    expect(
+      (await findPairedPartnerTransaction(mockPrisma, records[1]))?.id
+    ).toBe("tx_friend_rec");
+    expect(
+      (await findPairedPartnerTransaction(mockPrisma, records[0]))?.id
+    ).toBe("tx_friend_debt");
+
+    // One-way link (primary linkedTransactionId: null, counterpart points to primary.id)
+    expect(
+      (await findPairedPartnerTransaction(mockPrisma, records[2]))?.id
+    ).toBe("tx_friend_oneway_child");
+
+    // Detached row returns null cleanly
+    expect(
+      await findPairedPartnerTransaction(mockPrisma, records[4])
+    ).toBeNull();
+  });
+
+  test("calculateRecordReversalDeltas and toTransactionUndoSnapshot preserve direct funded RECEIVABLE math", () => {
+    const fundedFriendReceivable = {
+      id: "tx_rec_1",
+      userId: "user_a",
+      walletId: "w_a",
+      targetWalletId: null,
+      partnerWalletId: null,
+      categoryId: null,
+      coupleSpaceId: null,
+      type: "RECEIVABLE" as const,
+      amount: 50_000,
+      description: "Pinjam Budi",
+      date: new Date("2026-12-28T12:00:00.000Z"),
+      receiptKey: null,
+      isCoupleShared: false,
+      splitMode: null,
+      payerShareAmount: null,
+      partnerShareAmount: null,
+      counterpartyName: "Budi",
+      counterpartyUserId: "user_b",
+      debtStatus: "SETTLED" as const,
+      linkedTransactionId: "tx_debt_1",
+      settlementWalletId: "w_a_in",
+      settlementProofKey: null,
+      settledAt: new Date("2026-12-28T14:00:00.000Z"),
+    };
+
+    const snapshot = toTransactionUndoSnapshot(fundedFriendReceivable);
+    expect(snapshot.date).toBe("2026-12-28T12:00:00.000Z");
+    expect(snapshot.settledAt).toBe("2026-12-28T14:00:00.000Z");
+
+    // Deleting a settled direct funded RECEIVABLE must refund +50k to lender's source wallet
+    // AND revert the +50k settlement deposit (-50k on settlementWalletId).
+    expect(calculateRecordReversalDeltas(fundedFriendReceivable)).toEqual([
+      { walletId: "w_a", delta: 50_000 },
+      { walletId: "w_a_in", delta: -50_000 },
+    ]);
+
+    // Patungan/mirrored RECEIVABLE (walletId: null) still yields zero creation delta.
+    expect(
+      calculateRecordReversalDeltas({
+        ...fundedFriendReceivable,
+        walletId: null,
+        debtStatus: "UNPAID",
+        settlementWalletId: null,
+      })
+    ).toEqual([]);
   });
 });

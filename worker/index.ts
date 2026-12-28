@@ -1,6 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { dispatchScheduledRecaps } from "../src/lib/api-helpers";
 import { createPrismaClient } from "../src/lib/prisma";
+import { materializeDueRecurringTransactions } from "../src/lib/recurring";
 
 const MONTHLY_RECAP_CRON = "0 1 1 * *";
 const FALLBACK_APP_ORIGIN = "https://uangku-web.workers.dev";
@@ -22,6 +23,11 @@ export default {
       controller.cron === MONTHLY_RECAP_CRON ? "monthly" : "weekly";
     const prisma = createPrismaClient(env.DB);
     const appOrigin = env.BETTER_AUTH_URL?.trim() || FALLBACK_APP_ORIGIN;
+
+    await materializeDueRecurringTransactions({
+      db: env.DB,
+      prisma,
+    });
 
     await dispatchScheduledRecaps({
       prisma,
