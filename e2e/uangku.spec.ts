@@ -50,6 +50,7 @@ interface WalletSummary {
 
 interface CategorySummary {
   id: string;
+  isDefault?: boolean;
   kind: string;
   name: string;
 }
@@ -79,6 +80,10 @@ const FORGOT_PASSWORD_URL_REGEX = /\/forgot-password/u;
 const HERO_BRAND_REGEX = /UangKU/u;
 const HERO_TAGLINE_REGEX = /Catat keuangan semudah ngobrol\./iu;
 const ISO_YMD_REGEX = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
+const SEABANK_NAME_REGEX = /seabank/iu;
+const SKINCARE_NAME_REGEX = /skincare/iu;
+const RP_350K_REGEX = /Rp\s*350\.000/u;
+const AMOUNT_150K_REGEX = /150[.,]?000/u;
 const FORBIDDEN_VOICE_JARGON = [
   "whisper",
   "gemini",
@@ -96,6 +101,7 @@ const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
 const QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || "";
 const V3_SCREENSHOT_DIR = process.env.V3_SCREENSHOT_DIR || "";
 const V4_SCREENSHOT_DIR = process.env.V4_SCREENSHOT_DIR || "";
+const V5_SCREENSHOT_DIR = process.env.V5_SCREENSHOT_DIR || "";
 
 function getTodayWibYmd(): string {
   const formatted = new Intl.DateTimeFormat("en-CA", {
@@ -240,6 +246,26 @@ async function captureV4Screenshot(
   await page.waitForTimeout(550);
   await page.screenshot({
     path: path.join(V4_SCREENSHOT_DIR, filename),
+    fullPage,
+  });
+}
+
+async function captureV5Screenshot(
+  page: Page,
+  filename: string,
+  fullPage = false
+): Promise<void> {
+  if (!V5_SCREENSHOT_DIR) {
+    return;
+  }
+  mkdirSync(V5_SCREENSHOT_DIR, { recursive: true });
+  if (fullPage) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(550);
+  await page.screenshot({
+    path: path.join(V5_SCREENSHOT_DIR, filename),
     fullPage,
   });
 }
@@ -3481,6 +3507,276 @@ test.describe
         nativeControls,
         `Native selects/dates: ${JSON.stringify(nativeControls)}`
       ).toEqual([]);
+
+      expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+      expect(
+        tracker.serverErrors,
+        "Unexpected HTTP 5xx responses detected"
+      ).toEqual([]);
+    });
+
+    test("Journey 11: v5 Features — Voice Setup (Wallet + Category + Linked Tx) & Delete Default Category Modal", async () => {
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+      await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+      await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+
+      // 11a. Voice-driven Wallet & Category creation + linked transaction
+      await openFabAction(pageA, "voice");
+      await expect(pageA.getByTestId("voice-modal")).toBeVisible();
+
+      const promptText =
+        "Tambah dompet SeaBank saldo awal 500rb, bikin kategori Skincare warna ungu, terus beli serum 150rb pakai SeaBank kategori Skincare";
+      await pageA.getByTestId("voice-transcript-input").fill(promptText);
+
+      const catPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/voice/categorize") &&
+          res.request().method() === "POST",
+        { timeout: 60_000 }
+      );
+      await pageA.getByTestId("voice-categorize-btn").click();
+      const catRes = await catPromise;
+      expect(catRes.status()).toBe(200);
+      const catJson = (await catRes.json()) as {
+        categoryDrafts?: Array<{
+          color: string;
+          kind: string;
+          name: string;
+          tempId: string;
+        }>;
+        drafts: Array<{
+          amount: number;
+          description: string;
+          newCategoryTempId?: string | null;
+          newWalletTempId?: string | null;
+          walletName?: string | null;
+        }>;
+        summary: string;
+        walletDrafts?: Array<{
+          balance: number;
+          name: string;
+          tempId: string;
+          type: string;
+        }>;
+      };
+      console.log(
+        `V5_VOICE_SETUP_JSON:${JSON.stringify({
+          status: catRes.status(),
+          serverTiming: catRes.headers()["server-timing"] ?? null,
+          walletDrafts: catJson.walletDrafts ?? [],
+          categoryDrafts: catJson.categoryDrafts ?? [],
+          drafts: catJson.drafts,
+          summary: catJson.summary,
+        })}`
+      );
+
+      await expect(
+        pageA.getByTestId("voice-wallet-drafts-section")
+      ).toBeVisible();
+      await expect(
+        pageA.getByTestId("voice-category-drafts-section")
+      ).toBeVisible();
+      await expect(
+        pageA.getByTestId("voice-transaction-drafts-section")
+      ).toBeVisible();
+
+      const walletDraftNameInput = pageA.getByTestId(
+        "voice-wallet-draft-name-0"
+      );
+      await expect(walletDraftNameInput).toHaveValue(SEABANK_NAME_REGEX);
+      const catDraftNameInput = pageA.getByTestId(
+        "voice-category-draft-name-0"
+      );
+      await expect(catDraftNameInput).toHaveValue(SKINCARE_NAME_REGEX);
+
+      const txAmountValue = await pageA
+        .getByTestId("voice-draft-amount-0")
+        .inputValue();
+      expect(txAmountValue).toMatch(AMOUNT_150K_REGEX);
+
+      await assertNoVoiceTechnicalJargon(pageA, "Journey 11 VoiceModal");
+      await assertNoNativeSelectOrDate(pageA, "Journey 11 VoiceModal");
+      await assertNoHorizontalOverflow(pageA, "Journey 11 VoiceModal");
+
+      await pageA
+        .getByTestId("voice-wallet-drafts-section")
+        .scrollIntoViewIfNeeded();
+      await captureV5Screenshot(pageA, "01-voice-setup-drafts.png", false);
+
+      const saveAllBtn = pageA.getByTestId("voice-save-all-btn");
+      await expect(saveAllBtn).toContainText("Simpan Semua (3)");
+
+      const walletCreatePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/wallets") &&
+          res.request().method() === "POST"
+      );
+      const categoryCreatePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/categories") &&
+          res.request().method() === "POST"
+      );
+      const txCreatePromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes("/api/transactions") &&
+          res.request().method() === "POST"
+      );
+
+      await saveAllBtn.click();
+      const [walletCreateRes, categoryCreateRes, txCreateRes] =
+        await Promise.all([
+          walletCreatePromise,
+          categoryCreatePromise,
+          txCreatePromise,
+        ]);
+      expect(walletCreateRes.status()).toBe(201);
+      expect(categoryCreateRes.status()).toBe(201);
+      expect(txCreateRes.status()).toBe(201);
+      await expect(pageA.getByTestId("voice-modal")).toBeHidden();
+
+      // Navigate to /wallets and verify persisted SeaBank wallet (Rp 350.000) & Skincare category
+      await pageA.getByTestId("nav-wallets").click();
+      await expect(pageA.getByTestId("wallets-page")).toBeVisible();
+
+      await expect
+        .poll(async () => {
+          const wallets = await fetchWallets(pageA);
+          const seabank = wallets.find(
+            (w) => SEABANK_NAME_REGEX.test(w.name) && !w.isArchived
+          );
+          return seabank?.balance ?? null;
+        })
+        .toBe(350_000);
+
+      const allWallets = await fetchWallets(pageA);
+      const seabankWallet = allWallets.find(
+        (w) => SEABANK_NAME_REGEX.test(w.name) && !w.isArchived
+      );
+      expect(seabankWallet).toBeDefined();
+      expect(seabankWallet?.balance).toBe(350_000);
+
+      const seabankCard = pageA.locator(
+        `[data-testid="wallet-card-${seabankWallet?.id}"]`
+      );
+      await expect(seabankCard).toBeVisible();
+      await expect(seabankCard).toContainText(SEABANK_NAME_REGEX);
+      await expect(seabankCard).toContainText(RP_350K_REGEX);
+
+      const categoriesAfterVoice = await fetchCategories(pageA);
+      const skincareCat = categoriesAfterVoice.find((c) =>
+        SKINCARE_NAME_REGEX.test(c.name)
+      );
+      expect(skincareCat).toBeDefined();
+      await expect(
+        pageA.getByTestId(`category-delete-btn-${skincareCat?.id}`)
+      ).toBeVisible();
+      await assertNoHorizontalOverflow(
+        pageA,
+        "Journey 11 /wallets after voice setup"
+      );
+
+      // 11b. Delete Default Category with confirmation modal (/wallets)
+      const defaultCat =
+        categoriesAfterVoice.find(
+          (c) => c.kind === "EXPENSE" && c.isDefault && c.name === "Hiburan"
+        ) ??
+        categoriesAfterVoice.find(
+          (c) => c.kind === "EXPENSE" && c.isDefault && c.name === "Kesehatan"
+        ) ??
+        categoriesAfterVoice.find((c) => c.kind === "EXPENSE" && c.isDefault);
+      expect(
+        defaultCat,
+        "Expected at least one default EXPENSE category"
+      ).toBeDefined();
+      expect(defaultCat?.isDefault).toBe(true);
+
+      const targetCatId = defaultCat?.id ?? "";
+      const targetCatName = defaultCat?.name ?? "";
+      const deleteBtn = pageA.getByTestId(`category-delete-btn-${targetCatId}`);
+      await deleteBtn.scrollIntoViewIfNeeded();
+      await expect(deleteBtn).toBeVisible();
+      await expect(deleteBtn).toBeEnabled();
+      await deleteBtn.click();
+
+      const deleteModal = pageA.getByTestId("category-delete-modal");
+      await expect(deleteModal).toBeVisible();
+      await expect(deleteModal).toContainText(targetCatName);
+      await expect(deleteModal).toContainText("Kategori bawaan");
+      await expect(deleteModal).toContainText(
+        "Transaksi dan jadwal berulang dengan kategori ini tetap aman (berubah menjadi Tanpa kategori). Anggaran bulanan untuk kategori ini ikut terhapus."
+      );
+
+      const modalMetrics = await deleteModal.evaluate((el) => {
+        const dialog = el.querySelector<HTMLElement>(".t-modal");
+        const rect = dialog?.getBoundingClientRect();
+        const confirmBtn = el.querySelector<HTMLElement>(
+          '[data-testid="category-delete-confirm-btn"]'
+        );
+        const confirmStyle = confirmBtn ? getComputedStyle(confirmBtn) : null;
+        return {
+          text: el.textContent ?? "",
+          fitsViewport: rect
+            ? rect.left >= 0 &&
+              rect.right <= window.innerWidth &&
+              rect.top >= 0 &&
+              rect.bottom <= window.innerHeight
+            : false,
+          confirmColor: confirmStyle?.color ?? "",
+          confirmBg: confirmStyle?.backgroundColor ?? "",
+        };
+      });
+      expect(modalMetrics.fitsViewport).toBe(true);
+      expect(modalMetrics.confirmColor).toBe("rgb(17, 17, 17)");
+      expect(modalMetrics.text).not.toContain("\u2014");
+
+      await captureV5Screenshot(
+        pageA,
+        "02-delete-default-category-modal.png",
+        false
+      );
+
+      // Escape closes modal WITHOUT deleting
+      await pageA.keyboard.press("Escape");
+      await expect(deleteModal).toBeHidden();
+      await expect(deleteBtn).toBeVisible();
+
+      // Re-open and confirm deletion
+      await deleteBtn.click();
+      await expect(deleteModal).toBeVisible();
+
+      const delCatPromise = pageA.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/categories/${targetCatId}`) &&
+          res.request().method() === "DELETE"
+      );
+      await pageA.getByTestId("category-delete-confirm-btn").click();
+      const delCatRes = await delCatPromise;
+      expect(delCatRes.status()).toBe(200);
+
+      await expect(deleteModal).toBeHidden();
+      await expect(deleteBtn).toHaveCount(0);
+
+      // Reload /wallets and confirm category stays deleted
+      await pageA.reload({ waitUntil: "networkidle" });
+      await expect(pageA.getByTestId("wallets-page")).toBeVisible();
+      await expect(
+        pageA.getByTestId(`category-delete-btn-${targetCatId}`)
+      ).toHaveCount(0);
+
+      const categoriesAfterDelete = await fetchCategories(pageA);
+      expect(categoriesAfterDelete.some((c) => c.id === targetCatId)).toBe(
+        false
+      );
+
+      console.log(
+        `V5_CAT_DELETE_JSON:${JSON.stringify({
+          deletedId: targetCatId,
+          deletedName: targetCatName,
+          wasDefault: true,
+          confirmColor: modalMetrics.confirmColor,
+          confirmBg: modalMetrics.confirmBg,
+        })}`
+      );
 
       expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
       expect(
