@@ -964,12 +964,12 @@ function ExportAndCtaSection({ isLoggedIn }: { isLoggedIn: boolean }) {
             </span>
             <div className="min-w-0">
               <h3 className="font-display text-xl leading-snug font-bold text-balance text-white">
-                Ekspor CSV &amp; JSON kapan saja
+                Ekspor PDF, CSV &amp; JSON kapan saja
               </h3>
               <p className="mt-1.5 text-sm leading-[1.6] text-pretty text-[#C8C3D6]">
                 Unduh riwayat transaksi per bulan, per rentang tanggal, atau
-                keseluruhan ke format CSV untuk Excel dan Google Sheets, atau
-                cadangan JSON.
+                keseluruhan dalam format PDF laporan, CSV untuk Excel dan Google
+                Sheets, atau cadangan JSON.
               </p>
             </div>
           </div>

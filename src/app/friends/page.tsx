@@ -1,22 +1,35 @@
 "use client";
 
 import {
+  BellRing,
   Check,
+  CheckCircle2,
   HandCoins,
+  Image as ImageIcon,
   KeyRound,
   ScanQrCode,
   Search,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   apiFetch,
   buildAbsoluteInviteUrl,
   dispatchUangkuRefresh,
+  formatDateID,
   getFileUrlFromKey,
   useModalEntered,
   useUangkuRefresh,
@@ -27,13 +40,25 @@ import {
   QrCodeCard,
   QrScannerModal,
 } from "@/components/uangku/qr-code";
+import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
+import type { SettleModalMode } from "@/components/uangku/settle-modal";
+import { SettleModal } from "@/components/uangku/settle-modal";
+import type { StickerSelectOption } from "@/components/uangku/sticker-select";
+import { StickerSelect } from "@/components/uangku/sticker-select";
+import {
+  DebtStatusBadge,
+  TransactionTypeBadge,
+} from "@/components/uangku/stickers";
 import type {
   FriendItem,
   FriendLookupResponse,
   FriendRequestItem,
   FriendRequestSubmitResponse,
   FriendsResponse,
+  TransactionItem,
+  WalletItem,
 } from "@/components/uangku/types";
+import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/shimmer-loader";
@@ -60,6 +85,314 @@ function getNetBalanceBadge(netBalance: number): {
     label: "Impas",
     className: "bg-[#8AE8A8] text-[#111111]",
   };
+}
+
+function FriendsPendingConfirmationsBanner({
+  incomingConfirmations,
+  wallets,
+  busyId,
+  onPreviewProof,
+  onConfirm,
+  onReject,
+}: {
+  busyId: string | null;
+  incomingConfirmations: TransactionItem[];
+  onConfirm: (tx: TransactionItem, walletId: string) => void;
+  onPreviewProof: (key: string) => void;
+  onReject: (tx: TransactionItem) => void;
+  wallets: readonly WalletItem[];
+}) {
+  const walletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      wallets.map((w) => ({
+        value: w.id,
+        label: w.name,
+        subtitle: formatIDR(w.balance),
+        icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
+      })),
+    [wallets]
+  );
+
+  const defaultWalletId = wallets[0]?.id ?? "";
+  const [selectedByTx, setSelectedByTx] = useState<Record<string, string>>({});
+
+  if (incomingConfirmations.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby="friends-pending-confirmations-title"
+      className="sticker-card bg-stripe-yellow rounded-3xl p-5 text-[#111111]"
+      data-testid="friends-pending-confirmations-banner"
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] text-white">
+          <BellRing aria-hidden="true" className="h-4 w-4 shrink-0" />
+        </span>
+        <div className="min-w-0">
+          <h2
+            className="font-display text-xl font-bold"
+            id="friends-pending-confirmations-title"
+          >
+            Konfirmasi Pelunasan Teman ({incomingConfirmations.length})
+          </h2>
+          <p className="text-xs font-bold">
+            Temanmu sudah menandai pembayaran. Pilih dompet penerima lalu klik
+            Konfirmasi Terima atau Tolak.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {incomingConfirmations.map((tx) => {
+          const friendName =
+            tx.counterpartyUser?.name ?? tx.counterpartyName ?? "Teman";
+          const pickedWalletId = selectedByTx[tx.id] ?? defaultWalletId;
+          const isBusy = busyId === tx.id;
+
+          return (
+            <div
+              className="sticker-card-sm space-y-3 rounded-2xl bg-white p-4"
+              data-testid={`friends-pending-item-${tx.id}`}
+              key={tx.id}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold break-words text-[#111111]">
+                    {friendName} melunasi:{" "}
+                    <span className="font-display text-lg text-[#E85D26] tabular-nums">
+                      {formatIDR(tx.amount)}
+                    </span>
+                  </p>
+                  <p className="text-xs font-semibold break-words text-[#4E4B5A]">
+                    {tx.description} · {formatDateID(tx.date)}
+                  </p>
+                </div>
+
+                {tx.settlementProofKey ? (
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
+                    onClick={() => {
+                      if (tx.settlementProofKey) {
+                        onPreviewProof(tx.settlementProofKey);
+                      }
+                    }}
+                    type="button"
+                  >
+                    <ImageIcon
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Lihat Bukti</span>
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <label
+                    className="mb-1 block text-xs font-bold text-[#111111]"
+                    htmlFor={`friends-confirm-wallet-${tx.id}`}
+                  >
+                    Dompet Penerima
+                  </label>
+                  <StickerSelect
+                    id={`friends-confirm-wallet-${tx.id}`}
+                    onChange={(walletId) =>
+                      setSelectedByTx((prev) => ({
+                        ...prev,
+                        [tx.id]: walletId,
+                      }))
+                    }
+                    options={walletOptions}
+                    placeholder="Pilih dompet"
+                    triggerTestId={`friends-confirm-wallet-${tx.id}`}
+                    value={pickedWalletId}
+                  />
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full bg-[#E85D26] px-3.5 py-2 text-xs font-extrabold text-[#111111]"
+                    data-testid={`friends-reject-confirm-btn-${tx.id}`}
+                    disabled={isBusy}
+                    onClick={() => onReject(tx)}
+                    type="button"
+                  >
+                    <XCircle
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Tolak</span>
+                  </button>
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                    data-testid={`friends-confirm-receive-btn-${tx.id}`}
+                    disabled={isBusy || !pickedWalletId}
+                    onClick={() => onConfirm(tx, pickedWalletId)}
+                    type="button"
+                  >
+                    {isBusy ? (
+                      <Spinner size={13} />
+                    ) : (
+                      <ShieldCheck
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0"
+                      />
+                    )}
+                    <span>Konfirmasi Terima</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function FriendsUnsettledDebtsSection({
+  unsettledDebts,
+  currentUserId,
+  onSettle,
+}: {
+  currentUserId: string;
+  onSettle: (tx: TransactionItem, mode: SettleModalMode) => void;
+  unsettledDebts: TransactionItem[];
+}) {
+  const ownUnsettled = unsettledDebts.filter(
+    (tx) => tx.userId === currentUserId
+  );
+  if (ownUnsettled.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby="friends-unsettled-title"
+      className="sticker-card rounded-3xl bg-[#222226] p-5"
+      data-testid="friends-unsettled-section"
+    >
+      <div className="mb-3">
+        <h2
+          className="font-display text-xl font-bold text-[#FAF8F4]"
+          id="friends-unsettled-title"
+        >
+          Hutang & Piutang Antar Teman ({ownUnsettled.length})
+        </h2>
+        <p className="text-xs text-[#A8A4B3]">
+          Lunasi hutang atau konfirmasi penerimaan langsung dari sini.
+        </p>
+      </div>
+
+      <div className="space-y-2.5">
+        {ownUnsettled.map((tx) => {
+          const isPaired = Boolean(
+            tx.counterpartyUserId && tx.linkedTransactionId
+          );
+          const canMarkPaid =
+            isPaired && tx.type === "DEBT" && tx.debtStatus === "UNPAID";
+          const canSettleOneWay = !isPaired && tx.debtStatus !== "SETTLED";
+          const canConfirm =
+            isPaired &&
+            tx.type === "RECEIVABLE" &&
+            tx.debtStatus === "PENDING_CONFIRMATION";
+          const counterpartyLabel =
+            tx.counterpartyUser?.name ?? tx.counterpartyName ?? "Teman";
+
+          return (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-4"
+              data-testid={`friends-unsettled-item-${tx.id}`}
+              key={tx.id}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold break-words text-[#FAF8F4]">
+                  {tx.description}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                  <TransactionTypeBadge type={tx.type} />
+                  <DebtStatusBadge status={tx.debtStatus} />
+                  <span className="text-[#A8A4B3]">
+                    · {tx.type === "DEBT" ? "Kepada " : "Dari "}
+                    {counterpartyLabel}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                <span className="font-display text-lg font-bold text-[#FFD54F] tabular-nums">
+                  {formatIDR(tx.amount)}
+                </span>
+
+                {canMarkPaid ? (
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                    data-testid={`friends-mark-paid-btn-${tx.id}`}
+                    onClick={() => onSettle(tx, "MARK_PAID")}
+                    type="button"
+                  >
+                    <CheckCircle2
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Tandai Sudah Bayar</span>
+                  </button>
+                ) : null}
+
+                {canConfirm ? (
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                    data-testid={`friends-debt-confirm-btn-${tx.id}`}
+                    onClick={() => onSettle(tx, "CONFIRM")}
+                    type="button"
+                  >
+                    <ShieldCheck
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Konfirmasi Terima</span>
+                  </button>
+                ) : null}
+
+                {canSettleOneWay ? (
+                  <button
+                    className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                    data-testid={`friends-settle-oneway-btn-${tx.id}`}
+                    onClick={() => onSettle(tx, "SETTLE_EXTERNAL")}
+                    type="button"
+                  >
+                    <CheckCircle2
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>Tandai Lunas</span>
+                  </button>
+                ) : null}
+
+                {isPaired &&
+                tx.type === "DEBT" &&
+                tx.debtStatus === "PENDING_CONFIRMATION" ? (
+                  <span className="rounded-full border border-[#3A3A44] bg-[#24242C] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F]">
+                    Menunggu konfirmasi
+                  </span>
+                ) : null}
+
+                {isPaired &&
+                tx.type === "RECEIVABLE" &&
+                tx.debtStatus === "UNPAID" ? (
+                  <span className="rounded-full border border-[#3A3A44] bg-[#24242C] px-2.5 py-1 text-[11px] font-bold text-[#C8C3D6]">
+                    Menunggu pembayaran
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 function RemoveFriendModal({
@@ -97,12 +430,12 @@ function RemoveFriendModal({
         className={`t-modal sticker-card-lg max-h-[92vh] w-full max-w-md overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
       >
         <div className="bg-stripe-orange border-b-[2.5px] border-[#111111] px-5 py-4 text-white">
-          <h3
+          <h2
             className="font-display text-xl font-bold"
             id="remove-friend-title"
           >
             Hapus Teman?
-          </h3>
+          </h2>
         </div>
         <div className="space-y-4 overflow-y-auto overscroll-contain p-5">
           <p className="text-sm leading-relaxed text-[#E2DFEB]">
@@ -375,13 +708,13 @@ function AddFriendSection({
       {addTab === "code" ? (
         <div className="mt-3 flex justify-end">
           <button
-            className="t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full border-2 border-[#3A3A44] px-3.5 py-1.5 text-xs font-bold text-[#D0CCDC] transition-[border-color,color] duration-150 hover:border-[#8AE8A8] hover:text-[#8AE8A8]"
+            className="t-btn inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border-2 border-[#3A3A44] px-3.5 py-1.5 text-xs font-bold text-[#D0CCDC] transition-[border-color,color] duration-150 hover:border-[#8AE8A8] hover:text-[#8AE8A8]"
             data-testid="friends-scan-qr-btn"
             onClick={onOpenScanner}
             type="button"
           >
             <ScanQrCode aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Scan QR dari Kamera / Foto</span>
+            <span>Buka Kamera / Pilih Foto QR</span>
           </button>
         </div>
       ) : null}
@@ -598,7 +931,9 @@ function FriendCard({
 
 function FriendsPageContent() {
   const searchParams = useSearchParams();
-  const { openTransactionModal, refreshShellMeta } = useUangkuShell();
+  const { user, wallets, openTransactionModal, refreshShellMeta } =
+    useUangkuShell();
+  const currentUserId = user?.id ?? "";
 
   const [data, setData] = useState<FriendsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -617,6 +952,10 @@ function FriendsPageContent() {
   const [sendingRequest, setSendingRequest] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [settleBusyId, setSettleBusyId] = useState<string | null>(null);
+  const [settleTx, setSettleTx] = useState<TransactionItem | null>(null);
+  const [settleMode, setSettleMode] = useState<SettleModalMode>("MARK_PAID");
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<FriendItem | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -815,9 +1154,70 @@ function FriendsPageContent() {
     );
   }
 
+  async function handleConfirmFriendSettlement(
+    tx: TransactionItem,
+    walletId: string
+  ) {
+    if (!walletId) {
+      setError("Pilih dompet penerima terlebih dahulu.");
+      return;
+    }
+    setError(null);
+    setActionMessage(null);
+    setSettleBusyId(tx.id);
+    try {
+      await apiFetch(`/api/transactions/${encodeURIComponent(tx.id)}/settle`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "CONFIRM",
+          walletId,
+        }),
+      });
+      setActionMessage("Pelunasan dikonfirmasi. Saldo dompet diperbarui.");
+      await Promise.all([loadFriends(), refreshShellMeta()]);
+      dispatchUangkuRefresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal mengonfirmasi pelunasan."
+      );
+    } finally {
+      setSettleBusyId(null);
+    }
+  }
+
+  async function handleRejectFriendSettlement(tx: TransactionItem) {
+    setError(null);
+    setActionMessage(null);
+    setSettleBusyId(tx.id);
+    try {
+      await apiFetch(`/api/transactions/${encodeURIComponent(tx.id)}/settle`, {
+        method: "POST",
+        body: JSON.stringify({ action: "REJECT" }),
+      });
+      setActionMessage("Konfirmasi pelunasan ditolak.");
+      await Promise.all([loadFriends(), refreshShellMeta()]);
+      dispatchUangkuRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menolak pelunasan.");
+    } finally {
+      setSettleBusyId(null);
+    }
+  }
+
   const friends = data?.friends ?? [];
   const incomingRequests = data?.incomingRequests ?? [];
   const outgoingRequests = data?.outgoingRequests ?? [];
+  const pendingConfirmations = data?.pendingConfirmations ?? [];
+  const unsettledDebts = data?.unsettledDebts ?? [];
+  const incomingConfirmations = pendingConfirmations.filter(
+    (tx) => tx.type === "RECEIVABLE" && tx.userId === currentUserId
+  );
+  const outgoingConfirmations = pendingConfirmations.filter(
+    (tx) => tx.type === "DEBT" && tx.userId === currentUserId
+  );
+  const myUsableWallets = wallets.filter(
+    (w) => !w.isArchived && (w.userId === currentUserId || w.type === "SHARED")
+  );
   const myCode = data?.myFriendCode ?? "";
   const inviteUrl = buildAbsoluteInviteUrl(
     data?.myInvitePath || `/friends?add=${myCode}`
@@ -845,7 +1245,7 @@ function FriendsPageContent() {
               {friends.length} Teman
             </span>
             {incomingRequests.length > 0 ? (
-              <span className="sticker-card-sm rounded-full bg-[#E85D26] px-3.5 py-1.5 text-xs font-extrabold text-white tabular-nums">
+              <span className="sticker-card-sm rounded-full bg-[#E85D26] px-3.5 py-1.5 text-xs font-extrabold text-[#111111] tabular-nums">
                 {incomingRequests.length} Permintaan Masuk
               </span>
             ) : null}
@@ -880,6 +1280,25 @@ function FriendsPageContent() {
         >
           <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{actionMessage}</span>
+        </div>
+      ) : null}
+
+      <FriendsPendingConfirmationsBanner
+        busyId={settleBusyId}
+        incomingConfirmations={incomingConfirmations}
+        onConfirm={(tx, walletId) =>
+          void handleConfirmFriendSettlement(tx, walletId)
+        }
+        onPreviewProof={(key) => setPreviewKey(key)}
+        onReject={(tx) => void handleRejectFriendSettlement(tx)}
+        wallets={myUsableWallets}
+      />
+
+      {outgoingConfirmations.length > 0 ? (
+        <div className="sticker-card-sm rounded-2xl bg-[#2E2744] px-4 py-3 text-xs font-semibold text-[#EAE4FA]">
+          Kamu punya <strong>{outgoingConfirmations.length}</strong> pelunasan
+          teman yang sedang menunggu <strong>Konfirmasi Terima</strong>. Saldo
+          dompet baru berubah setelah dikonfirmasi.
         </div>
       ) : null}
 
@@ -929,6 +1348,15 @@ function FriendsPageContent() {
           />
         </div>
       </div>
+
+      <FriendsUnsettledDebtsSection
+        currentUserId={currentUserId}
+        onSettle={(tx, mode) => {
+          setSettleMode(mode);
+          setSettleTx(tx);
+        }}
+        unsettledDebts={unsettledDebts}
+      />
 
       <section className="space-y-4">
         <div>
@@ -1001,6 +1429,22 @@ function FriendsPageContent() {
           removing={removing}
         />
       ) : null}
+
+      <SettleModal
+        mode={settleMode}
+        onClose={() => setSettleTx(null)}
+        onSuccess={() => {
+          void Promise.all([loadFriends(), refreshShellMeta()]);
+        }}
+        transaction={settleTx}
+        wallets={myUsableWallets}
+      />
+
+      <ReceiptPreviewModal
+        fileKey={previewKey}
+        onClose={() => setPreviewKey(null)}
+        title="Lampiran Bukti Pelunasan"
+      />
     </div>
   );
 }

@@ -17,7 +17,14 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   apiFetch,
   dispatchUangkuRefresh,
@@ -26,7 +33,6 @@ import {
   uploadImageFile,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
-import { ExportModal } from "@/components/uangku/export-modal";
 import type {
   ProfileResponse,
   RecapResponse,
@@ -38,6 +44,12 @@ import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
 import { authClient, signOut } from "@/lib/auth-client";
 import type { EmailResultCode } from "@/lib/email";
+
+const ExportModal = lazy(() =>
+  import("@/components/uangku/export-modal").then((mod) => ({
+    default: mod.ExportModal,
+  }))
+);
 
 type RecapApiResponse = RecapResponse & {
   code?: EmailResultCode;
@@ -139,11 +151,11 @@ function GoogleLinkingCard({
       data-testid="settings-google-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white">
             <GoogleLogoMark />
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
                 Akun Terhubung
@@ -403,6 +415,7 @@ function SettingsContent() {
   );
   const [recapError, setRecapError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportLoaded, setExportLoaded] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -853,24 +866,27 @@ function SettingsContent() {
 
       {/* Export Data Card */}
       <section className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#222226] p-5">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#8AE8A8] text-[#111111]">
             <Download aria-hidden="true" className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
               Ekspor Data Keuangan
             </h2>
             <p className="text-xs text-[#A8A4B3]">
-              Unduh riwayat transaksi dalam format PDF, CSV, atau JSON per
-              bulan, periode, atau keseluruhan.
+              Unduh riwayat transaksi dalam format PDF, CSV, atau cadangan data
+              lengkap per bulan, periode, atau keseluruhan.
             </p>
           </div>
         </div>
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
           data-testid="open-export-btn"
-          onClick={() => setExportOpen(true)}
+          onClick={() => {
+            setExportLoaded(true);
+            setExportOpen(true);
+          }}
           type="button"
         >
           <Download aria-hidden="true" className="h-3.5 w-3.5" />
@@ -880,11 +896,11 @@ function SettingsContent() {
 
       {/* Friend Code & QR Shortcut Card */}
       <section className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#222226] p-5">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
             <Users aria-hidden="true" className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
               Kode Teman & QR
             </h2>
@@ -904,7 +920,7 @@ function SettingsContent() {
           </div>
         </div>
         <Link
-          className="sticker-btn t-btn inline-flex min-h-10 items-center rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 shrink-0 items-center rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
           data-testid="settings-open-friends-link"
           href="/friends"
         >
@@ -914,11 +930,11 @@ function SettingsContent() {
 
       {/* Couple Space Shortcut Card */}
       <section className="sticker-card bg-topo-navy flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#A78BFA] text-[#111111]">
             <HeartHandshake aria-hidden="true" className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
               Ruang Pasangan
             </h2>
@@ -930,7 +946,7 @@ function SettingsContent() {
           </div>
         </div>
         <Link
-          className="sticker-btn t-btn inline-flex min-h-10 items-center rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 shrink-0 items-center rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
           data-testid="settings-open-couple-link"
           href="/couple"
         >
@@ -940,7 +956,7 @@ function SettingsContent() {
 
       {/* Sign Out Card */}
       <section className="sticker-card flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#222226] p-5">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-display text-lg font-bold text-[#FAF8F4]">
             Keluar dari Akun
           </h2>
@@ -949,7 +965,7 @@ function SettingsContent() {
           </p>
         </div>
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 items-center gap-2 rounded-full bg-[#E85D26] px-5 py-2.5 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-[#E85D26] px-5 py-2.5 text-xs font-extrabold text-[#111111]"
           data-testid="settings-logout-btn"
           disabled={loggingOut}
           onClick={() => void handleLogout()}
@@ -964,12 +980,16 @@ function SettingsContent() {
         </button>
       </section>
 
-      <ExportModal
-        defaultMonth={getCurrentMonthKey()}
-        hasActiveCouple={Boolean(activeCoupleSpace)}
-        onClose={() => setExportOpen(false)}
-        open={exportOpen}
-      />
+      {exportLoaded ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            defaultMonth={getCurrentMonthKey()}
+            hasActiveCouple={Boolean(activeCoupleSpace)}
+            onClose={() => setExportOpen(false)}
+            open={exportOpen}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

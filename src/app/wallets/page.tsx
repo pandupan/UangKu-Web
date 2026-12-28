@@ -9,7 +9,14 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   apiFetch,
   dispatchUangkuRefresh,
@@ -18,8 +25,8 @@ import {
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
-import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
+import { RecurringSection } from "@/components/uangku/recurring-section";
 import { DomainIcon } from "@/components/uangku/stickers";
 import type {
   BudgetItem,
@@ -38,6 +45,12 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
+
+const ExportModal = lazy(() =>
+  import("@/components/uangku/export-modal").then((mod) => ({
+    default: mod.ExportModal,
+  }))
+);
 
 function getBudgetStyle(status: "SAFE" | "WARNING" | "EXCEEDED"): {
   badge: string;
@@ -124,6 +137,7 @@ function WalletsContent() {
   const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportLoaded, setExportLoaded] = useState(false);
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -173,6 +187,14 @@ function WalletsContent() {
   const activeWallets = useMemo(
     () => wallets.filter((w) => !w.isArchived),
     [wallets]
+  );
+
+  const myUsableWallets = useMemo(
+    () =>
+      activeWallets.filter(
+        (w) => w.userId === currentUserId || w.type === "SHARED"
+      ),
+    [activeWallets, currentUserId]
   );
 
   const totalPersonalBalance = useMemo(
@@ -267,9 +289,12 @@ function WalletsContent() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#222226] px-4 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#222226] px-4 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
             data-testid="open-export-btn"
-            onClick={() => setExportOpen(true)}
+            onClick={() => {
+              setExportLoaded(true);
+              setExportOpen(true);
+            }}
             type="button"
           >
             <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -438,7 +463,7 @@ function WalletsContent() {
 
             {/* Dashed '+' Add Wallet Slot */}
             <button
-              className="flex min-h-[190px] flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-[#7F7B8F] bg-[#1C1C22]/70 p-6 text-center transition hover:border-[#FFD54F] hover:bg-[#22222A]"
+              className="t-focus flex min-h-[190px] cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-[#7F7B8F] bg-[#1C1C22]/70 p-6 text-center transition-[border-color,background-color] duration-150 ease-out hover:border-[#FFD54F] hover:bg-[#22222A]"
               data-testid="wallets-dashed-add-slot"
               onClick={() => {
                 setEditingWallet(null);
@@ -522,20 +547,20 @@ function WalletsContent() {
                   key={budget.id}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] text-[#111111]"
                         style={{
                           backgroundColor: budget.category.color || "#FFD54F",
                         }}
                       >
                         <DomainIcon
-                          className="h-4 w-4"
+                          className="h-4 w-4 shrink-0"
                           name={budget.category.icon}
                         />
                       </span>
-                      <div>
-                        <h3 className="font-display text-base font-bold text-[#FAF8F4]">
+                      <div className="min-w-0">
+                        <h3 className="font-display truncate text-base font-bold text-[#FAF8F4]">
                           {budget.category.name}
                         </h3>
                         <span
@@ -546,7 +571,7 @@ function WalletsContent() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         aria-label={`Edit anggaran ${budget.category.name}`}
                         className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
@@ -597,6 +622,13 @@ function WalletsContent() {
         )}
       </section>
 
+      {/* Transaksi Berulang Section */}
+      <RecurringSection
+        categories={categories}
+        onChanged={() => void loadAll()}
+        wallets={myUsableWallets}
+      />
+
       {/* Kelola Kategori Section */}
       <section className="sticker-card rounded-3xl bg-[#222226] p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -639,14 +671,14 @@ function WalletsContent() {
               key={cat.id}
             >
               <span
-                className="h-3 w-3 rounded-full border border-[#111111]"
-                style={{ backgroundColor: cat.color || "#FFD54F" }}
+                className="h-3 w-3 shrink-0 rounded-full border border-[#111111]"
+                style={{ backgroundColor: cat.color }}
               />
               <span>{cat.name}</span>
               {cat.isDefault ? null : (
                 <button
                   aria-label={`Hapus kategori ${cat.name}`}
-                  className="ml-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                  className="ml-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
                   onClick={() => void handleDeleteCategory(cat.id)}
                   type="button"
                 >
@@ -702,12 +734,16 @@ function WalletsContent() {
         open={catModalOpen}
       />
 
-      <ExportModal
-        defaultMonth={month}
-        hasActiveCouple={Boolean(activeCoupleSpace)}
-        onClose={() => setExportOpen(false)}
-        open={exportOpen}
-      />
+      {exportLoaded ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            defaultMonth={month}
+            hasActiveCouple={Boolean(activeCoupleSpace)}
+            onClose={() => setExportOpen(false)}
+            open={exportOpen}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

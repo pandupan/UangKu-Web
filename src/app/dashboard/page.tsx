@@ -5,17 +5,20 @@ import {
   ArrowRight,
   ArrowUpRight,
   BellRing,
+  Camera,
   CheckCircle2,
   Download,
   HeartHandshake,
   MailWarning,
+  Mic,
+  PenLine,
   Scale,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
   formatDateID,
@@ -27,7 +30,6 @@ import {
   CategorySpendingDonut,
   DailyCashflowBarChart,
 } from "@/components/uangku/charts";
-import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import {
   DebtStatusBadge,
@@ -43,6 +45,12 @@ import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
 import { authClient } from "@/lib/auth-client";
+
+const ExportModal = lazy(() =>
+  import("@/components/uangku/export-modal").then((mod) => ({
+    default: mod.ExportModal,
+  }))
+);
 
 function getBudgetBarColor(status: "SAFE" | "WARNING" | "EXCEEDED"): string {
   if (status === "EXCEEDED") {
@@ -136,7 +144,7 @@ function EmailVerificationBanner({
         )}
         <button
           aria-label="Tutup pengingat verifikasi email"
-          className="t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-[#D0CCDC] transition hover:bg-white/10"
+          className="t-focus flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 text-[#D0CCDC] transition-[background-color] duration-150 ease-out hover:bg-white/10"
           onClick={onDismiss}
           type="button"
         >
@@ -242,7 +250,7 @@ function CoupleBottomSection({
                 {couple.spaceName ?? "Ruang Pasangan"}
               </h2>
               {pendingCount > 0 ? (
-                <span className="bg-stripe-orange inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-white">
+                <span className="bg-stripe-orange inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
                   <BellRing aria-hidden="true" className="h-3.5 w-3.5" />
                   <span>{pendingCount} Konfirmasi Pelunasan</span>
                 </span>
@@ -357,13 +365,15 @@ type DashboardPayload = DashboardResponse & {
 };
 
 function DashboardContent() {
-  const { openTransactionModal } = useUangkuShell();
+  const { openTransactionModal, openVoiceModal, openReceiptModal } =
+    useUangkuShell();
   const [month, setMonth] = useState(getCurrentMonthKey);
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportLoaded, setExportLoaded] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setError(null);
@@ -448,9 +458,12 @@ function DashboardContent() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#222226] px-3.5 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#222226] px-3.5 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
             data-testid="open-export-btn"
-            onClick={() => setExportOpen(true)}
+            onClick={() => {
+              setExportLoaded(true);
+              setExportOpen(true);
+            }}
             type="button"
           >
             <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -512,7 +525,7 @@ function DashboardContent() {
 
             {wallets.length === 0 ? (
               <Link
-                className="t-focus t-focus--dark flex items-center justify-between rounded-2xl border-2 border-dashed border-[#111111]/50 bg-white/80 px-3.5 py-2.5 text-xs font-bold text-[#111111] transition hover:bg-white"
+                className="t-focus t-focus--dark flex items-center justify-between rounded-2xl border-2 border-dashed border-[#111111]/50 bg-white/80 px-3.5 py-2.5 text-xs font-bold text-[#111111] transition-[background-color] duration-150 ease-out hover:bg-white"
                 href="/wallets"
               >
                 <span>Belum ada dompet. Tambah dompet pertama.</span>
@@ -525,7 +538,7 @@ function DashboardContent() {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {wallets.slice(0, 4).map((w) => (
                   <Link
-                    className="t-focus t-focus--dark flex min-w-0 items-center gap-2 rounded-2xl border-2 border-[#111111] bg-white/95 px-2.5 py-2 text-[#111111] transition hover:bg-[#FAF8F4]"
+                    className="t-focus t-focus--dark flex min-w-0 items-center gap-2 rounded-2xl border-2 border-[#111111] bg-white/95 px-2.5 py-2 text-[#111111] transition-[background-color] duration-150 ease-out hover:bg-[#FAF8F4]"
                     href="/wallets"
                     key={w.id}
                     title={`${w.name}: ${formatIDR(w.balance)}`}
@@ -548,7 +561,7 @@ function DashboardContent() {
 
             {wallets.length > 4 ? (
               <Link
-                className="t-focus t-focus--dark inline-flex items-center gap-1 rounded-full border-2 border-[#111111] bg-[#111111] px-3 py-1 text-[11px] font-extrabold text-[#FFD54F] transition hover:brightness-110"
+                className="t-focus t-focus--dark inline-flex items-center gap-1 rounded-full border-2 border-[#111111] bg-[#111111] px-3 py-1 text-[11px] font-extrabold text-[#FFD54F] transition-[filter] duration-150 ease-out hover:brightness-110"
                 href="/wallets"
               >
                 <span>+{wallets.length - 4} dompet lainnya</span>
@@ -781,15 +794,46 @@ function DashboardContent() {
             <div className="uangku-empty">
               <EmptyState
                 action={
-                  <button
-                    className="sticker-btn t-btn rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
-                    onClick={() => openTransactionModal()}
-                    type="button"
-                  >
-                    + Catat Transaksi Pertama
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                      data-testid="dashboard-empty-voice-btn"
+                      onClick={openVoiceModal}
+                      type="button"
+                    >
+                      <Mic
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>Catat Suara</span>
+                    </button>
+                    <button
+                      className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#C4B5FD] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                      data-testid="dashboard-empty-receipt-btn"
+                      onClick={openReceiptModal}
+                      type="button"
+                    >
+                      <Camera
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>Foto Struk</span>
+                    </button>
+                    <button
+                      className="sticker-btn t-btn t-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                      data-testid="dashboard-empty-manual-btn"
+                      onClick={() => openTransactionModal()}
+                      type="button"
+                    >
+                      <PenLine
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0"
+                      />
+                      <span>Manual</span>
+                    </button>
+                  </div>
                 }
-                text="Catat transaksi secara manual atau ucapkan lewat Catat Suara."
+                text="Catat lewat Catat Suara, Foto Struk, atau Manual."
                 title="Belum ada Transaksi"
               />
             </div>
@@ -812,12 +856,16 @@ function DashboardContent() {
       {/* Ruang Pasangan Section at the VERY BOTTOM */}
       <CoupleBottomSection couple={couple} />
 
-      <ExportModal
-        defaultMonth={month}
-        hasActiveCouple={Boolean(couple?.hasActiveSpace)}
-        onClose={() => setExportOpen(false)}
-        open={exportOpen}
-      />
+      {exportLoaded ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            defaultMonth={month}
+            hasActiveCouple={Boolean(couple?.hasActiveSpace)}
+            onClose={() => setExportOpen(false)}
+            open={exportOpen}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   apiFetch,
   buildAbsoluteInviteUrl,
@@ -33,7 +33,6 @@ import {
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
 import { CoupleComparisonBars } from "@/components/uangku/charts";
 import { CoupleEmptyState } from "@/components/uangku/couple-empty-state";
-import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import {
   extractInviteCodeFromScan,
@@ -59,6 +58,12 @@ import { NumberTicker } from "@/components/ui/number-ticker";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
+
+const ExportModal = lazy(() =>
+  import("@/components/uangku/export-modal").then((mod) => ({
+    default: mod.ExportModal,
+  }))
+);
 
 function getNetDebtText(space: CoupleSpaceDetail): string {
   const { netDebt } = space.summary;
@@ -172,12 +177,12 @@ function CoupleUnpairModal({
         className={`t-modal sticker-card-lg max-h-[92vh] w-full max-w-md overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
       >
         <div className="bg-stripe-orange border-b-[2.5px] border-[#111111] px-5 py-4 text-white">
-          <h3
+          <h2
             className="font-display text-xl font-bold"
             id="unpair-modal-title"
           >
             Keluar dari Ruang Pasangan?
-          </h3>
+          </h2>
         </div>
         <div className="space-y-4 overflow-y-auto overscroll-contain p-5">
           <p className="text-sm leading-relaxed text-[#E2DFEB]">
@@ -339,20 +344,20 @@ function CouplePendingConfirmationsBanner({
             data-testid={`pending-confirmation-item-${tx.id}`}
             key={tx.id}
           >
-            <div>
-              <p className="text-sm font-extrabold text-[#111111]">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold break-words text-[#111111]">
                 {tx.counterpartyUser?.name ?? tx.counterpartyName ?? "Pasangan"}{" "}
                 melunasi:{" "}
                 <span className="font-display text-lg text-[#E85D26] tabular-nums">
                   {formatIDR(tx.amount)}
                 </span>
               </p>
-              <p className="text-xs font-semibold text-[#4E4B5A]">
+              <p className="text-xs font-semibold break-words text-[#4E4B5A]">
                 {tx.description} · {formatDateID(tx.date)}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               {tx.settlementProofKey ? (
                 <button
                   className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-bold text-[#111111]"
@@ -493,6 +498,19 @@ function CoupleObligationsCard({
   );
 }
 
+function CoupleOutgoingPendingNote({ count }: { count: number }) {
+  if (count <= 0) {
+    return null;
+  }
+  return (
+    <div className="sticker-card-sm rounded-2xl bg-[#2E2744] px-4 py-3 text-xs font-semibold text-[#EAE4FA]">
+      Kamu punya <strong>{count}</strong> pelunasan yang sedang menunggu{" "}
+      <strong>Konfirmasi Terima</strong> dari pasanganmu. Saldo dompet baru
+      berubah setelah pasangan mengonfirmasi.
+    </div>
+  );
+}
+
 function CouplePageContent() {
   const searchParams = useSearchParams();
   const { user, wallets, openTransactionModal, refreshShellMeta } =
@@ -510,6 +528,7 @@ function CouplePageContent() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportLoaded, setExportLoaded] = useState(false);
 
   const [settleTx, setSettleTx] = useState<TransactionItem | null>(null);
   const [settleMode, setSettleMode] = useState<SettleModalMode>("MARK_PAID");
@@ -724,9 +743,12 @@ function CouplePageContent() {
           <div className="flex flex-wrap items-center gap-2.5">
             <MonthPicker month={month} onChange={setMonth} />
             <button
-              className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
               data-testid="couple-export-btn"
-              onClick={() => setExportOpen(true)}
+              onClick={() => {
+                setExportLoaded(true);
+                setExportOpen(true);
+              }}
               type="button"
             >
               <FileDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -791,13 +813,7 @@ function CouplePageContent() {
       />
 
       {/* Outgoing Pending Confirmations Info */}
-      {outgoingConfirmations.length > 0 ? (
-        <div className="sticker-card-sm rounded-2xl bg-[#2E2744] px-4 py-3 text-xs font-semibold text-[#EAE4FA]">
-          Kamu punya <strong>{outgoingConfirmations.length}</strong> pelunasan
-          yang sedang menunggu <strong>Konfirmasi Terima</strong> dari
-          pasanganmu. Saldo dompet baru berubah setelah pasangan mengonfirmasi.
-        </div>
-      ) : null}
+      <CoupleOutgoingPendingNote count={outgoingConfirmations.length} />
 
       {/* 3 Hero Couple KPIs */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -995,13 +1011,17 @@ function CouplePageContent() {
         wallets={myOwnedWallets}
       />
 
-      <ExportModal
-        defaultDataScope="couple"
-        defaultMonth={month}
-        hasActiveCouple={true}
-        onClose={() => setExportOpen(false)}
-        open={exportOpen}
-      />
+      {exportLoaded ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            defaultDataScope="couple"
+            defaultMonth={month}
+            hasActiveCouple={true}
+            onClose={() => setExportOpen(false)}
+            open={exportOpen}
+          />
+        </Suspense>
+      ) : null}
 
       <ReceiptPreviewModal
         fileKey={previewKey}

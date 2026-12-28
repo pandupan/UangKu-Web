@@ -8,8 +8,16 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   apiFetch,
   dispatchUangkuRefresh,
@@ -18,7 +26,6 @@ import {
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
-import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
 import type { SettleModalMode } from "@/components/uangku/settle-modal";
@@ -31,12 +38,21 @@ import {
   TRANSACTION_TYPE_META,
   TransactionTypeBadge,
 } from "@/components/uangku/stickers";
-import type { TransactionItem } from "@/components/uangku/types";
+import type {
+  TransactionItem,
+  TransactionUndoSnapshot,
+} from "@/components/uangku/types";
 import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
+
+const ExportModal = lazy(() =>
+  import("@/components/uangku/export-modal").then((mod) => ({
+    default: mod.ExportModal,
+  }))
+);
 
 type FilterTab =
   "ALL" | "EXPENSE" | "INCOME" | "TRANSFER" | "DEBT" | "RECEIVABLE" | "UNPAID";
@@ -55,7 +71,7 @@ function resolveSettleAction(
   tx: TransactionItem,
   currentUserId: string,
   activeCoupleSpaceId: string | null
-): { label: string; mode: SettleModalMode } | null {
+): { canReject?: boolean; label: string; mode: SettleModalMode } | null {
   if (
     (tx.type !== "DEBT" && tx.type !== "RECEIVABLE") ||
     tx.debtStatus === "SETTLED" ||
@@ -64,17 +80,22 @@ function resolveSettleAction(
     return null;
   }
 
-  const isActivePartnerTx =
+  const isTwoWayPairedTx =
     Boolean(tx.counterpartyUserId) &&
-    Boolean(activeCoupleSpaceId) &&
-    tx.coupleSpaceId === activeCoupleSpaceId;
+    (Boolean(tx.linkedTransactionId) ||
+      (Boolean(activeCoupleSpaceId) &&
+        tx.coupleSpaceId === activeCoupleSpaceId));
 
-  if (isActivePartnerTx) {
+  if (isTwoWayPairedTx) {
     if (tx.type === "DEBT" && tx.debtStatus === "UNPAID") {
       return { mode: "MARK_PAID", label: "Tandai Sudah Bayar" };
     }
     if (tx.type === "RECEIVABLE" && tx.debtStatus === "PENDING_CONFIRMATION") {
-      return { mode: "CONFIRM", label: "Konfirmasi Terima" };
+      return {
+        mode: "CONFIRM",
+        label: "Konfirmasi Terima",
+        canReject: true,
+      };
     }
     return null;
   }
@@ -86,11 +107,13 @@ function TransactionRowActions({
   tx,
   isOwner,
   deleting,
+  rejecting,
   attachmentKey,
   settleAction,
   onDelete,
   onEdit,
   onPreviewAttachment,
+  onReject,
   onSettle,
 }: {
   attachmentKey: string | null;
@@ -99,15 +122,21 @@ function TransactionRowActions({
   onDelete: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
   onPreviewAttachment: (key: string) => void;
+  onReject: (tx: TransactionItem) => void;
   onSettle: (tx: TransactionItem, mode: SettleModalMode) => void;
-  settleAction: { label: string; mode: SettleModalMode } | null;
+  rejecting: boolean;
+  settleAction: {
+    canReject?: boolean;
+    label: string;
+    mode: SettleModalMode;
+  } | null;
   tx: TransactionItem;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {attachmentKey ? (
         <button
-          className="sticker-btn t-btn t-focus inline-flex min-h-8 items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#111111]"
           data-testid={`tx-view-receipt-${tx.id}`}
           onClick={() => onPreviewAttachment(attachmentKey)}
           type="button"
@@ -117,9 +146,26 @@ function TransactionRowActions({
         </button>
       ) : null}
 
+      {settleAction?.canReject ? (
+        <button
+          className="sticker-btn t-btn t-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-[#E85D26] px-2.5 py-1 text-[11px] font-extrabold text-[#111111]"
+          data-testid={`tx-reject-btn-${tx.id}`}
+          disabled={rejecting}
+          onClick={() => onReject(tx)}
+          type="button"
+        >
+          {rejecting ? (
+            <Spinner size={12} />
+          ) : (
+            <XCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          )}
+          <span>Tolak</span>
+        </button>
+      ) : null}
+
       {settleAction ? (
         <button
-          className={`sticker-btn t-btn t-focus inline-flex min-h-8 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
+          className={`sticker-btn t-btn t-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold text-[#111111] ${
             settleAction.mode === "MARK_PAID" ? "bg-[#FFD54F]" : "bg-[#8AE8A8]"
           }`}
           data-testid={`tx-settle-btn-${tx.id}`}
@@ -138,7 +184,7 @@ function TransactionRowActions({
       {isOwner && !tx.linkedTransactionId ? (
         <button
           aria-label={`Edit ${tx.description}`}
-          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
           data-testid={`tx-edit-btn-${tx.id}`}
           onClick={() => onEdit(tx)}
           type="button"
@@ -150,7 +196,7 @@ function TransactionRowActions({
       {isOwner ? (
         <button
           aria-label={`Hapus ${tx.description}`}
-          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
           data-testid={`tx-delete-btn-${tx.id}`}
           disabled={deleting}
           onClick={() => onDelete(tx)}
@@ -216,9 +262,11 @@ function TransactionRow({
   currentUserId,
   activeCoupleSpaceId,
   deleting,
+  rejecting,
   onDelete,
   onEdit,
   onPreviewAttachment,
+  onReject,
   onSettle,
 }: {
   activeCoupleSpaceId: string | null;
@@ -227,7 +275,9 @@ function TransactionRow({
   onDelete: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
   onPreviewAttachment: (key: string) => void;
+  onReject: (tx: TransactionItem) => void;
   onSettle: (tx: TransactionItem, mode: SettleModalMode) => void;
+  rejecting: boolean;
   tx: TransactionItem;
 }) {
   const meta = TRANSACTION_TYPE_META[tx.type];
@@ -315,7 +365,9 @@ function TransactionRow({
               onDelete={onDelete}
               onEdit={onEdit}
               onPreviewAttachment={onPreviewAttachment}
+              onReject={onReject}
               onSettle={onSettle}
+              rejecting={rejecting}
               settleAction={settleAction}
               tx={tx}
             />
@@ -327,8 +379,14 @@ function TransactionRow({
 }
 
 function TransactionsContent() {
-  const { user, wallets, categories, activeCoupleSpace, openTransactionModal } =
-    useUangkuShell();
+  const {
+    user,
+    wallets,
+    categories,
+    activeCoupleSpace,
+    openTransactionModal,
+    showUndoToast,
+  } = useUangkuShell();
   const currentUserId = user?.id ?? "";
 
   const [month, setMonth] = useState(getCurrentMonthKey);
@@ -338,11 +396,13 @@ function TransactionsContent() {
   const [coupleOnly, setCoupleOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportLoaded, setExportLoaded] = useState(false);
 
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
 
   const [settleTx, setSettleTx] = useState<TransactionItem | null>(null);
   const [settleMode, setSettleMode] =
@@ -432,15 +492,49 @@ function TransactionsContent() {
     setDeletingId(tx.id);
     setError(null);
     try {
-      await apiFetch(`/api/transactions/${tx.id}`, { method: "DELETE" });
+      const res = await apiFetch<{
+        deletedIds?: string[];
+        undoSnapshot?: TransactionUndoSnapshot[];
+      }>(`/api/transactions/${tx.id}`, { method: "DELETE" });
+
+      const removedIds = new Set(res.deletedIds ?? [tx.id]);
+      setTransactions((prev) => prev.filter((row) => !removedIds.has(row.id)));
       dispatchUangkuRefresh();
-      await loadTransactions();
+
+      if (res.undoSnapshot && res.undoSnapshot.length > 0) {
+        showUndoToast({
+          message: "Transaksi dihapus.",
+          snapshot: res.undoSnapshot,
+          onRestored: () => {
+            void loadTransactions();
+          },
+        });
+      } else {
+        await loadTransactions();
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal menghapus transaksi."
       );
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function handleRejectSettlement(tx: TransactionItem) {
+    setRejectingId(tx.id);
+    setError(null);
+    try {
+      await apiFetch(`/api/transactions/${tx.id}/settle`, {
+        method: "POST",
+        body: JSON.stringify({ action: "REJECT" }),
+      });
+      dispatchUangkuRefresh();
+      await loadTransactions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menolak pelunasan.");
+    } finally {
+      setRejectingId(null);
     }
   }
 
@@ -488,10 +582,12 @@ function TransactionsContent() {
             onDelete={(target) => void handleDelete(target)}
             onEdit={(target) => openTransactionModal(null, target)}
             onPreviewAttachment={setPreviewKey}
+            onReject={(target) => void handleRejectSettlement(target)}
             onSettle={(target, mode) => {
               setSettleMode(mode);
               setSettleTx(target);
             }}
+            rejecting={rejectingId === tx.id}
             tx={tx}
           />
         ))}
@@ -515,9 +611,12 @@ function TransactionsContent() {
         <div className="flex flex-wrap items-center gap-2.5">
           <MonthPicker allowAll month={month} onChange={setMonth} />
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="open-export-btn"
-            onClick={() => setExportOpen(true)}
+            onClick={() => {
+              setExportLoaded(true);
+              setExportOpen(true);
+            }}
             type="button"
           >
             <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -620,11 +719,15 @@ function TransactionsContent() {
         {renderTransactionBody()}
       </div>
 
-      <ExportModal
-        defaultMonth={month === "ALL" ? getCurrentMonthKey() : month}
-        onClose={() => setExportOpen(false)}
-        open={exportOpen}
-      />
+      {exportLoaded ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            defaultMonth={month === "ALL" ? getCurrentMonthKey() : month}
+            onClose={() => setExportOpen(false)}
+            open={exportOpen}
+          />
+        </Suspense>
+      ) : null}
 
       <SettleModal
         mode={settleMode}
