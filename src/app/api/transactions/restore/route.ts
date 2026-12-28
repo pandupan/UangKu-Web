@@ -4,7 +4,9 @@ import {
   ApiError,
   applyWalletDeltasInD1,
   calculateRecordReversalDeltas,
+  getUserActiveCoupleSpace,
   handleApiError,
+  isAcceptedFriendship,
   parseTransactionDate,
   readJsonBody,
   requireSession,
@@ -15,6 +17,7 @@ import { restoreTransactionSchema } from "@/lib/api-types";
 import { executeD1Batch, formatD1Timestamp, ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
+import { isOwnedStorageKeyPrefix } from "@/lib/rate-limit";
 
 function isValidSecondarySnapshotRow(
   primary: TransactionUndoSnapshot,
@@ -71,8 +74,10 @@ function collectUniqueIds(
 
 async function resolveValidForeignKeys(
   prisma: AppPrismaClient,
-  rows: readonly TransactionUndoSnapshot[]
+  rows: readonly TransactionUndoSnapshot[],
+  params: { activeCoupleSpaceId: string | null; userId: string }
 ) {
+  const { activeCoupleSpaceId, userId } = params;
   const walletIds = collectUniqueIds(
     rows.flatMap((row) => [
       row.walletId,
@@ -87,22 +92,26 @@ async function resolveValidForeignKeys(
     rows.map((row) => row.counterpartyUserId)
   );
 
-  const [wallets, categories, coupleSpaces, users] = await Promise.all([
+  const [existingWallets, categories, coupleSpaces, users] = await Promise.all([
     walletIds.length > 0
       ? prisma.wallet.findMany({
           where: { id: { in: walletIds } },
-          select: { id: true },
+          select: { id: true, userId: true, type: true, coupleSpaceId: true },
         })
       : Promise.resolve([]),
     categoryIds.length > 0
       ? prisma.category.findMany({
-          where: { id: { in: categoryIds } },
+          where: { id: { in: categoryIds }, userId },
           select: { id: true },
         })
       : Promise.resolve([]),
-    coupleSpaceIds.length > 0
+    coupleSpaceIds.length > 0 && activeCoupleSpaceId
       ? prisma.coupleSpace.findMany({
-          where: { id: { in: coupleSpaceIds } },
+          where: {
+            id: { in: coupleSpaceIds },
+            status: "ACTIVE",
+            members: { some: { userId } },
+          },
           select: { id: true },
         })
       : Promise.resolve([]),
@@ -114,12 +123,125 @@ async function resolveValidForeignKeys(
       : Promise.resolve([]),
   ]);
 
+  const allowedWalletIds = new Set<string>();
+  for (const wallet of existingWallets) {
+    const isOwner = wallet.userId === userId;
+    const isActiveSharedWallet =
+      activeCoupleSpaceId !== null &&
+      wallet.type === "SHARED" &&
+      wallet.coupleSpaceId === activeCoupleSpaceId;
+
+    if (!(isOwner || isActiveSharedWallet)) {
+      throw new ApiError(
+        403,
+        "Snapshot mengandung Dompet yang tidak kamu miliki.",
+        "FORBIDDEN_WALLET"
+      );
+    }
+    allowedWalletIds.add(wallet.id);
+  }
+
   return {
-    wallets: new Set(wallets.map((item) => item.id)),
+    wallets: allowedWalletIds,
     categories: new Set(categories.map((item) => item.id)),
     coupleSpaces: new Set(coupleSpaces.map((item) => item.id)),
     users: new Set(users.map((item) => item.id)),
   };
+}
+
+function assertSnapshotMediaKeysOwned(
+  row: TransactionUndoSnapshot,
+  ownerUserId: string
+): void {
+  if (
+    row.receiptKey &&
+    !isOwnedStorageKeyPrefix(row.receiptKey, "receipts", ownerUserId)
+  ) {
+    throw new ApiError(
+      403,
+      "Snapshot mengandung lampiran struk yang tidak valid.",
+      "INVALID_RECEIPT_KEY"
+    );
+  }
+  if (
+    row.settlementProofKey &&
+    !isOwnedStorageKeyPrefix(row.settlementProofKey, "settlements", ownerUserId)
+  ) {
+    throw new ApiError(
+      403,
+      "Snapshot mengandung bukti pelunasan yang tidak valid.",
+      "INVALID_PROOF_KEY"
+    );
+  }
+}
+
+async function assertSecondaryRowsAuthorized(params: {
+  activePartnerUserId: string | null;
+  primary: TransactionUndoSnapshot;
+  prisma: AppPrismaClient;
+  secondaries: readonly TransactionUndoSnapshot[];
+  userId: string;
+}): Promise<void> {
+  const { activePartnerUserId, primary, prisma, secondaries, userId } = params;
+
+  const externalUserIds = Array.from(
+    new Set(
+      secondaries
+        .map((secondary) => secondary.userId)
+        .filter(
+          (secondaryUserId) =>
+            secondaryUserId !== userId &&
+            secondaryUserId !== activePartnerUserId
+        )
+    )
+  );
+
+  const friendshipResults = await Promise.all(
+    externalUserIds.map(async (secondaryUserId) => ({
+      secondaryUserId,
+      accepted: await isAcceptedFriendship(prisma, userId, secondaryUserId),
+    }))
+  );
+  const acceptedFriendIds = new Set(
+    friendshipResults
+      .filter((entry) => entry.accepted)
+      .map((entry) => entry.secondaryUserId)
+  );
+
+  for (const secondary of secondaries) {
+    if (!isValidSecondarySnapshotRow(primary, secondary)) {
+      throw new ApiError(
+        403,
+        "Snapshot mengandung transaksi yang tidak terkait."
+      );
+    }
+
+    if (secondary.userId !== userId) {
+      const isAuthorizedCounterparty =
+        activePartnerUserId === secondary.userId ||
+        acceptedFriendIds.has(secondary.userId);
+      if (!isAuthorizedCounterparty) {
+        throw new ApiError(
+          403,
+          "Snapshot mengandung pengguna lain yang tidak terhubung."
+        );
+      }
+
+      if (
+        secondary.walletId ||
+        secondary.targetWalletId ||
+        secondary.partnerWalletId ||
+        secondary.settlementWalletId
+      ) {
+        throw new ApiError(
+          403,
+          "Snapshot transaksi pihak lain tidak boleh mengubah Dompet."
+        );
+      }
+    }
+
+    assertSnapshotMediaKeysOwned(secondary, userId);
+  }
 }
 
 function sanitizeSnapshotForRestore(
@@ -212,16 +334,24 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    for (const secondary of secondaries) {
-      if (!isValidSecondarySnapshotRow(primary, secondary)) {
-        throw new ApiError(
-          403,
-          "Snapshot mengandung transaksi yang tidak terkait."
-        );
-      }
-    }
+    assertSnapshotMediaKeysOwned(primary, user.id);
 
     const prisma = createPrismaClient(env.DB);
+    const activeSpace = await timing.measure("db_space", () =>
+      getUserActiveCoupleSpace(prisma, user.id)
+    );
+    const activeCoupleSpaceId = activeSpace?.id ?? null;
+
+    await timing.measure("db_authz", () =>
+      assertSecondaryRowsAuthorized({
+        prisma,
+        userId: user.id,
+        primary,
+        secondaries,
+        activePartnerUserId: activeSpace?.partner?.id ?? null,
+      })
+    );
+
     const existingRows = await timing.measure("db_check", () =>
       prisma.transaction.findMany({
         where: { id: { in: rows.map((row) => row.id) } },
@@ -237,7 +367,10 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const validFks = await timing.measure("db_fks", () =>
-      resolveValidForeignKeys(prisma, missingRows)
+      resolveValidForeignKeys(prisma, missingRows, {
+        userId: user.id,
+        activeCoupleSpaceId,
+      })
     );
     const sanitizedRows = missingRows.map((row) =>
       sanitizeSnapshotForRestore(row, validFks)

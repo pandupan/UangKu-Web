@@ -10,6 +10,10 @@ import {
 import { friendRequestSchema } from "@/lib/api-types";
 import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+
+const FRIEND_REQUEST_LIMIT = 15;
+const FRIEND_REQUEST_WINDOW_MS = 60_000;
 
 function toPublicFriendUser(user: {
   friendCode: string | null;
@@ -34,6 +38,21 @@ export async function POST(request: Request): Promise<Response> {
       timing.measure("auth", () => requireSession(request)),
       readJsonBody(request),
     ]);
+    const rate = await checkRateLimit({
+      key: `friends:request:${user.id}`,
+      limit: FRIEND_REQUEST_LIMIT,
+      windowMs: FRIEND_REQUEST_WINDOW_MS,
+    });
+    if (!rate.allowed) {
+      stopTotal();
+      return timing.apply(
+        rateLimitResponse(
+          rate.retryAfterSec,
+          "Terlalu banyak permintaan pertemanan dalam satu menit. Tunggu sebentar ya."
+        )
+      );
+    }
+
     const parsed = friendRequestSchema.parse(body);
     const normalizedCode = parsed.friendCode.trim().toUpperCase();
 

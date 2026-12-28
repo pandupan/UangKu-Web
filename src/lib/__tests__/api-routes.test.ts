@@ -727,7 +727,7 @@ describe("Email Templates & Provider Routing", () => {
       ok: false,
       provider: "resend",
       code: "SEND_FAILED",
-      error: "Internal error",
+      error: "Gagal mengirim email melalui penyedia email. Silakan coba lagi.",
     });
 
     const noopRes = await sendEmail(

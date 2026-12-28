@@ -28,6 +28,7 @@ import { updateTransactionSchema } from "@/lib/api-types";
 import { ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
+import { isOwnedStorageKeyPrefix } from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -391,6 +392,19 @@ export async function PATCH(
 
     assertTransactionEditable(existing, user.id);
 
+    if (
+      parsed.receiptKey !== undefined &&
+      parsed.receiptKey !== null &&
+      parsed.receiptKey !== existing.receiptKey &&
+      !isOwnedStorageKeyPrefix(parsed.receiptKey, "receipts", user.id)
+    ) {
+      throw new ApiError(
+        403,
+        "Lampiran struk tidak valid atau bukan milikmu.",
+        "INVALID_RECEIPT_KEY"
+      );
+    }
+
     const activeSpaceId = activeSpace?.id ?? null;
     const {
       nextType,
@@ -399,6 +413,18 @@ export async function PATCH(
       nextTargetWalletId,
       nextCategoryId,
     } = resolvePatchTargets(existing, parsed);
+
+    if (nextCategoryId && nextType !== "TRANSFER") {
+      const category = await timing.measure("db_cat", () =>
+        prisma.category.findUnique({
+          where: { id: nextCategoryId },
+          select: { id: true, userId: true },
+        })
+      );
+      if (!category || category.userId !== user.id) {
+        throw new ApiError(400, "Kategori tidak ditemukan.");
+      }
+    }
 
     const [, , splitState] = await timing.measure("db_validate", () =>
       Promise.all([

@@ -539,15 +539,12 @@ async function sendViaCloudflare(
       provider: "cloudflare",
       id: cfResult?.messageId,
     };
-  } catch (cfError) {
+  } catch {
     return {
       ok: false,
       provider: "cloudflare",
       code: "SEND_FAILED",
-      error:
-        cfError instanceof Error
-          ? cfError.message
-          : "Gagal mengirim email melalui layanan email Cloudflare.",
+      error: "Gagal mengirim email melalui layanan email. Silakan coba lagi.",
     };
   }
 }
@@ -614,7 +611,9 @@ async function sendViaResend(
         ok: false,
         provider: "resend",
         code: isDomainRestricted ? "RESEND_DOMAIN_RESTRICTED" : "SEND_FAILED",
-        error: isDomainRestricted ? RESEND_DOMAIN_RESTRICTED_ERROR : rawMessage,
+        error: isDomainRestricted
+          ? RESEND_DOMAIN_RESTRICTED_ERROR
+          : "Gagal mengirim email melalui penyedia email. Silakan coba lagi.",
       };
     }
 

@@ -11,6 +11,7 @@ import {
 import { updateWalletSchema } from "@/lib/api-types";
 import { ServerTiming } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import { isOwnedStorageKeyPrefix } from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -73,6 +74,19 @@ export async function PATCH(
     const existing = await timing.measure("db_read", () =>
       resolveEditableWallet(prisma, id, user.id)
     );
+
+    if (
+      parsed.icon !== undefined &&
+      parsed.icon !== existing.icon &&
+      parsed.icon.startsWith("img:") &&
+      !isOwnedStorageKeyPrefix(parsed.icon.slice(4), "wallets", user.id)
+    ) {
+      throw new ApiError(
+        403,
+        "Foto ikon Dompet tidak valid atau bukan milikmu.",
+        "INVALID_WALLET_ICON"
+      );
+    }
 
     const nextType = parsed.type ?? existing.type;
     let nextCoupleSpaceId = existing.coupleSpaceId;

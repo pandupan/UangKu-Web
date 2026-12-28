@@ -19,9 +19,10 @@ import {
   withTimingJson,
 } from "@/lib/api-helpers";
 import { settleTransactionSchema } from "@/lib/api-types";
-import { ServerTiming } from "@/lib/perf";
+import { formatD1Timestamp, ServerTiming } from "@/lib/perf";
 import type { AppPrismaClient } from "@/lib/prisma";
 import { createPrismaClient } from "@/lib/prisma";
+import { isOwnedStorageKeyPrefix } from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -271,29 +272,60 @@ async function handleConfirmReceipt(params: {
   });
 
   const settledAt = new Date();
+  const settledAtIso = formatD1Timestamp(settledAt);
+
+  // Conditional claim prevents concurrent CONFIRM calls from double-applying deltas.
+  const claimResult = await timing.measure("db_claim", () =>
+    env.DB.prepare(
+      'UPDATE "Transaction" SET "debtStatus" = \'SETTLED\', "settlementWalletId" = ?, "settledAt" = ?, "updatedAt" = ? WHERE "id" = ? AND "userId" = ? AND "debtStatus" = \'PENDING_CONFIRMATION\''
+    )
+      .bind(walletId, settledAtIso, settledAtIso, receivableTx.id, userId)
+      .run()
+  );
+
+  if ((claimResult.meta?.changes ?? 0) !== 1) {
+    throw new ApiError(
+      409,
+      "Pelunasan transaksi ini sudah dikonfirmasi atau tidak lagi menunggu konfirmasi.",
+      "SETTLEMENT_CONFLICT"
+    );
+  }
+
+  const debtUpdate = await timing.measure("db_debt", () =>
+    env.DB.prepare(
+      'UPDATE "Transaction" SET "debtStatus" = \'SETTLED\', "settledAt" = ?, "updatedAt" = ? WHERE "id" = ? AND "debtStatus" = \'PENDING_CONFIRMATION\''
+    )
+      .bind(settledAtIso, settledAtIso, debtTx.id)
+      .run()
+  );
+
+  if ((debtUpdate.meta?.changes ?? 0) !== 1) {
+    await env.DB.prepare(
+      'UPDATE "Transaction" SET "debtStatus" = \'PENDING_CONFIRMATION\', "settlementWalletId" = NULL, "settledAt" = NULL, "updatedAt" = ? WHERE "id" = ? AND "userId" = ?'
+    )
+      .bind(formatD1Timestamp(), receivableTx.id, userId)
+      .run();
+    throw new ApiError(
+      409,
+      "Status transaksi pasangan berubah sebelum konfirmasi selesai. Silakan muat ulang.",
+      "SETTLEMENT_CONFLICT"
+    );
+  }
+
   const [updatedReceivable, updatedDebt] = await timing.measure(
     "db_confirm",
     () =>
       Promise.all([
-        prisma.transaction.update({
-          where: { id: receivableTx.id },
-          data: {
-            debtStatus: confirm.nextStatus,
-            settlementWalletId: walletId,
-            settledAt,
-          },
-          include: TRANSACTION_INCLUDE,
-        }),
-        prisma.transaction.update({
-          where: { id: debtTx.id },
-          data: {
-            debtStatus: confirm.nextStatus,
-            settledAt,
-          },
-          include: TRANSACTION_INCLUDE,
-        }),
         applyWalletDeltasInD1(env.DB, confirm.walletDeltas),
-      ])
+        prisma.transaction.findUnique({
+          where: { id: receivableTx.id },
+          include: TRANSACTION_INCLUDE,
+        }),
+        prisma.transaction.findUnique({
+          where: { id: debtTx.id },
+          include: TRANSACTION_INCLUDE,
+        }),
+      ]).then(([, rec, debt]) => [rec ?? receivableTx, debt ?? debtTx] as const)
   );
 
   return withTimingJson(
@@ -369,6 +401,19 @@ export async function POST(
       readJsonBody(request),
     ]);
     const parsed = settleTransactionSchema.parse(body);
+
+    if (
+      (parsed.action === "SETTLE_EXTERNAL" || parsed.action === "MARK_PAID") &&
+      parsed.proofKey !== undefined &&
+      parsed.proofKey !== null &&
+      !isOwnedStorageKeyPrefix(parsed.proofKey, "settlements", user.id)
+    ) {
+      throw new ApiError(
+        403,
+        "Bukti pelunasan tidak valid atau bukan milikmu.",
+        "INVALID_PROOF_KEY"
+      );
+    }
 
     const prisma = createPrismaClient(env.DB);
     const [tx, activeSpace] = await timing.measure("db_read", () =>

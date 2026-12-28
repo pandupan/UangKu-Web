@@ -34,6 +34,7 @@ import { shiftIsoDate } from "./voice";
 
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/u;
 const TRAILING_SLASHES_REGEX = /\/+$/u;
+const CSV_FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/u;
 
 export class ApiError extends Error {
   readonly code?: string;
@@ -182,7 +183,9 @@ export function handleApiError(error: unknown): Response {
       error.message.includes("tidak ditemukan");
 
     return Response.json(
-      { error: error.message },
+      {
+        error: isClientError ? error.message : "Terjadi kesalahan pada server.",
+      },
       { status: isClientError ? 400 : 500 }
     );
   }
@@ -1101,7 +1104,11 @@ export function escapeCsvCell(
   if (value === null || value === undefined) {
     return "";
   }
-  const str = String(value);
+  const raw = String(value);
+  const str =
+    typeof value === "string" && CSV_FORMULA_PREFIX_REGEX.test(raw)
+      ? `'${raw}`
+      : raw;
   if (
     str.includes(",") ||
     str.includes('"') ||

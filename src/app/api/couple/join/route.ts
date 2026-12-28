@@ -8,11 +8,32 @@ import {
   requireSession,
 } from "@/lib/api-helpers";
 import { joinCoupleSpaceSchema } from "@/lib/api-types";
+import { formatD1Timestamp } from "@/lib/perf";
 import { createPrismaClient } from "@/lib/prisma";
+import {
+  checkRateLimit,
+  rateLimitResponse,
+  withPrivateNoStore,
+} from "@/lib/rate-limit";
+
+const COUPLE_JOIN_LIMIT = 10;
+const COUPLE_JOIN_WINDOW_MS = 60_000;
 
 export async function POST(request: Request): Promise<Response> {
   try {
     const { user } = await requireSession(request);
+    const rate = await checkRateLimit({
+      key: `couple:join:${user.id}`,
+      limit: COUPLE_JOIN_LIMIT,
+      windowMs: COUPLE_JOIN_WINDOW_MS,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(
+        rate.retryAfterSec,
+        "Terlalu banyak percobaan gabung Ruang Pasangan. Tunggu sebentar ya."
+      );
+    }
+
     const body = await readJsonBody(request);
     const parsed = joinCoupleSpaceSchema.parse(body);
 
@@ -55,13 +76,27 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    await prisma.coupleMember.create({
-      data: {
-        coupleSpaceId: space.id,
-        userId: user.id,
-        role: "PARTNER",
-      },
-    });
+    // Atomic conditional insert prevents concurrent joins exceeding 2 members.
+    const insertResult = await env.DB.prepare(
+      'INSERT INTO "CoupleMember" ("id", "coupleSpaceId", "userId", "role", "joinedAt") SELECT ?, ?, ?, \'PARTNER\', ? WHERE (SELECT COUNT(*) FROM "CoupleMember" WHERE "coupleSpaceId" = ?) < 2 AND NOT EXISTS (SELECT 1 FROM "CoupleMember" WHERE "coupleSpaceId" = ? AND "userId" = ?)'
+    )
+      .bind(
+        crypto.randomUUID(),
+        space.id,
+        user.id,
+        formatD1Timestamp(),
+        space.id,
+        space.id,
+        user.id
+      )
+      .run();
+
+    if ((insertResult.meta?.changes ?? 0) !== 1) {
+      throw new ApiError(
+        409,
+        "Ruang Pasangan ini sudah penuh (maksimal 2 anggota)."
+      );
+    }
 
     const updatedSpace = await prisma.coupleSpace.findUnique({
       where: { id: space.id },
@@ -73,8 +108,8 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
 
-    return Response.json({ space: updatedSpace });
+    return withPrivateNoStore(Response.json({ space: updatedSpace }));
   } catch (error) {
-    return handleApiError(error);
+    return withPrivateNoStore(handleApiError(error));
   }
 }
