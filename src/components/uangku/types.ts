@@ -306,14 +306,24 @@ export interface VoiceCategoryDraftItem {
   tempId: string;
 }
 
+export interface VoiceFriendCandidate {
+  friendCode: string | null;
+  id: string;
+  name: string;
+}
+
 export interface VoiceDraftItem {
   amount: number;
   categoryId: string | null;
   categoryName: string | null;
   confidence?: number;
+  counterpartyFriendCode?: string | null;
+  counterpartyFriendName?: string | null;
   counterpartyName: string | null;
+  counterpartyUserId?: string | null;
   date: string;
   description: string;
+  friendCandidates?: VoiceFriendCandidate[];
   isCoupleShared: boolean;
   newCategoryTempId?: string | null;
   newTargetWalletTempId?: string | null;

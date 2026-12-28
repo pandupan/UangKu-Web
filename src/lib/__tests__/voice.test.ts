@@ -20,6 +20,7 @@ import {
   PRIMARY_WHISPER_MODEL,
   parseIndonesianAmount,
   parseTranscriptFallback,
+  resolveFriendMatch,
   resolveReferenceDate,
   STT_UNAVAILABLE_CODE,
   scanReceiptImageWithGemini,
@@ -1633,5 +1634,112 @@ describe("Out-of-Context Guardrail & Prompt-Injection Defense", () => {
     expect(systemInstruction).toContain("TIDAK terpercaya");
     expect(systemInstruction).not.toContain("—");
     expect(userPrompt).toContain('"""beli kopi 25rb"""');
+  });
+});
+
+describe("Voice Friend Matching (#9 Auto-Link ACCEPTED Friends)", () => {
+  const FRIENDS = [
+    { id: "fr_budi_1", name: "Budi Santoso", friendCode: "BUDI1234" },
+    { id: "fr_rina", name: "Rina Wijaya", friendCode: "RINA5678" },
+  ];
+
+  test("links unique exact name, first name, and honorific-prefixed names", () => {
+    expect(resolveFriendMatch("Budi Santoso", FRIENDS)).toMatchObject({
+      counterpartyUserId: "fr_budi_1",
+      counterpartyFriendCode: "BUDI1234",
+      counterpartyFriendName: "Budi Santoso",
+      friendCandidates: [],
+    });
+    expect(resolveFriendMatch("Mas Budi", FRIENDS)).toMatchObject({
+      counterpartyUserId: "fr_budi_1",
+      counterpartyFriendCode: "BUDI1234",
+      friendCandidates: [],
+    });
+    expect(resolveFriendMatch("Kak Rina", FRIENDS)).toMatchObject({
+      counterpartyUserId: "fr_rina",
+      counterpartyFriendCode: "RINA5678",
+      friendCandidates: [],
+    });
+  });
+
+  test("returns candidates without auto-linking when multiple friends share a name", () => {
+    const ambiguousFriends = [
+      ...FRIENDS,
+      { id: "fr_budi_2", name: "Budi Setiawan", friendCode: "BSET9999" },
+    ];
+    const match = resolveFriendMatch("Budi", ambiguousFriends);
+    expect(match.counterpartyUserId).toBeNull();
+    expect(match.friendCandidates.map((c) => c.id)).toEqual([
+      "fr_budi_1",
+      "fr_budi_2",
+    ]);
+
+    const exact = resolveFriendMatch("Budi Setiawan", ambiguousFriends);
+    expect(exact.counterpartyUserId).toBe("fr_budi_2");
+    expect(exact.friendCandidates).toEqual([]);
+  });
+
+  test("does not match unknown contacts or active partner name", () => {
+    expect(resolveFriendMatch("Warung Pak Joko", FRIENDS)).toEqual({
+      counterpartyUserId: null,
+      counterpartyFriendCode: null,
+      counterpartyFriendName: null,
+      friendCandidates: [],
+    });
+    const partnerOverlap = resolveFriendMatch(
+      "Siti",
+      [{ id: "fr_siti", name: "Siti Rahma", friendCode: "SITI0001" }],
+      "Siti"
+    );
+    expect(partnerOverlap.counterpartyUserId).toBeNull();
+  });
+
+  test("links DEBT/RECEIVABLE drafts only and ignores EXPENSE/INCOME/TRANSFER", () => {
+    const contextWithFriends: VoiceCategorizationContext = {
+      ...TEST_CONTEXT,
+      friends: FRIENDS,
+    };
+
+    const drafts = normalizeVoiceDrafts(
+      [
+        {
+          type: "RECEIVABLE",
+          amount: 50_000,
+          description: "Budi pinjam",
+          date: "2026-12-26",
+          walletName: "Tunai",
+          counterpartyName: "Mas Budi",
+        },
+        {
+          type: "EXPENSE",
+          amount: 25_000,
+          description: "Makan bareng Budi",
+          date: "2026-12-26",
+          walletName: "Tunai",
+          categoryName: "Makan & Minum",
+          counterpartyName: "Budi",
+        },
+      ],
+      contextWithFriends
+    );
+
+    expect(drafts[0]?.counterpartyUserId).toBe("fr_budi_1");
+    expect(drafts[0]?.counterpartyFriendCode).toBe("BUDI1234");
+    expect(drafts[1]?.counterpartyUserId).toBeNull();
+  });
+
+  test("fallback parser links 'Budi nyilih 50rb' to unique ACCEPTED friend", () => {
+    const contextWithFriends: VoiceCategorizationContext = {
+      ...TEST_CONTEXT,
+      friends: FRIENDS,
+    };
+    const result = parseTranscriptFallback(
+      "Budi nyilih 50rb",
+      contextWithFriends
+    );
+    expect(result.drafts[0]?.type).toBe("RECEIVABLE");
+    expect(result.drafts[0]?.amount).toBe(50_000);
+    expect(result.drafts[0]?.counterpartyUserId).toBe("fr_budi_1");
+    expect(result.drafts[0]?.counterpartyFriendCode).toBe("BUDI1234");
   });
 });

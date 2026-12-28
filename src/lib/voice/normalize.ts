@@ -3,6 +3,7 @@ import { calculatePatunganSplit } from "../accounting";
 import { parseIndonesianAmount } from "./amounts";
 import { VALID_SPLIT_MODES, VALID_TRANSACTION_TYPES } from "./constants";
 import { isValidIsoDate, resolveReferenceDate } from "./dates";
+import { resolveFriendMatch } from "./friends";
 import {
   getDefaultWallet,
   matchCategory,
@@ -434,6 +435,27 @@ function resolvePartnerWalletForDraft(params: {
   return { id: null, name: null };
 }
 
+function resolveDraftFriendMatch(params: {
+  context: VoiceCategorizationContext;
+  counterpartyName: string | null;
+  type: TransactionTypeValue;
+}) {
+  const { context, counterpartyName, type } = params;
+  if (type !== "DEBT" && type !== "RECEIVABLE") {
+    return {
+      counterpartyUserId: null,
+      counterpartyFriendCode: null,
+      counterpartyFriendName: null,
+      friendCandidates: [],
+    };
+  }
+  return resolveFriendMatch(
+    counterpartyName,
+    context.friends,
+    context.partner?.partnerName
+  );
+}
+
 function normalizeSingleDraft(
   raw: RawVoiceDraft,
   index: number,
@@ -506,6 +528,12 @@ function normalizeSingleDraft(
     partner: context.partner,
   });
 
+  const friendMatch = resolveDraftFriendMatch({
+    type,
+    counterpartyName: splitInfo.counterpartyName,
+    context,
+  });
+
   const description =
     rawDescription ||
     buildFallbackDescription({
@@ -555,6 +583,10 @@ function normalizeSingleDraft(
     payerShareAmount: splitInfo.payerShareAmount,
     partnerShareAmount: splitInfo.partnerShareAmount,
     counterpartyName: splitInfo.counterpartyName,
+    counterpartyUserId: friendMatch.counterpartyUserId,
+    counterpartyFriendCode: friendMatch.counterpartyFriendCode,
+    counterpartyFriendName: friendMatch.counterpartyFriendName,
+    friendCandidates: friendMatch.friendCandidates,
     confidence: clampConfidence(raw.confidence, 0.85),
     reasoning,
   };

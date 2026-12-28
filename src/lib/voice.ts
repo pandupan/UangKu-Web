@@ -32,6 +32,7 @@ export {
   shiftIsoDate,
 } from "./voice/dates";
 export { parseTranscriptFallback } from "./voice/fallback";
+export { resolveFriendMatch } from "./voice/friends";
 export {
   categorizeTranscript,
   scanReceiptImageWithGemini,
@@ -61,6 +62,7 @@ export type {
   VoiceCategoryDraft,
   VoiceDraftTransaction,
   VoiceErrorCode,
+  VoiceFriendContext,
   VoicePartnerContext,
   VoiceTranscribeResult,
   VoiceWalletContext,

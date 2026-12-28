@@ -24,9 +24,16 @@ export interface VoicePartnerContext {
   spaceName?: string | null;
 }
 
+export interface VoiceFriendContext {
+  friendCode: string | null;
+  id: string;
+  name: string;
+}
+
 export interface VoiceCategorizationContext {
   categories: readonly VoiceCategoryContext[];
   clientDate?: string;
+  friends?: readonly VoiceFriendContext[];
   partner?: VoicePartnerContext | null;
   wallets: readonly VoiceWalletContext[];
 }
@@ -57,9 +64,13 @@ export interface VoiceDraftTransaction {
   categoryId: string | null;
   categoryName: string | null;
   confidence: number;
+  counterpartyFriendCode?: string | null;
+  counterpartyFriendName?: string | null;
   counterpartyName: string | null;
+  counterpartyUserId?: string | null;
   date: string;
   description: string;
+  friendCandidates?: VoiceFriendContext[];
   isCoupleShared: boolean;
   newCategoryTempId?: string | null;
   newTargetWalletTempId?: string | null;

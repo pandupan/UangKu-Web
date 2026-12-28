@@ -10,6 +10,7 @@ import {
 } from "@/lib/rate-limit";
 import type {
   VoiceCategoryContext,
+  VoiceFriendContext,
   VoicePartnerContext,
   VoiceWalletContext,
 } from "@/lib/voice";
@@ -86,59 +87,83 @@ export async function POST(request: Request): Promise<Response> {
   const prisma = createPrismaClient(env.DB);
 
   try {
-    const [activeMembership, personalWallets, categories] = await Promise.all([
-      prisma.coupleMember.findFirst({
-        where: {
-          userId,
-          coupleSpace: {
-            status: "ACTIVE",
+    const [activeMembership, personalWallets, categories, acceptedFriendships] =
+      await Promise.all([
+        prisma.coupleMember.findFirst({
+          where: {
+            userId,
+            coupleSpace: {
+              status: "ACTIVE",
+            },
           },
-        },
-        include: {
-          coupleSpace: {
-            include: {
-              members: {
-                include: {
-                  user: {
-                    select: {
-                      id: true,
-                      name: true,
+          include: {
+            coupleSpace: {
+              include: {
+                members: {
+                  include: {
+                    user: {
+                      select: {
+                        id: true,
+                        name: true,
+                      },
                     },
                   },
                 },
               },
             },
           },
-        },
-      }),
-      prisma.wallet.findMany({
-        where: {
-          userId,
-          isArchived: false,
-        },
-        orderBy: {
-          createdAt: "asc",
-        },
-        select: {
-          id: true,
-          name: true,
-          type: true,
-          isSharedWithPartner: true,
-          coupleSpaceId: true,
-        },
-      }),
-      prisma.category.findMany({
-        where: {
-          userId,
-        },
-        orderBy: [{ isDefault: "desc" }, { name: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          kind: true,
-        },
-      }),
-    ]);
+        }),
+        prisma.wallet.findMany({
+          where: {
+            userId,
+            isArchived: false,
+          },
+          orderBy: {
+            createdAt: "asc",
+          },
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            isSharedWithPartner: true,
+            coupleSpaceId: true,
+          },
+        }),
+        prisma.category.findMany({
+          where: {
+            userId,
+          },
+          orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            kind: true,
+          },
+        }),
+        prisma.friendship.findMany({
+          where: {
+            status: "ACCEPTED",
+            OR: [{ userId }, { friendUserId: userId }],
+          },
+          select: {
+            userId: true,
+            user: {
+              select: {
+                id: true,
+                name: true,
+                friendCode: true,
+              },
+            },
+            friendUser: {
+              select: {
+                id: true,
+                name: true,
+                friendCode: true,
+              },
+            },
+          },
+        }),
+      ]);
 
     let partnerContext: VoicePartnerContext | null = null;
     let combinedWallets: VoiceWalletContext[] = personalWallets.map((w) => ({
@@ -220,6 +245,17 @@ export async function POST(request: Request): Promise<Response> {
       kind: c.kind,
     }));
 
+    const friendContext: VoiceFriendContext[] = acceptedFriendships.map(
+      (row) => {
+        const other = row.userId === userId ? row.friendUser : row.user;
+        return {
+          id: other.id,
+          name: other.name,
+          friendCode: other.friendCode,
+        };
+      }
+    );
+
     const result = await categorizeTranscript({
       transcript: parsedBody.data.transcript,
       apiKey: env.GOOGLE_AI_STUDIO_API_KEY,
@@ -227,6 +263,7 @@ export async function POST(request: Request): Promise<Response> {
         clientDate: parsedBody.data.clientDate,
         wallets: combinedWallets,
         categories: categoryContext,
+        friends: friendContext,
         partner: partnerContext,
       },
     });

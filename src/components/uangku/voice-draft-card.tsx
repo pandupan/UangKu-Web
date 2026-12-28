@@ -343,6 +343,126 @@ function DraftCoupleControls({
   );
 }
 
+function DraftFriendLinkField({
+  draft,
+  index,
+  onChange,
+}: {
+  draft: VoiceDraftItem;
+  index: number;
+  onChange: (updated: VoiceDraftItem) => void;
+}) {
+  const candidates = draft.friendCandidates ?? [];
+  const linkedLabel =
+    draft.counterpartyFriendName ?? draft.counterpartyName ?? "Teman";
+
+  return (
+    <div className="space-y-2">
+      <label
+        className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+        htmlFor={`draft-party-${draft.tempId}`}
+      >
+        Kontak / Pihak
+      </label>
+      <input
+        className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+        id={`draft-party-${draft.tempId}`}
+        onChange={(e) =>
+          onChange({
+            ...draft,
+            counterpartyName: e.target.value || null,
+            counterpartyUserId: null,
+            counterpartyFriendCode: null,
+            counterpartyFriendName: null,
+            friendCandidates: [],
+          })
+        }
+        placeholder="Nama kontak"
+        type="text"
+        value={draft.counterpartyName ?? ""}
+      />
+      {draft.counterpartyUserId ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#111111] bg-[#8AE8A8] px-3 py-2 text-xs font-bold text-[#111111]"
+          data-testid={`voice-draft-friend-linked-${index}`}
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              Terhubung ke {linkedLabel}
+              {draft.counterpartyFriendCode
+                ? ` (${draft.counterpartyFriendCode})`
+                : ""}
+            </span>
+          </span>
+          <button
+            className="t-btn t-focus shrink-0 cursor-pointer rounded-full border-2 border-[#111111] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#111111] hover:bg-[#FFD54F]"
+            data-testid={`voice-draft-friend-unlink-${index}`}
+            onClick={() =>
+              onChange({
+                ...draft,
+                counterpartyUserId: null,
+                counterpartyFriendCode: null,
+                counterpartyFriendName: null,
+              })
+            }
+            type="button"
+          >
+            Lepas tautan
+          </button>
+        </div>
+      ) : null}
+      {!draft.counterpartyUserId && candidates.length > 0 ? (
+        <div
+          className="space-y-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-2.5 text-xs font-bold text-[#111111]"
+          data-testid={`voice-draft-friend-candidates-${index}`}
+        >
+          <p className="leading-snug">
+            {candidates.length === 1
+              ? "Apakah maksudmu teman ini?"
+              : "Beberapa teman cocok, pilih untuk menautkan akun:"}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {candidates.map((cand) => (
+              <button
+                className="t-btn t-focus cursor-pointer rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-[11px] font-extrabold text-[#111111] hover:bg-[#8AE8A8]"
+                data-testid={`voice-draft-friend-candidate-${index}-${cand.id}`}
+                key={cand.id}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    counterpartyName: cand.name,
+                    counterpartyUserId: cand.id,
+                    counterpartyFriendCode: cand.friendCode,
+                    counterpartyFriendName: cand.name,
+                  })
+                }
+                type="button"
+              >
+                {cand.name}
+                {cand.friendCode ? ` (${cand.friendCode})` : ""}
+              </button>
+            ))}
+            <button
+              className="t-btn t-focus cursor-pointer rounded-full border-2 border-[#111111] bg-[#161618] px-3 py-1 text-[11px] font-bold text-[#FAF8F4] hover:bg-[#2E2D38]"
+              onClick={() =>
+                onChange({
+                  ...draft,
+                  counterpartyUserId: null,
+                  friendCandidates: [],
+                })
+              }
+              type="button"
+            >
+              Kontak manual
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function DraftConditionalFields({
   draft,
   index,
@@ -428,24 +548,7 @@ function DraftConditionalFields({
       ) : null}
 
       {draft.type === "DEBT" || draft.type === "RECEIVABLE" ? (
-        <div>
-          <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
-            htmlFor={`draft-party-${draft.tempId}`}
-          >
-            Kontak / Pihak
-          </label>
-          <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
-            id={`draft-party-${draft.tempId}`}
-            onChange={(e) =>
-              onChange({ ...draft, counterpartyName: e.target.value || null })
-            }
-            placeholder="Nama kontak"
-            type="text"
-            value={draft.counterpartyName ?? ""}
-          />
-        </div>
+        <DraftFriendLinkField draft={draft} index={index} onChange={onChange} />
       ) : null}
     </>
   );
@@ -546,6 +649,26 @@ function buildNextTypeCategoryFields(
   return { categoryId: nextCats[0]?.id ?? null, newCategoryTempId: null };
 }
 
+function buildNextTypeFriendFields(
+  draft: VoiceDraftItem,
+  nextType: TransactionTypeValue
+) {
+  if (nextType !== "DEBT" && nextType !== "RECEIVABLE") {
+    return {
+      counterpartyUserId: null,
+      counterpartyFriendCode: null,
+      counterpartyFriendName: null,
+      friendCandidates: [],
+    };
+  }
+  return {
+    counterpartyUserId: draft.counterpartyUserId ?? null,
+    counterpartyFriendCode: draft.counterpartyFriendCode ?? null,
+    counterpartyFriendName: draft.counterpartyFriendName ?? null,
+    friendCandidates: draft.friendCandidates ?? [],
+  };
+}
+
 function buildDraftForTypeChange(
   draft: VoiceDraftItem,
   nextType: TransactionTypeValue,
@@ -577,6 +700,7 @@ function buildDraftForTypeChange(
       nextType === "TRANSFER" ? (draft.targetWalletId ?? fallbackTarget) : null,
     newTargetWalletTempId:
       nextType === "TRANSFER" ? (draft.newTargetWalletTempId ?? null) : null,
+    ...buildNextTypeFriendFields(draft, nextType),
     splitMode: isExpense ? draft.splitMode : "NONE",
     isCoupleShared: isExpense ? draft.isCoupleShared : false,
     partnerWalletId: isExpense ? draft.partnerWalletId : null,

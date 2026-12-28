@@ -244,7 +244,10 @@ function mapSingleDraftToItem(
     receiptKey: null,
     ...coupleFields,
     counterpartyName,
-    counterpartyUserId: null,
+    counterpartyUserId:
+      draft.type === "DEBT" || draft.type === "RECEIVABLE"
+        ? (draft.counterpartyUserId ?? null)
+        : null,
   };
 }
 
