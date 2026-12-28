@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { BrowserContext, Page, Response } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { renderSVG } from "uqr";
 
 /**
  * Valid 1x1 bright-yellow PNG binary (67 bytes) for upload tests
@@ -69,6 +70,9 @@ interface PageErrorTracker {
 }
 
 const INVITE_CODE_REGEX = /Kode:\s*(?<code>[A-Z0-9]{6,8})/u;
+const FRIEND_CODE_REGEX = /^[A-Z0-9]{8}$/u;
+const FRIEND_CODE_PREFIX_REGEX = /^[A-Z0-9]{8}/u;
+const CATAT_HEADER_BTN_REGEX = /^Catat (?:Manual|Suara)$/iu;
 const DASHBOARD_URL_REGEX = /\/dashboard/u;
 const REGISTER_URL_REGEX = /\/register/u;
 const FORGOT_PASSWORD_URL_REGEX = /\/forgot-password/u;
@@ -90,6 +94,7 @@ const FORBIDDEN_VOICE_JARGON = [
 
 const SCREENSHOT_DIR = process.env.E2E_SCREENSHOT_DIR || "";
 const QA_SCREENSHOT_DIR = process.env.QA_SCREENSHOT_DIR || "";
+const V3_SCREENSHOT_DIR = process.env.V3_SCREENSHOT_DIR || "";
 
 function getTodayWibYmd(): string {
   const formatted = new Intl.DateTimeFormat("en-CA", {
@@ -196,6 +201,113 @@ async function captureQaScreenshot(
     path: path.join(QA_SCREENSHOT_DIR, filename),
     fullPage,
   });
+}
+
+async function captureV3Screenshot(
+  page: Page,
+  filename: string,
+  fullPage = false
+): Promise<void> {
+  if (!V3_SCREENSHOT_DIR) {
+    return;
+  }
+  mkdirSync(V3_SCREENSHOT_DIR, { recursive: true });
+  if (fullPage) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(700);
+  await page.screenshot({
+    path: path.join(V3_SCREENSHOT_DIR, filename),
+    fullPage,
+  });
+}
+
+async function generateQrPngBuffer(page: Page, value: string): Promise<Buffer> {
+  const svg = renderSVG(value, {
+    ecc: "M",
+    border: 2,
+    pixelSize: 10,
+    whiteColor: "#FFFFFF",
+    blackColor: "#111111",
+  });
+  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const base64 = await page.evaluate(async (src) => {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Failed to load SVG QR"));
+      img.src = src;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas context unavailable");
+    }
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 20, 20, 360, 360);
+    return canvas.toDataURL("image/png").split(",")[1] ?? "";
+  }, dataUrl);
+  return Buffer.from(base64, "base64");
+}
+
+async function assertExportModalControls(
+  page: Page,
+  options: { coupleDisabled: boolean; expectCoupleSelected?: boolean }
+): Promise<void> {
+  await expect(page.getByTestId("export-modal")).toBeVisible();
+  await expect(page.getByTestId("export-format-pdf")).toBeVisible();
+  await expect(page.getByTestId("export-format-csv")).toBeVisible();
+  await expect(page.getByTestId("export-format-json")).toBeVisible();
+  await expect(page.getByTestId("export-datascope-all")).toBeVisible();
+  await expect(page.getByTestId("export-datascope-personal")).toBeVisible();
+  const coupleScopeBtn = page.getByTestId("export-datascope-couple");
+  await expect(coupleScopeBtn).toBeVisible();
+  if (options.coupleDisabled) {
+    await expect(coupleScopeBtn).toBeDisabled();
+  } else {
+    await expect(coupleScopeBtn).toBeEnabled();
+  }
+  if (options.expectCoupleSelected) {
+    await expect(coupleScopeBtn).toHaveAttribute("aria-pressed", "true");
+  }
+}
+
+async function assertSingleLineText(
+  page: Page,
+  text: string,
+  label: string
+): Promise<void> {
+  const el = page.getByText(text, { exact: true });
+  await expect(el, `[${label}] Missing text "${text}"`).toBeVisible();
+  const lineCount = await el.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = Array.from(range.getClientRects()).filter(
+      (r) => r.width > 1 && r.height > 1
+    );
+    const distinctTops = new Set(rects.map((r) => Math.round(r.top / 4)));
+    return distinctTops.size;
+  });
+  expect(
+    lineCount,
+    `[${label}] Expected "${text}" on 1 line, got ${lineCount} lines`
+  ).toBe(1);
+}
+
+async function measureOverflowMetrics(
+  page: Page,
+  route: string
+): Promise<{ innerWidth: number; route: string; scrollWidth: number }> {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  return { route, ...metrics };
 }
 
 async function assertDompetFilterSingleRow(
@@ -605,7 +717,13 @@ test.describe
       // 1b. Landing Page Mobile (390x844) + Escape-closable mobile menu + zero overflow
       await mobilePage.goto("/", { waitUntil: "networkidle" });
       await assertNoHorizontalOverflow(mobilePage, "Landing Mobile");
+      await assertSingleLineText(
+        mobilePage,
+        "Coba Catatan Suara",
+        "Landing Mobile 390px"
+      );
       await captureScreenshot(mobilePage, "02-landing-mobile.png", false);
+      await captureV3Screenshot(mobilePage, "07-landing-mobile-v3.png", false);
 
       await mobilePage.getByTestId("landing-mobile-menu-btn").click();
       await expect(mobilePage.locator("#mobile-nav-panel")).toBeVisible();
@@ -853,6 +971,12 @@ test.describe
       // Capture Wallets & Brand Icons screenshot (fullPage showing Bank, E-Wallet photo, Sekuritas, Anggaran)
       await captureScreenshot(pageA, "06-wallets-icons.png", true);
 
+      // Verify ExportModal opens from /wallets with PDF/CSV/JSON & Cakupan Data (couple disabled while unpaired)
+      await pageA.getByTestId("open-export-btn").click();
+      await assertExportModalControls(pageA, { coupleDisabled: true });
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("export-modal")).toBeHidden();
+
       // Navigate to /dashboard & verify Transfer did NOT inflate cashflow
       // Total balance: Tunai 600k + BCA 250k + Bibit 500k + GoPay Pribadi 100k = 1.450.000
       await pageA.getByTestId("nav-dashboard").click();
@@ -879,7 +1003,7 @@ test.describe
       expect((await findWalletByName(pageA, "Tunai")).balance).toBe(600_000);
 
       // 1. External Piutang to Budi Rp 100.000 -> Tunai drops immediately to 500k
-      await pageA.getByTestId("transactions-add-btn").click();
+      await openFabAction(pageA, "manual");
       await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
       await pageA.getByTestId("tx-type-RECEIVABLE").click();
       await pageA.getByTestId("tx-amount-input").fill("100000");
@@ -908,7 +1032,7 @@ test.describe
       expect((await findWalletByName(pageA, "Tunai")).balance).toBe(600_000);
 
       // 2. External Hutang to Toko Rp 50.000 -> wallet unchanged on creation
-      await pageA.getByTestId("transactions-add-btn").click();
+      await openFabAction(pageA, "manual");
       await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
       await pageA.getByTestId("tx-type-DEBT").click();
       await pageA.getByTestId("tx-amount-input").fill("50000");
@@ -933,6 +1057,157 @@ test.describe
 
       await expect(hutangRow).toContainText("Lunas");
       expect((await findWalletByName(pageA, "Tunai")).balance).toBe(550_000);
+
+      // Verify /transactions header has no duplicate Catat Manual / Catat Suara buttons
+      await expect(
+        pageA.getByRole("button", { name: CATAT_HEADER_BTN_REGEX })
+      ).toHaveCount(0);
+    });
+
+    test("Journey 3b: Friends Hub, QR Code, Deep-Link, QR PNG Upload, Quick Debt & Dashboard v3/PDF Modal", async () => {
+      // User A opens /friends -> verify 8-char friendCode & QR SVG img
+      await pageA.getByTestId("nav-friends").click();
+      await expect(pageA.getByTestId("friends-page")).toBeVisible();
+      const myCodeBtnA = pageA.getByTestId("friends-my-code");
+      await expect(myCodeBtnA).toBeVisible();
+      const codeAText = await myCodeBtnA.innerText();
+      const codeA = FRIEND_CODE_PREFIX_REGEX.exec(codeAText.trim())?.[0] ?? "";
+      expect(codeA, `Expected 8-char friend code, got "${codeAText}"`).toMatch(
+        FRIEND_CODE_REGEX
+      );
+
+      const qrImgA = pageA
+        .getByTestId("friends-qr-card")
+        .locator("img")
+        .first();
+      await expect(qrImgA).toBeVisible();
+      await expect
+        .poll(() =>
+          qrImgA.evaluate(
+            (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
+          )
+        )
+        .toBe(true);
+
+      // Verify scanner opens cleanly and closes with Escape
+      await pageA.getByTestId("friends-scan-qr-btn").click();
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeVisible();
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeHidden();
+
+      // Verify non-QR PNG upload reports clean error without crashing
+      await pageA.getByTestId("friends-scan-qr-btn").click();
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeVisible();
+      await pageA.getByTestId("qr-scanner-file-input").setInputFiles({
+        name: "not-a-qr.png",
+        mimeType: "image/png",
+        buffer: SAMPLE_PNG_BUFFER,
+      });
+      await expect(
+        pageA.getByTestId("qr-scanner-modal").getByRole("alert")
+      ).toContainText("Kode QR tidak terbaca");
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeHidden();
+
+      // User B visits /friends -> read codeB for real QR PNG upload decode test
+      await pageB.goto("/friends", { waitUntil: "networkidle" });
+      await expect(pageB.getByTestId("friends-page")).toBeVisible();
+      const codeBText = await pageB.getByTestId("friends-my-code").innerText();
+      const codeB = FRIEND_CODE_PREFIX_REGEX.exec(codeBText.trim())?.[0] ?? "";
+      expect(codeB).toMatch(FRIEND_CODE_REGEX);
+
+      // User A uploads a real QR PNG encoding User B's friend deep-link -> auto-lookup preview
+      const qrPngForB = await generateQrPngBuffer(
+        pageA,
+        `http://localhost:3000/friends?add=${codeB}`
+      );
+      await pageA.getByTestId("friends-scan-qr-btn").click();
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeVisible();
+      await pageA.getByTestId("qr-scanner-file-input").setInputFiles({
+        name: "qr-sari.png",
+        mimeType: "image/png",
+        buffer: qrPngForB,
+      });
+      await expect(pageA.getByTestId("qr-scanner-modal")).toBeHidden();
+      await expect(pageA.getByTestId("friends-lookup-preview")).toContainText(
+        userB.name
+      );
+
+      // User B visits /friends?add=<UserA.friendCode> -> auto-populates preview -> sends request
+      await pageB.goto(`/friends?add=${codeA}`, { waitUntil: "networkidle" });
+      await expect(pageB.getByTestId("friends-lookup-preview")).toContainText(
+        userA.name
+      );
+      await pageB.getByTestId("friends-send-request-btn").click();
+      await expect(pageB.getByTestId("friends-action-feedback")).toContainText(
+        "Permintaan pertemanan terkirim"
+      );
+
+      // User A sees nav-friends-badge (1) -> opens /friends -> accepts -> both in friends-list
+      await pageA.goto("/dashboard", { waitUntil: "networkidle" });
+      await expect(pageA.getByTestId("nav-friends-badge")).toHaveText("1");
+      await pageA.getByTestId("nav-friends").click();
+      await expect(pageA.getByTestId("friends-page")).toBeVisible();
+      await expect(pageA.getByTestId("friends-requests-section")).toContainText(
+        userB.name
+      );
+      await pageA.getByTestId("friends-accept-btn").first().click();
+      await expect(pageA.getByTestId("friends-list")).toContainText(userB.name);
+      await expect(pageA.getByTestId("nav-friends-badge")).toHaveCount(0);
+
+      await pageB.reload({ waitUntil: "networkidle" });
+      await expect(pageB.getByTestId("friends-list")).toContainText(userA.name);
+
+      // User A clicks friends-record-debt-btn -> TransactionModal opens prefilled -> saves Piutang Rp 25.000 (from BCA)
+      await pageA.getByTestId("friends-record-debt-btn").first().click();
+      await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
+      await expect(pageA.getByTestId("tx-counterparty-input")).toHaveValue(
+        userB.name
+      );
+      await pageA.getByTestId("tx-amount-input").fill("25000");
+      await pageA
+        .getByTestId("tx-description-input")
+        .fill("Patungan Kopi Sari");
+      await selectStickerOption(pageA, "tx-wallet-select", walletBcaAId);
+      await pageA.getByTestId("tx-submit-btn").click();
+      await expect(pageA.getByTestId("transaction-modal")).toBeHidden();
+
+      await expect(pageA.getByTestId("friends-list")).toContainText(
+        "Piutang Rp 25.000"
+      );
+      await assertNoHorizontalOverflow(pageA, "Friends Desktop");
+      await captureV3Screenshot(pageA, "01-friends-desktop.png", true);
+
+      // Mobile 390x844 Friends screenshot & overflow check
+      await pageA.setViewportSize({ width: 390, height: 844 });
+      await assertNoHorizontalOverflow(pageA, "Friends Mobile");
+      await captureV3Screenshot(pageA, "02-friends-mobile.png", false);
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+
+      // Assert dataScope=couple PDF export returns 400 when unpaired
+      const couplePdfUnpairedRes = await pageA.request.get(
+        "/api/export?scope=all&dataScope=couple&format=pdf"
+      );
+      expect(couplePdfUnpairedRes.status()).toBe(400);
+
+      // Dashboard v3 screenshot (Laporan btn + aligned donut card + Friends strip) & PDF Export modal screenshot
+      await pageA.getByTestId("nav-dashboard").click();
+      await expect(pageA.getByTestId("dashboard-page")).toBeVisible();
+      await expect(pageA.getByTestId("open-export-btn")).toBeVisible();
+      await expect(pageA.getByTestId("dashboard-friends-strip")).toContainText(
+        "1 Teman Terhubung"
+      );
+      await captureV3Screenshot(pageA, "05-dashboard-v3.png", true);
+
+      await pageA.getByTestId("open-export-btn").click();
+      await assertExportModalControls(pageA, { coupleDisabled: true });
+      await expect(pageA.getByTestId("export-format-pdf")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      await captureV3Screenshot(pageA, "04-export-pdf-modal.png", false);
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("export-modal")).toBeHidden();
     });
 
     test("Journey 4: Couple Nav Unlock, Bayar Masing-Masing (EACH_PAYS), Patungan 50/50 + Konfirmasi Pelunasan 2 Arah", async () => {
@@ -960,17 +1235,62 @@ test.describe
       expect(parsedCode).toBeTruthy();
       coupleInviteCode = parsedCode;
 
-      // User B opens /couple via bottom-of-dashboard link & joins -> nav-couple becomes visible
+      // Open Couple QR modal -> verify SVG img loads & capture screenshot
+      await pageA.getByTestId("couple-qr-open-btn").click();
+      await expect(pageA.getByTestId("couple-qr-modal")).toBeVisible();
+      const coupleQrImg = pageA
+        .getByTestId("couple-qr-card")
+        .locator("img")
+        .first();
+      await expect(coupleQrImg).toBeVisible();
+      await expect
+        .poll(() =>
+          coupleQrImg.evaluate(
+            (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
+          )
+        )
+        .toBe(true);
+      await captureV3Screenshot(pageA, "03-couple-qr-modal.png", false);
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("couple-qr-modal")).toBeHidden();
+
+      // User B opens /couple?join=CODE -> verify auto-prefill -> joins -> nav-couple becomes visible
       await pageB.goto("/dashboard", { waitUntil: "networkidle" });
       await expect(pageB.getByTestId("nav-couple")).toHaveCount(0);
-      await pageB.getByTestId("dashboard-open-couple-link").click();
+      await pageB.goto(`/couple?join=${coupleInviteCode}`, {
+        waitUntil: "networkidle",
+      });
       await expect(pageB.getByTestId("couple-empty-state")).toBeVisible();
-      await pageB.getByTestId("couple-join-code-input").fill(coupleInviteCode);
+      await expect(pageB.getByTestId("couple-join-code-input")).toHaveValue(
+        coupleInviteCode
+      );
       await pageB.getByTestId("couple-join-submit-btn").click();
       await expect(pageB.getByTestId("couple-space-title")).toHaveText(
         "Rumah Kita"
       );
       await expect(pageB.getByTestId("nav-couple")).toBeVisible();
+
+      // Verify couple-export-btn opens ExportModal with Cakupan Pasangan enabled & selected
+      await pageA.getByTestId("couple-export-btn").click();
+      await assertExportModalControls(pageA, {
+        coupleDisabled: false,
+        expectCoupleSelected: true,
+      });
+      await pageA.keyboard.press("Escape");
+      await expect(pageA.getByTestId("export-modal")).toBeHidden();
+
+      // Verify dataScope=couple PDF returns 200 %PDF- while paired
+      const couplePdfPairedRes = await pageA.request.get(
+        "/api/export?scope=all&dataScope=couple&format=pdf"
+      );
+      expect(couplePdfPairedRes.status()).toBe(200);
+      expect(couplePdfPairedRes.headers()["content-type"]).toContain(
+        "application/pdf"
+      );
+      expect(couplePdfPairedRes.headers()["server-timing"]).toBeTruthy();
+      const couplePdfBytes = await couplePdfPairedRes.body();
+      expect(couplePdfBytes.length).toBeGreaterThan(2000);
+      expect(couplePdfBytes.subarray(0, 5).toString("ascii")).toBe("%PDF-");
 
       // Create shared wallets: Tabungan A (1.000.000) & Tabungan B (1.000.000)
       const sharedWalletA = await createWalletViaUI(pageA, {
@@ -1309,33 +1629,154 @@ test.describe
         .poll(async () => (await findWalletByName(pageA, "Tunai")).balance)
         .toBe(470_000);
 
-      // 5e. Unpair Ruang Pasangan -> verify Arsip Ruang Pasangan (Baca-Saja) for both users
+      // 5e. Unpair Ruang Pasangan -> NO archive, nav-couple disappears immediately, balances/open debts kept intact
       await pageA.getByTestId("nav-couple").click();
+      await expect(pageA.getByTestId("couple-space-title")).toHaveText(
+        "Rumah Kita"
+      );
+
+      // Snapshot /api/couple before unpair (confirm no archivedSpaces key, record Dompet Bersama id & balance)
+      const preCoupleRes = await pageA.request.get("/api/couple");
+      expect(preCoupleRes.status()).toBe(200);
+      const preCoupleJson = (await preCoupleRes.json()) as {
+        activeSpace: {
+          wallets: WalletSummary[];
+        } | null;
+        archivedSpaces?: unknown;
+      };
+      expect(preCoupleJson.archivedSpaces).toBeUndefined();
+      const sharedDompet = preCoupleJson.activeSpace?.wallets.find(
+        (w) => w.type === "SHARED"
+      );
+      expect(sharedDompet).toBeDefined();
+
+      // Record one open 20.000 Patungan on Tabungan A right before unpair to prove open partner debt survives unpair
+      await pageA.getByTestId("couple-add-patungan-btn").click();
+      await expect(pageA.getByTestId("transaction-modal")).toBeVisible();
+      await pageA.getByTestId("tx-amount-input").fill("20000");
+      await pageA
+        .getByTestId("tx-description-input")
+        .fill("Snack Sebelum Unpair");
+      const tabunganAWallet = await findWalletByName(pageA, "Tabungan A");
+      await selectStickerOption(pageA, "tx-wallet-select", tabunganAWallet.id);
+      await pageA.getByTestId("tx-submit-btn").click();
+      await expect(pageA.getByTestId("transaction-modal")).toBeHidden();
+
+      const tabunganABeforeUnpair = (
+        await findWalletByName(pageA, "Tabungan A")
+      ).balance;
+      const tabunganBBeforeUnpair = (
+        await findWalletByName(pageB, "Tabungan B")
+      ).balance;
+
       await pageA.getByTestId("couple-unpair-open-btn").click();
       await expect(pageA.getByTestId("couple-unpair-modal")).toBeVisible();
       await pageA.getByTestId("couple-unpair-confirm-btn").click();
       await expect(pageA.getByTestId("couple-unpair-modal")).toBeHidden();
 
+      // nav-couple disappears immediately, empty state shown, NO Arsip Ruang Pasangan
+      await expect(pageA.getByTestId("nav-couple")).toHaveCount(0);
       await expect(pageA.getByTestId("couple-empty-state")).toBeVisible();
-      await expect(pageA.getByTestId("couple-archive-section")).toBeVisible();
-      await expect(pageA.getByTestId("couple-archive-section")).toContainText(
-        "Rumah Kita"
+      await expect(pageA.getByTestId("couple-archive-section")).toHaveCount(0);
+      expect(await pageA.locator("body").innerText()).not.toContain(
+        "Arsip Ruang Pasangan"
       );
-      await expect(pageA.getByTestId("couple-archive-section")).toContainText(
-        "Arsip (Baca-Saja)"
-      );
-      await expect(pageA.getByTestId("couple-archive-section")).toContainText(
-        "Makan Malam Berdua"
-      );
-      await expect(pageA.getByTestId("couple-archive-section")).toContainText(
-        "Jajan Berdua Masing-Masing"
+      expect(await pageA.locator("body").innerText()).not.toContain(
+        "archivedSpaces"
       );
 
-      await pageB.reload();
-      await expect(pageB.getByTestId("couple-archive-section")).toBeVisible();
-      await expect(pageB.getByTestId("couple-archive-section")).toContainText(
-        "Rumah Kita"
+      // Verify /api/couple has NO archivedSpaces and activeSpace is null for both users
+      const postCoupleARes = await pageA.request.get("/api/couple");
+      expect(postCoupleARes.status()).toBe(200);
+      const postCoupleAJson = (await postCoupleARes.json()) as {
+        activeSpace: unknown;
+        archivedSpaces?: unknown;
+      };
+      expect(postCoupleAJson.activeSpace).toBeNull();
+      expect(postCoupleAJson.archivedSpaces).toBeUndefined();
+
+      await pageB.reload({ waitUntil: "networkidle" });
+      await expect(pageB.getByTestId("nav-couple")).toHaveCount(0);
+      await expect(pageB.getByTestId("couple-archive-section")).toHaveCount(0);
+      expect(await pageB.locator("body").innerText()).not.toContain(
+        "Arsip Ruang Pasangan"
       );
+      const postCoupleBRes = await pageB.request.get("/api/couple");
+      const postCoupleBJson = (await postCoupleBRes.json()) as {
+        activeSpace: unknown;
+        archivedSpaces?: unknown;
+      };
+      expect(postCoupleBJson.activeSpace).toBeNull();
+      expect(postCoupleBJson.archivedSpaces).toBeUndefined();
+
+      // Verify former Dompet Bersama converted to private CASH keeping balance intact
+      const walletsAfterUnpairA = await fetchWallets(pageA);
+      const convertedDompet = walletsAfterUnpairA.find(
+        (w) => w.id === sharedDompet?.id
+      );
+      expect(convertedDompet).toBeDefined();
+      expect(convertedDompet?.type).toBe("CASH");
+      expect(convertedDompet?.isSharedWithPartner).toBe(false);
+      expect(convertedDompet?.balance).toBe(sharedDompet?.balance);
+
+      // Verify personal wallet balances & Tunai intact
+      expect((await findWalletByName(pageA, "Tabungan A")).balance).toBe(
+        tabunganABeforeUnpair
+      );
+      expect((await findWalletByName(pageB, "Tabungan B")).balance).toBe(
+        tabunganBBeforeUnpair
+      );
+      expect((await findWalletByName(pageA, "Tunai")).balance).toBe(470_000);
+
+      // Verify open partner receivable/debt kept manually (UNPAID, unlinked, counterpartyName intact)
+      const txARes = await pageA.request.get(
+        `/api/transactions?month=${currentMonth}`
+      );
+      const txAJson = (await txARes.json()) as {
+        transactions: Array<{
+          amount: number;
+          counterpartyName: string | null;
+          coupleSpaceId: string | null;
+          debtStatus: string | null;
+          description: string;
+          linkedTransactionId: string | null;
+          type: string;
+        }>;
+      };
+      const survivingReceivable = txAJson.transactions.find(
+        (tx) =>
+          tx.type === "RECEIVABLE" &&
+          tx.amount === 10_000 &&
+          tx.debtStatus === "UNPAID"
+      );
+      expect(survivingReceivable).toBeDefined();
+      expect(survivingReceivable?.coupleSpaceId).toBeNull();
+      expect(survivingReceivable?.linkedTransactionId).toBeNull();
+      expect(survivingReceivable?.counterpartyName).toBe(userB.name);
+
+      const txBRes = await pageB.request.get(
+        `/api/transactions?month=${currentMonth}`
+      );
+      const txBJson = (await txBRes.json()) as {
+        transactions: Array<{
+          amount: number;
+          counterpartyName: string | null;
+          coupleSpaceId: string | null;
+          debtStatus: string | null;
+          linkedTransactionId: string | null;
+          type: string;
+        }>;
+      };
+      const survivingDebt = txBJson.transactions.find(
+        (tx) =>
+          tx.type === "DEBT" &&
+          tx.amount === 10_000 &&
+          tx.debtStatus === "UNPAID"
+      );
+      expect(survivingDebt).toBeDefined();
+      expect(survivingDebt?.coupleSpaceId).toBeNull();
+      expect(survivingDebt?.linkedTransactionId).toBeNull();
+      expect(survivingDebt?.counterpartyName).toBe(userA.name);
     });
 
     test("Journey 6: Data Export (CSV & JSON), Settings (Google Pairing, Email Recaps, Verification, Avatar) & Zero Errors", async () => {
@@ -1361,7 +1802,7 @@ test.describe
         (res) =>
           res.url().includes("/api/export") && res.request().method() === "GET"
       );
-      await pageA.getByTestId("export-submit-btn").click();
+      await pageA.getByTestId("export-download-btn").click();
       const exportModalRes = await exportResponsePromise;
       expect(exportModalRes.status()).toBe(200);
       await expect(pageA.getByText("Berhasil mengunduh")).toBeVisible();
@@ -1369,6 +1810,23 @@ test.describe
       // Escape closes ExportModal
       await pageA.keyboard.press("Escape");
       await expect(pageA.getByTestId("export-modal")).toBeHidden();
+
+      // Verify /api/export PDF (real %PDF- bytes, >2000 bytes, Server-Timing present)
+      const pdfAllRes = await pageA.request.get(
+        "/api/export?scope=all&dataScope=all&format=pdf"
+      );
+      expect(pdfAllRes.status()).toBe(200);
+      expect(pdfAllRes.headers()["content-type"]).toContain("application/pdf");
+      expect(pdfAllRes.headers()["server-timing"]).toBeTruthy();
+      const pdfAllBuffer = await pdfAllRes.body();
+      expect(pdfAllBuffer.length).toBeGreaterThan(2000);
+      expect(pdfAllBuffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+
+      // Verify dataScope=couple returns 400 when unpaired
+      const coupleUnpairedAfterRes = await pageA.request.get(
+        "/api/export?scope=all&dataScope=couple&format=pdf"
+      );
+      expect(coupleUnpairedAfterRes.status()).toBe(400);
 
       // Verify /api/export CSV (UTF-8 BOM + headers) & JSON summary directly
       const csvAllRes = await pageA.request.get(
@@ -1527,11 +1985,15 @@ test.describe
         "Profil kamu disimpan."
       );
 
-      // Verify Export button exists on Settings too
+      // Verify Export & Kode Teman shortcut cards exist on Settings
       await expect(pageA.getByTestId("open-export-btn")).toBeVisible();
+      await expect(
+        pageA.getByTestId("settings-open-friends-link")
+      ).toBeVisible();
 
-      // Capture Settings & Export screenshot
+      // Capture Settings & Export screenshot (incl. Kode Teman & QR card + clean empty recap copy)
       await captureScreenshot(pageA, "08-settings-export.png", true);
+      await captureV3Screenshot(pageA, "08-settings-v3.png", true);
 
       // Reload and verify persisted profile & recap preferences
       await pageA.reload();
@@ -1781,17 +2243,230 @@ test.describe
 
       await contextC.close();
 
-      // 7c. Logged-in Mobile 390x844 Overflow Audit across ALL pages (using rich data from User A)
+      // 7c. Logged-in Mobile 390x844 Overflow Audit across ALL 10 pages (using rich data from User A)
+      const mobileAuditResults: Array<{
+        innerWidth: number;
+        route: string;
+        scrollWidth: number;
+      }> = [];
+      const publicRoutes = [
+        "/",
+        "/login",
+        "/register",
+        "/forgot-password",
+      ] as const;
+      await publicRoutes.reduce(async (chain, pubRoute) => {
+        await chain;
+        await mobilePage.goto(pubRoute, { waitUntil: "networkidle" });
+        mobileAuditResults.push(
+          await measureOverflowMetrics(mobilePage, pubRoute)
+        );
+      }, Promise.resolve());
+
       await pageA.setViewportSize({ width: 390, height: 844 });
-      await auditMobileRoute(pageA, "/dashboard", "07-dashboard-mobile.png");
-      await auditMobileRoute(pageA, "/wallets", "08-wallets-mobile.png");
-      await auditMobileRoute(
-        pageA,
-        "/transactions",
-        "09-transactions-mobile.png"
+      const authRoutes = [
+        ["/dashboard", "07-dashboard-mobile.png"],
+        ["/friends", null],
+        ["/wallets", "08-wallets-mobile.png"],
+        ["/transactions", "09-transactions-mobile.png"],
+        ["/couple", null],
+        ["/settings", null],
+      ] as const;
+      await authRoutes.reduce(async (chain, [authRoute, qaShot]) => {
+        await chain;
+        await auditMobileRoute(pageA, authRoute, qaShot);
+        mobileAuditResults.push(await measureOverflowMetrics(pageA, authRoute));
+        if (authRoute === "/transactions") {
+          await expect(
+            pageA.getByRole("button", { name: CATAT_HEADER_BTN_REGEX })
+          ).toHaveCount(0);
+          const searchInput = pageA.locator(
+            'input[placeholder*="Cari deskripsi"]'
+          );
+          await expect(searchInput).toBeVisible();
+          await pageA.evaluate(() => document.fonts.ready);
+          const placeholderFits = await searchInput.evaluate((el) => {
+            const input = el as HTMLInputElement;
+            const style = getComputedStyle(input);
+            const phStyle = getComputedStyle(input, "::placeholder");
+            const canvas = document.createElement("canvas");
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              return { fits: true };
+            }
+            ctx.font = `${phStyle.fontWeight || style.fontWeight} ${phStyle.fontSize || style.fontSize} ${phStyle.fontFamily || style.fontFamily}`;
+            const textWidth = ctx.measureText(input.placeholder).width;
+            const rectWidth = input.getBoundingClientRect().width;
+            const pl = Number.parseFloat(style.paddingLeft || "0");
+            const pr = Number.parseFloat(style.paddingRight || "0");
+            const bl = Number.parseFloat(style.borderLeftWidth || "0");
+            const br = Number.parseFloat(style.borderRightWidth || "0");
+            // On <input type="search">, Blink's clientWidth excludes horizontal padding, so derive inner text width from rectWidth.
+            const available = rectWidth - bl - br - pl - pr;
+            return {
+              clientWidth: Math.round(input.clientWidth),
+              rectWidth: Math.round(rectWidth),
+              pl: Math.round(pl),
+              pr: Math.round(pr),
+              textWidth: Math.round(textWidth),
+              available: Math.round(available),
+              font: ctx.font,
+              fits: textWidth <= available,
+            };
+          });
+          console.log(
+            `TX_SEARCH_PLACEHOLDER_JSON:${JSON.stringify(placeholderFits)}`
+          );
+          await captureV3Screenshot(
+            pageA,
+            "06-transactions-mobile-v3.png",
+            false
+          );
+          if ("fits" in placeholderFits && "textWidth" in placeholderFits) {
+            expect(
+              placeholderFits.fits,
+              `Expected search placeholder to fit on 390px (${placeholderFits.textWidth}px vs ${placeholderFits.available}px)`
+            ).toBe(true);
+          }
+        }
+      }, Promise.resolve());
+      console.log(`MOBILE_AUDIT_JSON:${JSON.stringify(mobileAuditResults)}`);
+      await pageA.setViewportSize({ width: 1440, height: 900 });
+
+      expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
+      expect(
+        tracker.serverErrors,
+        "Unexpected HTTP 5xx responses detected"
+      ).toEqual([]);
+    });
+
+    test("Journey 8: SEO / GEO / Favicon Endpoints & Real Server-Timing Benchmarks", async () => {
+      // 8a. Smile Favicon, PNG icons, OG image
+      const iconSvgRes = await pageA.request.get("/icon.svg");
+      expect(iconSvgRes.status()).toBe(200);
+      expect(iconSvgRes.headers()["content-type"]).toContain("svg");
+
+      await Promise.all(
+        [
+          "/icon-192.png",
+          "/icon-512.png",
+          "/apple-touch-icon.png",
+          "/og-image.png",
+        ].map(async (pngPath) => {
+          const res = await pageA.request.get(pngPath);
+          expect(res.status(), `Expected 200 for ${pngPath}`).toBe(200);
+          expect(res.headers()["content-type"]).toContain("image/png");
+          const buf = await res.body();
+          expect(
+            buf.length,
+            `Expected non-empty PNG for ${pngPath}`
+          ).toBeGreaterThan(500);
+        })
       );
-      await auditMobileRoute(pageA, "/couple");
-      await auditMobileRoute(pageA, "/settings");
+
+      // 8b. Manifest
+      const manifestRes = await pageA.request.get("/manifest.webmanifest");
+      expect(manifestRes.status()).toBe(200);
+      const manifest = (await manifestRes.json()) as {
+        name: string;
+        theme_color: string;
+      };
+      expect(manifest.name).toBe("UangKU");
+      expect(manifest.theme_color).toBe("#FFD54F");
+
+      // 8c. robots.txt
+      const robotsRes = await pageA.request.get("/robots.txt");
+      expect(robotsRes.status()).toBe(200);
+      const robotsText = await robotsRes.text();
+      for (const required of [
+        "GPTBot",
+        "PerplexityBot",
+        "OAI-SearchBot",
+        "ClaudeBot",
+        "Disallow: /dashboard",
+        "Disallow: /friends",
+        "Disallow: /api/",
+      ]) {
+        expect(robotsText, `robots.txt missing "${required}"`).toContain(
+          required
+        );
+      }
+
+      // 8d. sitemap.xml
+      const sitemapRes = await pageA.request.get("/sitemap.xml");
+      expect(sitemapRes.status()).toBe(200);
+      expect(sitemapRes.headers()["content-type"]).toContain("xml");
+      const sitemapText = await sitemapRes.text();
+      expect(sitemapText).toContain("<loc>");
+      expect(sitemapText).toContain("/");
+
+      // 8e. llms.txt & llms-full.txt (0 em dashes)
+      await Promise.all(
+        ["/llms.txt", "/llms-full.txt"].map(async (llmsPath) => {
+          const res = await pageA.request.get(llmsPath);
+          expect(res.status(), `Expected 200 for ${llmsPath}`).toBe(200);
+          const txt = await res.text();
+          expect(txt.length).toBeGreaterThan(100);
+          expect(txt, `${llmsPath} contains em dash`).not.toContain("\u2014");
+        })
+      );
+
+      // 8f. Root HTML JSON-LD, og:image, icon.svg, NO aggregateRating
+      const homeHtmlRes = await pageA.request.get("/");
+      expect(homeHtmlRes.status()).toBe(200);
+      const homeHtml = await homeHtmlRes.text();
+      expect(homeHtml).toContain("application/ld+json");
+      expect(homeHtml).toContain("SoftwareApplication");
+      expect(homeHtml).not.toContain("aggregateRating");
+      expect(homeHtml).toContain("og-image.png");
+      expect(homeHtml).toContain("icon.svg");
+
+      // 8g. Measure REAL Server-Timing Headers (cold & warm)
+      const benchEndpoints = [
+        "/api/health",
+        `/api/dashboard?month=${currentMonth}`,
+        `/api/transactions?month=${currentMonth}`,
+        "/api/wallets",
+        "/api/friends",
+        `/api/couple?month=${currentMonth}`,
+        "/api/export?scope=all&dataScope=all&format=pdf",
+      ];
+      const benchResults: Array<{
+        coldHeader: string | null;
+        coldWallMs: number;
+        endpoint: string;
+        status: number;
+        warmHeader: string | null;
+        warmWallMs: number;
+      }> = [];
+      await benchEndpoints.reduce(async (chain, endpoint) => {
+        await chain;
+        const t0 = performance.now();
+        const coldRes = await pageA.request.get(endpoint);
+        await coldRes.body();
+        const coldWallMs = Number((performance.now() - t0).toFixed(1));
+        const coldHeader = coldRes.headers()["server-timing"] ?? null;
+
+        const t1 = performance.now();
+        const warmRes = await pageA.request.get(endpoint);
+        await warmRes.body();
+        const warmWallMs = Number((performance.now() - t1).toFixed(1));
+        const warmHeader = warmRes.headers()["server-timing"] ?? null;
+
+        expect(coldRes.status(), `Cold ${endpoint}`).toBe(200);
+        expect(warmRes.status(), `Warm ${endpoint}`).toBe(200);
+        expect(warmHeader, `Missing Server-Timing on ${endpoint}`).toBeTruthy();
+
+        benchResults.push({
+          endpoint,
+          status: warmRes.status(),
+          coldWallMs,
+          coldHeader,
+          warmWallMs,
+          warmHeader,
+        });
+      }, Promise.resolve());
+      console.log(`SERVER_TIMING_JSON:${JSON.stringify(benchResults)}`);
 
       expect(tracker.pageErrors, "Uncaught page errors detected").toEqual([]);
       expect(
