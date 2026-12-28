@@ -27,8 +27,8 @@ _Avoid_: Limit, kuota, budget
 ## Keuangan Pasangan
 
 **Ruang Pasangan**:
-Ruang kolaborasi yang menghubungkan tepat dua pengguna melalui kode undangan untuk memantau total keuangan dan pengeluaran bersama.
-_Avoid_: Grup couple, tim, workspace pasangan
+Ruang kolaborasi yang menghubungkan tepat dua pengguna melalui kode undangan untuk memantau total keuangan dan pengeluaran bersama. Ketika salah satu pengguna keluar, **Ruang Pasangan** langsung dilepas tanpa menyimpan arsip: **Dompet Bersama** diubah menjadi **Dompet** pribadi dengan saldo utuh, sementara sisa **Hutang** dan **Piutang** tetap tersimpan sebagai catatan manual dengan nama pihak terkait.
+_Avoid_: Grup couple, tim, workspace pasangan, arsip ruang pasangan, hapus saldo
 
 **Dompet Bersama**:
 **Dompet** yang dimiliki bersama di dalam **Ruang Pasangan** sehingga saldo dan setiap **Transaksi**-nya dapat dilihat serta dicatat oleh kedua pasangan.
@@ -38,9 +38,15 @@ _Avoid_: Rekening bersama, kantong couple
 **Transaksi** pengeluaran bersama di dalam **Ruang Pasangan** yang dibayar terlebih dahulu oleh satu pasangan dan dibagi porsinya (bawaan 50/50 atau porsi kustom), sehingga otomatis membentuk **Piutang** bagi pembayar dan **Hutang** bagi pasangan lainnya tanpa menggandakan total pengeluaran maupun total saldo gabungan di **Ruang Pasangan**.
 _Avoid_: Split bill, talangan, bagi rata
 
-**Arsip Ruang Pasangan**:
-Status baca-saja bagi riwayat **Transaksi** bersama dan **Dompet Bersama** setelah salah satu pengguna keluar dari **Ruang Pasangan**, sementara sisa **Hutang** dan **Piutang** tetap dapat dilunasi secara manual.
-_Avoid_: Hapus pasangan, reset couple
+## Pertemanan
+
+**Teman**:
+Hubungan saling terhubung antar dua pengguna UangKU di luar **Ruang Pasangan** untuk melihat ringkasan saldo **Hutang** dan **Piutang** bersih serta mempercepat pencatatan transaksi bersama.
+_Avoid_: Kontak eksternal, follower, anggota grup
+
+**Kode Teman**:
+Kode unik 8 karakter huruf besar dan angka yang dapat dibagikan sebagai teks atau kode QR agar pengguna lain dapat mengirim permintaan **Teman** secara langsung.
+_Avoid_: ID publik, link rahasia, token teman
 
 ## Hutang & Piutang
 

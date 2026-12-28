@@ -18,6 +18,7 @@ model User {
   email             String   @unique
   emailVerified     Boolean  @default(false)
   image             String?
+  friendCode        String?  @unique
   emailWeeklyRecap  Boolean  @default(true)
   emailMonthlyRecap Boolean  @default(true)
   createdAt         DateTime @default(now())
@@ -28,6 +29,8 @@ model User {
   wallets                  Wallet[]
   categories               Category[]
   coupleMembers            CoupleMember[]
+  sentFriendships          Friendship[]     @relation("SentFriendships")
+  receivedFriendships      Friendship[]     @relation("ReceivedFriendships")
   transactions             Transaction[]    @relation("UserTransactions")
   counterpartyTransactions Transaction[]    @relation("CounterpartyTransactions")
   budgets                  Budget[]
@@ -49,6 +52,7 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
   @@map("session")
 }
 
@@ -70,6 +74,7 @@ model Account {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, providerId])
   @@map("account")
 }
 
@@ -110,6 +115,11 @@ enum CoupleSpaceStatus {
 enum CoupleRole {
   OWNER
   PARTNER
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
 }
 
 enum TransactionType {
@@ -155,6 +165,8 @@ model Wallet {
   partnerWalletTransactions Transaction[] @relation("PartnerWalletTransactions")
 
   @@index([userId])
+  @@index([userId, isArchived])
+  @@index([userId, isSharedWithPartner, isArchived])
   @@index([coupleSpaceId])
 }
 
@@ -205,6 +217,22 @@ model CoupleMember {
   @@index([userId])
 }
 
+model Friendship {
+  id           String           @id @default(cuid())
+  userId       String
+  friendUserId String
+  status       FriendshipStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  user       User @relation("SentFriendships", fields: [userId], references: [id], onDelete: Cascade)
+  friendUser User @relation("ReceivedFriendships", fields: [friendUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, friendUserId])
+  @@index([userId, status])
+  @@index([friendUserId, status])
+}
+
 model Transaction {
   id                  String          @id @default(cuid())
   userId              String
@@ -242,10 +270,13 @@ model Transaction {
   coupleSpace      CoupleSpace? @relation(fields: [coupleSpaceId], references: [id], onDelete: SetNull)
 
   @@index([userId, date])
+  @@index([userId, type, date])
   @@index([coupleSpaceId, date])
+  @@index([coupleSpaceId, isCoupleShared, date])
   @@index([walletId])
   @@index([partnerWalletId])
   @@index([debtStatus])
+  @@index([userId, debtStatus])
   @@index([linkedTransactionId])
   @@index([counterpartyUserId])
 }

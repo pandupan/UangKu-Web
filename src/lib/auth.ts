@@ -9,6 +9,7 @@ import {
   buildWelcomeEmail,
   sendEmail,
 } from "./email";
+import { executeD1Batch, formatD1Timestamp, generateFriendCode } from "./perf";
 import type { AppPrismaClient } from "./prisma";
 import { createPrismaClient } from "./prisma";
 
@@ -21,15 +22,64 @@ export interface AuthRuntimeEnv extends EmailRuntimeEnv {
 
 /**
  * Idempotently seeds default UangKU data for a newly registered user (PRD 3.1):
+ * - Assigns an 8-character friendCode if missing (OR IGNORE safe on collision)
  * - 1 default personal wallet: "Tunai" (Rp 0, CASH, private)
  * - 11 default Indonesian categories (7 EXPENSE + 4 INCOME)
  *
- * Uses sequential statements (no interactive transactions) for Cloudflare D1 compatibility.
+ * When `db` is provided, all writes execute in a single atomic D1 batch round-trip.
+ * Falls back to sequential Prisma statements only when `db` is omitted.
  */
 export async function seedUserDefaults(
   prisma: AppPrismaClient,
-  userId: string
+  userId: string,
+  db?: D1Database
 ): Promise<void> {
+  if (db) {
+    const now = formatD1Timestamp();
+    const statements: D1PreparedStatement[] = [
+      db
+        .prepare(
+          'UPDATE OR IGNORE "user" SET "friendCode" = ?, "updatedAt" = ? WHERE "id" = ? AND "friendCode" IS NULL'
+        )
+        .bind(generateFriendCode(), now, userId),
+      db
+        .prepare(
+          'INSERT INTO "Wallet" ("id", "userId", "name", "type", "balance", "color", "icon", "isSharedWithPartner", "isArchived", "createdAt", "updatedAt") SELECT ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM "Wallet" WHERE "userId" = ?)'
+        )
+        .bind(
+          crypto.randomUUID(),
+          userId,
+          DEFAULT_WALLET.name,
+          DEFAULT_WALLET.type,
+          DEFAULT_WALLET.balance,
+          DEFAULT_WALLET.color,
+          DEFAULT_WALLET.icon,
+          now,
+          now,
+          userId
+        ),
+      ...DEFAULT_CATEGORIES.map((category) =>
+        db
+          .prepare(
+            'INSERT OR IGNORE INTO "Category" ("id", "userId", "name", "kind", "icon", "color", "isDefault", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+          )
+          .bind(
+            crypto.randomUUID(),
+            userId,
+            category.name,
+            category.kind,
+            category.icon,
+            category.color,
+            now,
+            now
+          )
+      ),
+    ];
+
+    await executeD1Batch(db, statements);
+    return;
+  }
+
   const existingWalletCount = await prisma.wallet.count({
     where: { userId },
   });
@@ -149,6 +199,13 @@ export function createAuth(
       provider: "sqlite",
       transaction: false,
     }),
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 300,
+        strategy: "compact",
+      },
+    },
     ...(socialProviders ? { socialProviders } : {}),
     account: {
       accountLinking: {
@@ -206,7 +263,7 @@ export function createAuth(
       user: {
         create: {
           after: async (user) => {
-            await seedUserDefaults(prisma, user.id);
+            await seedUserDefaults(prisma, user.id, db);
             if (user.emailVerified) {
               const message = buildWelcomeEmail({
                 name: user.name || "Teman UangKU",

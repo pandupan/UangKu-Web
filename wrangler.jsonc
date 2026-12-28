@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-26",
   "compatibility_flags": ["nodejs_compat"],
   "main": "./worker/index.ts",
+  "placement": {
+    "mode": "smart"
+  },
   "observability": {
     "enabled": true,
     "traces": {
