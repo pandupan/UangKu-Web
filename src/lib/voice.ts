@@ -41,8 +41,24 @@ const RECEIPT_EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
 export const PRIMARY_WHISPER_MODEL =
   "@cf/openai/whisper-large-v3-turbo" as const;
 export const FALLBACK_WHISPER_MODEL = "@cf/openai/whisper" as const;
-export const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite" as const;
-export const FALLBACK_GEMINI_MODEL = "gemini-2.5-flash-lite" as const;
+/**
+ * Free-tier Gemini model fallback chain ordered from highest verified
+ * capability to fastest high-quota fallback. Only models that passed live
+ * Indonesian dialect/setup + receipt OCR checks on `v1beta` are included.
+ * (`gemini-3.8-flash` and `gemini-3.6-flash` stayed `503`/timeout in live
+ * probes on 2026-12-28 and can be prepended once stable.)
+ */
+export const GEMINI_MODEL_CHAIN = [
+  "gemini-3-flash-preview",
+  "gemini-helium",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+] as const;
+export const [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL] = GEMINI_MODEL_CHAIN;
+export const GEMINI_MODEL_TIMEOUT_MS = 10_000;
+export const GEMINI_RECEIPT_MODEL_TIMEOUT_MS = 11_000;
+export const GEMINI_TOTAL_TIMEOUT_MS = 25_000;
+export const GEMINI_MIN_ATTEMPT_BUDGET_MS = 1500;
 export const LOCAL_FALLBACK_MODEL = "local-fallback" as const;
 
 export const STT_UNAVAILABLE_CODE = "STT_UNAVAILABLE" as const;
@@ -2007,8 +2023,13 @@ export function buildVoiceCategorizationPrompt(
     "   - DILARANG menyebut kata teknis seperti AI, Gemini, LLM, model, parser, JSON, API, prompt, OCR, atau fallback.",
   ].join("\n");
 
+  const yesterdayDate = shiftIsoDate(referenceDate, -1);
+  const twoDaysAgoDate = shiftIsoDate(referenceDate, -2);
+
   const userPrompt = [
     `Tanggal referensi (hari ini): ${referenceDate}`,
+    `Tanggal kemarin (wingi/kamari): ${yesterdayDate}`,
+    `Tanggal kemarin lusa (dhewingi/winginane/mangkukna): ${twoDaysAgoDate}`,
     "",
     "Daftar Dompet pengguna:",
     walletLines,
@@ -2094,8 +2115,13 @@ function formatPromptContextBlock(context: VoiceCategorizationContext): {
     ? `Pengguna memiliki Ruang Pasangan aktif (coupleSpaceId: "${context.partner.coupleSpaceId}", nama ruang: "${context.partner.spaceName ?? "Ruang Pasangan"}", nama pasangan: "${context.partner.partnerName ?? "Pasangan"}").`
     : "Pengguna belum terhubung ke Ruang Pasangan aktif.";
 
+  const yesterdayDate = shiftIsoDate(referenceDate, -1);
+  const twoDaysAgoDate = shiftIsoDate(referenceDate, -2);
+
   const contextBlock = [
     `Tanggal referensi (hari ini): ${referenceDate}`,
+    `Tanggal kemarin: ${yesterdayDate}`,
+    `Tanggal kemarin lusa: ${twoDaysAgoDate}`,
     "",
     "Daftar Dompet pengguna:",
     walletLines,
@@ -4468,27 +4494,63 @@ function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
   }
 }
 
+function createGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { apiVersion: "v1beta" },
+  });
+}
+
+async function runWithAbortTimeout<T>(
+  timeoutMs: number,
+  task: (signal: AbortSignal) => Promise<T>
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`GEMINI_TIMEOUT_${timeoutMs}ms`);
+      controller.abort(error);
+      reject(error);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([task(controller.signal), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function requestGeminiStructuredDrafts(params: {
   ai: GoogleGenAI;
   context: VoiceCategorizationContext;
   model: string;
   prompt: { systemInstruction: string; userPrompt: string };
   startTime: number;
+  timeoutMs: number;
   transcript: string;
 }): Promise<VoiceCategorizeResult | null> {
-  const { ai, context, model, prompt, startTime, transcript } = params;
+  const { ai, context, model, prompt, startTime, timeoutMs, transcript } =
+    params;
 
   try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: prompt.userPrompt,
-      config: {
-        systemInstruction: prompt.systemInstruction,
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: GEMINI_RESPONSE_SCHEMA,
-      },
-    });
+    const response = await runWithAbortTimeout(timeoutMs, (abortSignal) =>
+      ai.models.generateContent({
+        model,
+        contents: prompt.userPrompt,
+        config: {
+          systemInstruction: prompt.systemInstruction,
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+          abortSignal,
+        },
+      })
+    );
 
     const payload = parseGeminiJsonPayload(response.text ?? "");
     if (!payload) {
@@ -4526,10 +4588,10 @@ async function requestGeminiStructuredDrafts(params: {
 
 /**
  * Categorizes an Indonesian transcript into structured Draft Transaksi AI items
- * (plus optional new wallet and category setup drafts) using Google AI Studio
- * Gemini Flash (`gemini-3.5-flash-lite` with fallback to
- * `gemini-2.5-flash-lite`), falling back to the deterministic local parser only
- * when the API key is missing or Gemini requests fail.
+ * (plus optional new wallet and category setup drafts) using the verified
+ * `GEMINI_MODEL_CHAIN` on `v1beta` with per-model and total wall-clock
+ * timeouts, falling back to the deterministic local parser only when the API
+ * key is missing or every model fails/times out.
  */
 export async function categorizeTranscript(params: {
   apiKey?: string | null;
@@ -4557,31 +4619,29 @@ export async function categorizeTranscript(params: {
   const apiKey = params.apiKey?.trim() ?? "";
 
   if (apiKey) {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = createGeminiClient(apiKey);
     const prompt = buildVoiceCategorizationPrompt(transcript, params.context);
 
-    const primaryResult = await requestGeminiStructuredDrafts({
-      ai,
-      model: PRIMARY_GEMINI_MODEL,
-      prompt,
-      context: params.context,
-      transcript,
-      startTime,
-    });
-    if (primaryResult) {
-      return primaryResult;
-    }
+    for (const model of GEMINI_MODEL_CHAIN) {
+      const remainingBudgetMs =
+        GEMINI_TOTAL_TIMEOUT_MS - (performance.now() - startTime);
+      if (remainingBudgetMs < GEMINI_MIN_ATTEMPT_BUDGET_MS) {
+        break;
+      }
 
-    const fallbackModelResult = await requestGeminiStructuredDrafts({
-      ai,
-      model: FALLBACK_GEMINI_MODEL,
-      prompt,
-      context: params.context,
-      transcript,
-      startTime,
-    });
-    if (fallbackModelResult) {
-      return fallbackModelResult;
+      // biome-ignore lint/performance/noAwaitInLoops: sequential capability-first fallback avoids burning lower-tier quotas when higher-tier models succeed
+      const attemptResult = await requestGeminiStructuredDrafts({
+        ai,
+        model,
+        prompt,
+        context: params.context,
+        transcript,
+        startTime,
+        timeoutMs: Math.min(GEMINI_MODEL_TIMEOUT_MS, remainingBudgetMs),
+      });
+      if (attemptResult) {
+        return attemptResult;
+      }
     }
   }
 
@@ -4605,36 +4665,48 @@ async function requestGeminiReceiptDrafts(params: {
   model: string;
   prompt: { systemInstruction: string; userPrompt: string };
   startTime: number;
+  timeoutMs: number;
 }): Promise<VoiceCategorizeResult | null> {
-  const { ai, base64Image, context, mimeType, model, prompt, startTime } =
-    params;
+  const {
+    ai,
+    base64Image,
+    context,
+    mimeType,
+    model,
+    prompt,
+    startTime,
+    timeoutMs,
+  } = params;
 
   try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              inlineData: {
-                data: base64Image,
-                mimeType,
+    const response = await runWithAbortTimeout(timeoutMs, (abortSignal) =>
+      ai.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  data: base64Image,
+                  mimeType,
+                },
               },
-            },
-            {
-              text: prompt.userPrompt,
-            },
-          ],
+              {
+                text: prompt.userPrompt,
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: prompt.systemInstruction,
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseSchema: RECEIPT_RESPONSE_SCHEMA,
+          abortSignal,
         },
-      ],
-      config: {
-        systemInstruction: prompt.systemInstruction,
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: RECEIPT_RESPONSE_SCHEMA,
-      },
-    });
+      })
+    );
 
     const payload = parseGeminiJsonPayload(response.text ?? "");
     if (!payload) {
@@ -4667,9 +4739,8 @@ async function requestGeminiReceiptDrafts(params: {
 
 /**
  * Scans an ephemeral receipt photo, QRIS slip, transfer proof, or handwritten
- * warung note in memory via Gemini Flash multimodal vision
- * (`gemini-3.5-flash-lite` with fallback to `gemini-2.5-flash-lite`).
- * Never persists image bytes.
+ * warung note in memory via the verified `GEMINI_MODEL_CHAIN` on `v1beta` with
+ * per-model and total wall-clock timeouts. Never persists image bytes.
  */
 export async function scanReceiptImageWithGemini(params: {
   apiKey?: string | null;
@@ -4703,33 +4774,30 @@ export async function scanReceiptImageWithGemini(params: {
 
   const startTime = performance.now();
   const base64Image = uint8ArrayToBase64(bytes);
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = createGeminiClient(apiKey);
   const prompt = buildReceiptScanPrompt(context);
 
-  const primaryResult = await requestGeminiReceiptDrafts({
-    ai,
-    base64Image,
-    mimeType,
-    model: PRIMARY_GEMINI_MODEL,
-    prompt,
-    context,
-    startTime,
-  });
-  if (primaryResult) {
-    return primaryResult;
-  }
+  for (const model of GEMINI_MODEL_CHAIN) {
+    const remainingBudgetMs =
+      GEMINI_TOTAL_TIMEOUT_MS - (performance.now() - startTime);
+    if (remainingBudgetMs < GEMINI_MIN_ATTEMPT_BUDGET_MS) {
+      break;
+    }
 
-  const fallbackModelResult = await requestGeminiReceiptDrafts({
-    ai,
-    base64Image,
-    mimeType,
-    model: FALLBACK_GEMINI_MODEL,
-    prompt,
-    context,
-    startTime,
-  });
-  if (fallbackModelResult) {
-    return fallbackModelResult;
+    // biome-ignore lint/performance/noAwaitInLoops: sequential capability-first fallback avoids burning lower-tier quotas when higher-tier models succeed
+    const attemptResult = await requestGeminiReceiptDrafts({
+      ai,
+      base64Image,
+      mimeType,
+      model,
+      prompt,
+      context,
+      startTime,
+      timeoutMs: Math.min(GEMINI_RECEIPT_MODEL_TIMEOUT_MS, remainingBudgetMs),
+    });
+    if (attemptResult) {
+      return attemptResult;
+    }
   }
 
   throw new VoicePipelineError(

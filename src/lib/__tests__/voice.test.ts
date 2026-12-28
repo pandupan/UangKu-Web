@@ -7,6 +7,7 @@ import {
   EMPTY_TRANSCRIPT_CODE,
   FALLBACK_GEMINI_MODEL,
   FALLBACK_WHISPER_MODEL,
+  GEMINI_MODEL_CHAIN,
   LOCAL_FALLBACK_MODEL,
   MAX_AUDIO_FILE_SIZE_BYTES,
   MAX_RECEIPT_IMAGE_BYTES,
@@ -977,9 +978,124 @@ describe("Receipt Image Validation & OCR Prompt Builder", () => {
 });
 
 describe("Gemini Model Constants & Voice Wallet/Category Setup Drafts", () => {
-  test("pins live Gemini Flash Lite primary and fallback models", () => {
-    expect(PRIMARY_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
-    expect(FALLBACK_GEMINI_MODEL).toBe("gemini-2.5-flash-lite");
+  test("pins verified best-first Gemini v1beta fallback chain", () => {
+    expect(GEMINI_MODEL_CHAIN).toEqual([
+      "gemini-3-flash-preview",
+      "gemini-helium",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-flash-lite",
+    ]);
+    expect(PRIMARY_GEMINI_MODEL).toBe("gemini-3-flash-preview");
+    expect(FALLBACK_GEMINI_MODEL).toBe("gemini-helium");
+  });
+
+  test("includes relative date facts in voice prompt without anchoring bias", () => {
+    const prompt = buildVoiceCategorizationPrompt(
+      "wingi tuku kopi 20rb",
+      TEST_CONTEXT
+    );
+    expect(prompt.userPrompt).toContain(
+      "Tanggal referensi (hari ini): 2026-12-26"
+    );
+    expect(prompt.userPrompt).toContain(
+      "Tanggal kemarin (wingi/kamari): 2026-12-25"
+    );
+    expect(prompt.userPrompt).toContain("2026-12-24");
+  });
+
+  test("falls through GEMINI_MODEL_CHAIN on 429, 503, and invalid JSON on v1beta", async () => {
+    const originalFetch = globalThis.fetch;
+    const calledUrls: string[] = [];
+    let callIdx = 0;
+
+    globalThis.fetch = ((input: string | URL | Request) => {
+      calledUrls.push(String(input));
+      callIdx += 1;
+      if (callIdx === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 429 } }), {
+            status: 429,
+            headers: { "content-type": "application/json" },
+          })
+        );
+      }
+      if (callIdx === 2) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 503 } }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          })
+        );
+      }
+      if (callIdx === 3) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              candidates: [
+                { content: { parts: [{ text: "not-valid-json" }] } },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        summary: "Pembelian kopi Rp 20.000 sudah dicatat.",
+                        walletDrafts: [],
+                        categoryDrafts: [],
+                        drafts: [
+                          {
+                            type: "EXPENSE",
+                            amount: 20_000,
+                            description: "Kopi",
+                            date: "2026-12-26",
+                            walletId: "w_tunai",
+                            categoryId: "c_makan",
+                            isCoupleShared: false,
+                            splitMode: "NONE",
+                            confidence: 0.95,
+                            reasoning: "Kopi Rp 20.000 lewat Tunai.",
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const result = await categorizeTranscript({
+        apiKey: "mock-key",
+        transcript: "beli kopi 20rb",
+        context: TEST_CONTEXT,
+      });
+
+      expect(calledUrls).toHaveLength(4);
+      expect(calledUrls.every((url) => url.includes("/v1beta/"))).toBe(true);
+      expect(calledUrls[0]).toContain("gemini-3-flash-preview");
+      expect(calledUrls[1]).toContain("gemini-helium");
+      expect(calledUrls[2]).toContain("gemini-3.5-flash-lite");
+      expect(calledUrls[3]).toContain("gemini-2.5-flash-lite");
+      expect(result.model).toBe("gemini-2.5-flash-lite");
+      expect(result.drafts).toHaveLength(1);
+      expect(result.drafts[0]?.amount).toBe(20_000);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("normalizes wallet and category creation drafts with preset icons and Pelesir colors", () => {
