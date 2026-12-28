@@ -2,6 +2,7 @@
 
 import {
   CheckCircle2,
+  Compass,
   Mic,
   NotebookPen,
   ShieldAlert,
@@ -57,6 +58,12 @@ const EXAMPLE_PROMPTS = [
   "Jajan berdua masing-masing 50rb pakai GoPay",
   "Beli kopi susu 25rb pakai Tunai dan Budi pinjam 50rb",
   "Gajian 5jt masuk BCA lalu bayar listrik 250rb",
+] as const;
+
+const OUT_OF_CONTEXT_EXAMPLES = [
+  "Beli kopi 25rb pakai GoPay",
+  "Tambah dompet SeaBank saldo 500rb",
+  "Jajan berdua masing-masing 50rb",
 ] as const;
 
 const WAVE_BARS = [0, 120, 240, 80, 320, 160, 40, 280] as const;
@@ -538,6 +545,59 @@ async function createSetupDraftsInParallel(
   return createdWallets || createdCategories;
 }
 
+function VoiceOutOfContextBanner({
+  disabled,
+  onSelectExample,
+  summaryText,
+}: {
+  disabled: boolean;
+  onSelectExample: (sample: string) => void;
+  summaryText: string;
+}) {
+  return (
+    <div
+      className="sticker-card-sm space-y-3 rounded-2xl bg-[#FFD54F] p-4 text-[#111111]"
+      data-testid="voice-out-of-context-banner"
+      role="status"
+    >
+      <div className="flex items-start gap-2.5">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FAF8F4] text-[#111111]">
+          <Compass aria-hidden="true" className="h-4 w-4 shrink-0" />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-display text-sm font-bold text-[#111111]">
+            Khusus catatan keuangan
+          </p>
+          <p className="text-xs leading-relaxed font-semibold text-[#111111]">
+            {summaryText ||
+              "Maaf, Catat Suara UangKU khusus untuk mencatat transaksi, dompet, atau kategori keuangan."}
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <span className="block text-[11px] font-extrabold text-[#111111]">
+          Coba salah satu contoh ini:
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {OUT_OF_CONTEXT_EXAMPLES.map((sample, idx) => (
+            <button
+              className="t-btn t-focus min-h-9 rounded-full border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] hover:bg-white"
+              data-testid={`voice-out-of-context-chip-${idx}`}
+              disabled={disabled}
+              key={sample}
+              onClick={() => onSelectExample(sample)}
+              type="button"
+            >
+              &ldquo;{sample}&rdquo;
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface VoiceApprovalSectionProps {
   activeCoupleSpace: VoiceModalProps["activeCoupleSpace"];
   categories: readonly CategoryItem[];
@@ -710,6 +770,7 @@ export function VoiceModal({
   const [phase, setPhase] = useState<ProcessingPhase>("idle");
   const [transcript, setTranscript] = useState("");
   const [summaryText, setSummaryText] = useState("");
+  const [isOutOfContext, setIsOutOfContext] = useState(false);
   const [walletDrafts, setWalletDrafts] = useState<VoiceWalletDraftItem[]>([]);
   const [categoryDrafts, setCategoryDrafts] = useState<
     VoiceCategoryDraftItem[]
@@ -740,6 +801,7 @@ export function VoiceModal({
   useEffect(() => {
     if (!open) {
       stopRecordingStream();
+      setIsOutOfContext(false);
       return;
     }
     setGlobalError(null);
@@ -768,6 +830,7 @@ export function VoiceModal({
     }
 
     setGlobalError(null);
+    setIsOutOfContext(false);
     setPhase("categorizing");
 
     try {
@@ -782,11 +845,21 @@ export function VoiceModal({
         }
       );
 
-      setWalletDrafts(data.walletDrafts ?? []);
-      setCategoryDrafts(data.categoryDrafts ?? []);
-      setDrafts(data.drafts);
-      setSummaryText(data.summary);
+      if (data.isOutOfContext) {
+        setIsOutOfContext(true);
+        setWalletDrafts([]);
+        setCategoryDrafts([]);
+        setDrafts([]);
+        setSummaryText(data.summary);
+      } else {
+        setIsOutOfContext(false);
+        setWalletDrafts(data.walletDrafts ?? []);
+        setCategoryDrafts(data.categoryDrafts ?? []);
+        setDrafts(data.drafts);
+        setSummaryText(data.summary);
+      }
     } catch (err) {
+      setIsOutOfContext(false);
       setGlobalError(
         err instanceof Error
           ? err.message
@@ -948,6 +1021,7 @@ export function VoiceModal({
       setDrafts([]);
       setTranscript("");
       setSummaryText("");
+      setIsOutOfContext(false);
       onSaved?.();
       onClose();
     } catch (err) {
@@ -1092,7 +1166,13 @@ export function VoiceModal({
               className="w-full resize-none rounded-xl border-2 border-[#111111] bg-white p-3 text-base font-semibold text-[#111111] placeholder:text-[#6B6778] focus:ring-2 focus:ring-[#E85D26] focus:outline-none sm:text-sm"
               data-testid="voice-transcript-input"
               id="voice-transcript-textarea"
-              onChange={(e) => setTranscript(e.target.value)}
+              onChange={(e) => {
+                const nextValue = e.target.value;
+                setTranscript(nextValue);
+                if (!nextValue.trim()) {
+                  setIsOutOfContext(false);
+                }
+              }}
               placeholder="Misal: Tambah dompet SeaBank saldo 500rb, atau beli kopi susu 25rb"
               ref={transcriptInputRef}
               rows={3}
@@ -1115,7 +1195,10 @@ export function VoiceModal({
                     className="t-btn t-focus rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] hover:bg-[#FFD54F]"
                     data-testid={`voice-example-chip-${idx}`}
                     key={sample}
-                    onClick={() => setTranscript(sample)}
+                    onClick={() => {
+                      setIsOutOfContext(false);
+                      setTranscript(sample);
+                    }}
                     type="button"
                   >
                     &ldquo;{sample}&rdquo;
@@ -1163,43 +1246,54 @@ export function VoiceModal({
             </div>
           ) : null}
 
-          <VoiceApprovalSection
-            activeCoupleSpace={activeCoupleSpace}
-            categories={categories}
-            categoryDrafts={categoryDrafts}
-            drafts={drafts}
-            onChangeCategoryDraft={(updated) => {
-              setCategoryDrafts((prev) =>
-                prev.map((item) =>
-                  item.tempId === updated.tempId ? updated : item
-                )
-              );
-            }}
-            onChangeDraft={(updated) => {
-              setDrafts((prev) =>
-                prev.map((item) =>
-                  item.tempId === updated.tempId ? updated : item
-                )
-              );
-            }}
-            onChangeWalletDraft={(updated) => {
-              setWalletDrafts((prev) =>
-                prev.map((item) =>
-                  item.tempId === updated.tempId ? updated : item
-                )
-              );
-            }}
-            onRemoveCategoryDraft={handleRemoveCategoryDraft}
-            onRemoveDraft={(tempId) => {
-              setDrafts((prev) =>
-                prev.filter((item) => item.tempId !== tempId)
-              );
-            }}
-            onRemoveWalletDraft={handleRemoveWalletDraft}
-            summaryText={summaryText}
-            walletDrafts={walletDrafts}
-            wallets={wallets}
-          />
+          {isOutOfContext ? (
+            <VoiceOutOfContextBanner
+              disabled={isProcessing}
+              onSelectExample={(sample) => {
+                setTranscript(sample);
+                void runCategorize(sample);
+              }}
+              summaryText={summaryText}
+            />
+          ) : (
+            <VoiceApprovalSection
+              activeCoupleSpace={activeCoupleSpace}
+              categories={categories}
+              categoryDrafts={categoryDrafts}
+              drafts={drafts}
+              onChangeCategoryDraft={(updated) => {
+                setCategoryDrafts((prev) =>
+                  prev.map((item) =>
+                    item.tempId === updated.tempId ? updated : item
+                  )
+                );
+              }}
+              onChangeDraft={(updated) => {
+                setDrafts((prev) =>
+                  prev.map((item) =>
+                    item.tempId === updated.tempId ? updated : item
+                  )
+                );
+              }}
+              onChangeWalletDraft={(updated) => {
+                setWalletDrafts((prev) =>
+                  prev.map((item) =>
+                    item.tempId === updated.tempId ? updated : item
+                  )
+                );
+              }}
+              onRemoveCategoryDraft={handleRemoveCategoryDraft}
+              onRemoveDraft={(tempId) => {
+                setDrafts((prev) =>
+                  prev.filter((item) => item.tempId !== tempId)
+                );
+              }}
+              onRemoveWalletDraft={handleRemoveWalletDraft}
+              summaryText={summaryText}
+              walletDrafts={walletDrafts}
+              wallets={wallets}
+            />
+          )}
         </div>
 
         {/* Sticky Footer */}

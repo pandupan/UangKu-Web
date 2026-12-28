@@ -340,6 +340,7 @@ export interface VoiceTranscribeResponse {
 export interface VoiceCategorizeResponse {
   categoryDrafts?: VoiceCategoryDraftItem[];
   drafts: VoiceDraftItem[];
+  isOutOfContext?: boolean;
   latencyMs: number;
   model: string;
   summary: string;

@@ -1,0 +1,421 @@
+const WHITESPACE_REGEX = /\s+/gu;
+const CURRENCY_PREFIX_REGEX = /(?:rp\.?|idr)\s*/giu;
+const CURRENCY_SUFFIX_REGEX = /,?\s*-$/u;
+const THOUSAND_DOTS_REGEX = /^\d{1,3}(?:\.\d{3})+$/u;
+const THOUSAND_COMMAS_REGEX = /^\d{1,3}(?:,\d{3})+$/u;
+const PURE_DIGITS_REGEX = /^\d+$/u;
+const UNIT_AMOUNT_REGEX =
+  /(?<num>\d+(?:[.,]\d+)?)\s*(?<unit>juta|jt|ribu|rb|ratus|k)\b/giu;
+const COMPOUND_JUTA_RIBU_REGEX =
+  /(?<millions>\d+(?:[.,]\d+)?)\s*(?:juta|jt)\s+(?<tail>\d+(?:[.,]\d+)?)\s*(?:ribu|rb|ratus|k)?\b/iu;
+const COMPOUND_RIBU_RATUS_REGEX =
+  /(?<thousands>\d+(?:[.,]\d+)?)\s*(?:ribu|rb)\s+(?<remainder>\d{1,3})\b/iu;
+const SLANG_AMOUNT_REGEX =
+  /(?:(?<count>\d+(?:[.,]\d+)?|satu|se|sa|sak|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh)\s+)?(?<slang>ceban|capceng|goceng|gopek|gope|seceng|ceceng|goban|noban|cepek|cepe|gocap|jigo|pekgo|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?<unit>ribu|rebu|rebi|rewu|ewu|rb))?\b/iu;
+const SETENGAH_JUTA_REGEX =
+  /(?:(?<whole>satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|\d+)\s+)?(?:setengah|stengah)\s+(?<unit>juta|juto|yuto|yuta|jt|ribu|rebu|rewu|ewu|rb)\b/iu;
+const FORMATTED_IDR_REGEX =
+  /(?:rp\.?\s*)(?<amount>\d{1,3}(?:[.,]\d{3})+|\d+)(?:,-)?/giu;
+const PLAIN_THOUSAND_REGEX = /\b(?<amount>\d{1,3}(?:\.\d{3})+)\b/gu;
+const LARGE_INTEGER_REGEX = /\b(?<amount>\d{3,})\b/gu;
+const WORD_AMOUNT_REGEX =
+  /\b(?<words>(?:se(?:ratus|ribu|wu|juta|puluh|belas)|sa(?:rebu|juta)|sak\s+yut[oa]|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|limolas|rolas|telulas|patbelas|sewelas|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh|sebelas|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?:belas|welas|puluh|puluah|pulo|ratus|ratuih|ribu|rebu|rebi|rewu|ewu|juta|juto|yuto|yuta|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|se(?:ratus|ribu|wu|juta|puluh|belas)))*)\b/giu;
+
+export const INDONESIAN_NUMBER_WORDS: Readonly<Record<string, number>> = {
+  se: 1,
+  sa: 1,
+  sak: 1,
+  satu: 1,
+  dua: 2,
+  rong: 2,
+  tiga: 3,
+  tilu: 3,
+  telu: 3,
+  telung: 3,
+  empat: 4,
+  opat: 4,
+  papat: 4,
+  patang: 4,
+  lima: 5,
+  limang: 5,
+  enam: 6,
+  nem: 6,
+  genep: 6,
+  tujuh: 7,
+  pitung: 7,
+  delapan: 8,
+  wolung: 8,
+  sembilan: 9,
+  sangang: 9,
+  sepuluh: 10,
+  sebelas: 11,
+  sewelas: 11,
+  rolas: 12,
+  telulas: 13,
+  patbelas: 14,
+  limolas: 15,
+  nembelas: 16,
+  pitulas: 17,
+  wolulas: 18,
+  sangalas: 19,
+  selawe: 25,
+  slawi: 25,
+  seket: 50,
+  sewidak: 60,
+  suwidak: 60,
+};
+
+const FIXED_WORD_VALUES: Readonly<Record<string, number>> = {
+  ...INDONESIAN_NUMBER_WORDS,
+  seratus: 100,
+  satus: 100,
+  saratus: 100,
+};
+
+const SCALE_WORD_MULTIPLIERS: Readonly<Record<string, number>> = {
+  puluh: 10,
+  puluah: 10,
+  pulo: 10,
+  ratus: 100,
+  ratuih: 100,
+};
+
+const MAJOR_SCALE_WORDS: Readonly<Record<string, number>> = {
+  seribu: 1000,
+  sarebu: 1000,
+  sewu: 1000,
+  ribu: 1000,
+  rebu: 1000,
+  rebi: 1000,
+  rewu: 1000,
+  ewu: 1000,
+  sejuta: 1_000_000,
+  sajuta: 1_000_000,
+  sayuta: 1_000_000,
+  juta: 1_000_000,
+  juto: 1_000_000,
+  yuto: 1_000_000,
+  yuta: 1_000_000,
+};
+
+const SLANG_VALUES: Readonly<Record<string, number>> = {
+  gopek: 500,
+  gope: 500,
+  seceng: 1000,
+  ceceng: 1000,
+  goceng: 5000,
+  ceban: 10_000,
+  capceng: 10_000,
+  noban: 20_000,
+  jigo: 25_000,
+  selawe: 25_000,
+  slawi: 25_000,
+  goban: 50_000,
+  gocap: 50_000,
+  seket: 50_000,
+  sewidak: 60_000,
+  suwidak: 60_000,
+  pekgo: 150_000,
+  cepek: 100,
+  cepe: 100,
+};
+
+const UNIT_MULTIPLIERS: Readonly<Record<string, number>> = {
+  ratus: 100,
+  ribu: 1000,
+  rebu: 1000,
+  rebi: 1000,
+  rewu: 1000,
+  ewu: 1000,
+  rb: 1000,
+  k: 1000,
+  juta: 1_000_000,
+  juto: 1_000_000,
+  yuto: 1_000_000,
+  yuta: 1_000_000,
+  jt: 1_000_000,
+};
+
+interface WordAccumulator {
+  group: number;
+  total: number;
+}
+
+function parseDecimalNumber(token: string): number | null {
+  const trimmed = token.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (THOUSAND_DOTS_REGEX.test(trimmed)) {
+    return Number(trimmed.replaceAll(".", ""));
+  }
+  if (THOUSAND_COMMAS_REGEX.test(trimmed)) {
+    return Number(trimmed.replaceAll(",", ""));
+  }
+  const value = Number(trimmed.replace(",", "."));
+  return Number.isFinite(value) ? value : null;
+}
+
+function applyIndonesianNumberToken(
+  acc: WordAccumulator,
+  token: string
+): boolean {
+  if (token === "belas" || token === "welas") {
+    acc.group = acc.group > 0 ? acc.group + 10 : 10;
+    return true;
+  }
+  const majorScale = MAJOR_SCALE_WORDS[token];
+  if (majorScale !== undefined) {
+    acc.total += (acc.group || 1) * majorScale;
+    acc.group = 0;
+    return true;
+  }
+  const minorScale = SCALE_WORD_MULTIPLIERS[token];
+  if (minorScale !== undefined) {
+    acc.group = (acc.group || 1) * minorScale;
+    return true;
+  }
+  const fixed = FIXED_WORD_VALUES[token];
+  if (fixed !== undefined) {
+    acc.group += fixed;
+    return true;
+  }
+  return false;
+}
+
+function parseIndonesianNumberWords(phrase: string): number | null {
+  const tokens = phrase
+    .toLowerCase()
+    .trim()
+    .split(WHITESPACE_REGEX)
+    .filter(Boolean);
+
+  if (tokens.length === 0) {
+    return null;
+  }
+
+  const acc: WordAccumulator = { total: 0, group: 0 };
+  for (const token of tokens) {
+    if (!applyIndonesianNumberToken(acc, token)) {
+      return null;
+    }
+  }
+
+  const result = acc.total + acc.group;
+  return result > 0 ? Math.round(result) : null;
+}
+
+function parseMultiplierWord(word: string | undefined): number {
+  if (!word) {
+    return 1;
+  }
+  const lower = word.toLowerCase();
+  if (lower in INDONESIAN_NUMBER_WORDS) {
+    return INDONESIAN_NUMBER_WORDS[lower];
+  }
+  const parsed = parseDecimalNumber(lower);
+  return parsed !== null && parsed > 0 ? parsed : 1;
+}
+
+function parseSlangAmountText(text: string): number | null {
+  const setengahMatch = SETENGAH_JUTA_REGEX.exec(text);
+  if (setengahMatch?.groups) {
+    const { whole, unit: rawUnit } = setengahMatch.groups;
+    const unit = rawUnit?.toLowerCase() ?? "juta";
+    const wholePart = whole ? parseMultiplierWord(whole) : 0;
+    const multiplier = UNIT_MULTIPLIERS[unit] ?? 1_000_000;
+    return Math.round((wholePart + 0.5) * multiplier);
+  }
+
+  const slangMatch = SLANG_AMOUNT_REGEX.exec(text);
+  if (slangMatch?.groups) {
+    const {
+      count: countToken,
+      slang: rawSlang,
+      unit: rawUnit,
+    } = slangMatch.groups;
+    const slangLower = rawSlang?.toLowerCase() ?? "";
+    const base = SLANG_VALUES[slangLower];
+    if (base) {
+      const count = parseMultiplierWord(countToken);
+      const trailingUnit = rawUnit?.toLowerCase();
+      const unitScale =
+        trailingUnit && base < 1000 ? (UNIT_MULTIPLIERS[trailingUnit] ?? 1) : 1;
+      const regionalUnitScale =
+        trailingUnit &&
+        (slangLower === "selawe" ||
+          slangLower === "slawi" ||
+          slangLower === "seket" ||
+          slangLower === "sewidak" ||
+          slangLower === "suwidak")
+          ? 1
+          : unitScale;
+      return Math.round(count * base * regionalUnitScale);
+    }
+  }
+
+  return null;
+}
+
+function sumUnitAmounts(text: string): number | null {
+  UNIT_AMOUNT_REGEX.lastIndex = 0;
+  let unitSum = 0;
+  let match = UNIT_AMOUNT_REGEX.exec(text);
+  while (match !== null) {
+    const num = parseDecimalNumber(match.groups?.num ?? "");
+    const mult = UNIT_MULTIPLIERS[match.groups?.unit?.toLowerCase() ?? ""];
+    if (num !== null && mult) {
+      unitSum += Math.round(num * mult);
+    }
+    match = UNIT_AMOUNT_REGEX.exec(text);
+  }
+  return unitSum > 0 ? unitSum : null;
+}
+
+function parseCompoundNumericAmount(text: string): number | null {
+  const jutaRibu = COMPOUND_JUTA_RIBU_REGEX.exec(text);
+  if (jutaRibu?.groups) {
+    const millions = parseDecimalNumber(jutaRibu.groups.millions ?? "");
+    const tail = parseDecimalNumber(jutaRibu.groups.tail ?? "");
+    if (millions !== null && tail !== null) {
+      const tailValue = tail < 1000 ? tail * 1000 : tail;
+      return Math.round(millions * 1_000_000 + tailValue);
+    }
+  }
+
+  const ribuRatus = COMPOUND_RIBU_RATUS_REGEX.exec(text);
+  if (ribuRatus?.groups) {
+    const thousands = parseDecimalNumber(ribuRatus.groups.thousands ?? "");
+    const remainder = parseDecimalNumber(ribuRatus.groups.remainder ?? "");
+    if (thousands !== null && remainder !== null) {
+      return Math.round(thousands * 1000 + remainder);
+    }
+  }
+
+  return sumUnitAmounts(text);
+}
+
+function toPositiveSafeInt(value: number): number | null {
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Math.round(value);
+  return Number.isSafeInteger(rounded) && rounded > 0 ? rounded : null;
+}
+
+function parseDirectNumericString(cleaned: string): number | null {
+  if (PURE_DIGITS_REGEX.test(cleaned)) {
+    return toPositiveSafeInt(Number(cleaned));
+  }
+  if (THOUSAND_DOTS_REGEX.test(cleaned)) {
+    return toPositiveSafeInt(Number(cleaned.replaceAll(".", "")));
+  }
+  if (THOUSAND_COMMAS_REGEX.test(cleaned)) {
+    return toPositiveSafeInt(Number(cleaned.replaceAll(",", "")));
+  }
+  return null;
+}
+
+/**
+ * Parses Indonesian monetary amounts (plain IDR, formatted Rupiah, unit suffixes
+ * like `25rb` / `1,5jt` / `50k`, slang like `ceban` / `goceng` / `gopek`, and
+ * Indonesian number words like `lima puluh ribu`) into a positive integer IDR.
+ */
+export function parseIndonesianAmount(
+  raw: string | number | null | undefined
+): number | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  if (typeof raw === "number") {
+    return toPositiveSafeInt(raw);
+  }
+
+  const cleaned = raw
+    .trim()
+    .replace(CURRENCY_PREFIX_REGEX, "")
+    .replace(CURRENCY_SUFFIX_REGEX, "")
+    .replace(WHITESPACE_REGEX, " ")
+    .trim();
+
+  if (!cleaned) {
+    return null;
+  }
+
+  return (
+    parseDirectNumericString(cleaned) ??
+    parseSlangAmountText(cleaned) ??
+    parseCompoundNumericAmount(cleaned) ??
+    parseIndonesianNumberWords(cleaned)
+  );
+}
+
+/**
+ * Extracts the primary monetary amount embedded in a free-form Indonesian clause.
+ */
+export function extractAmountFromClause(clause: string): number | null {
+  const directStructured =
+    parseSlangAmountText(clause) ?? parseCompoundNumericAmount(clause);
+  if (directStructured !== null && directStructured > 0) {
+    return directStructured;
+  }
+
+  FORMATTED_IDR_REGEX.lastIndex = 0;
+  const formattedMatch = FORMATTED_IDR_REGEX.exec(clause);
+  if (formattedMatch?.groups?.amount) {
+    const parsed = parseIndonesianAmount(formattedMatch.groups.amount);
+    if (parsed !== null) {
+      return parsed;
+    }
+  }
+
+  PLAIN_THOUSAND_REGEX.lastIndex = 0;
+  const plainThousand = PLAIN_THOUSAND_REGEX.exec(clause);
+  if (plainThousand?.groups?.amount) {
+    const parsed = parseIndonesianAmount(plainThousand.groups.amount);
+    if (parsed !== null) {
+      return parsed;
+    }
+  }
+
+  WORD_AMOUNT_REGEX.lastIndex = 0;
+  let wordMatch = WORD_AMOUNT_REGEX.exec(clause);
+  while (wordMatch !== null) {
+    const parsed = parseIndonesianNumberWords(wordMatch.groups?.words ?? "");
+    if (parsed !== null && parsed >= 500) {
+      return parsed;
+    }
+    wordMatch = WORD_AMOUNT_REGEX.exec(clause);
+  }
+
+  LARGE_INTEGER_REGEX.lastIndex = 0;
+  const integerMatch = LARGE_INTEGER_REGEX.exec(clause);
+  if (integerMatch?.groups?.amount) {
+    return toPositiveSafeInt(Number(integerMatch.groups.amount));
+  }
+
+  return null;
+}
+
+/**
+ * Parses a non-negative wallet balance string/number, defaulting to 0.
+ */
+export function parseNonNegativeBalance(
+  value: number | string | null | undefined
+): number {
+  if (value === null || value === undefined) {
+    return 0;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) {
+      return 0;
+    }
+    const rounded = Math.round(value);
+    return Number.isSafeInteger(rounded) ? rounded : 0;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "0") {
+    return 0;
+  }
+  return parseIndonesianAmount(trimmed) ?? 0;
+}
