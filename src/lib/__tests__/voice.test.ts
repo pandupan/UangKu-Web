@@ -5,11 +5,14 @@ import {
   buildVoiceCategorizationPrompt,
   categorizeTranscript,
   EMPTY_TRANSCRIPT_CODE,
+  FALLBACK_GEMINI_MODEL,
   FALLBACK_WHISPER_MODEL,
   LOCAL_FALLBACK_MODEL,
   MAX_AUDIO_FILE_SIZE_BYTES,
   MAX_RECEIPT_IMAGE_BYTES,
   normalizeVoiceDrafts,
+  normalizeVoiceSetupDrafts,
+  PRIMARY_GEMINI_MODEL,
   PRIMARY_WHISPER_MODEL,
   parseIndonesianAmount,
   parseTranscriptFallback,
@@ -913,5 +916,428 @@ describe("Receipt Image Validation & OCR Prompt Builder", () => {
       expect((error as VoicePipelineError).message).not.toContain("Gemini");
       expect((error as VoicePipelineError).message).not.toContain("API");
     }
+  });
+
+  test("returns empty walletDrafts and categoryDrafts arrays from receipt scan", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        summary: "Struk Kopi Kenangan Rp 45.000 terbaca rapi.",
+                        extractedText: "Kopi Kenangan TOTAL 45.000 TUNAI",
+                        drafts: [
+                          {
+                            type: "EXPENSE",
+                            amount: 45_000,
+                            description: "Kopi Kenangan",
+                            date: "2026-12-26",
+                            walletName: "Tunai",
+                            categoryName: "Makan & Minum",
+                            isCoupleShared: false,
+                            splitMode: "NONE",
+                            confidence: 0.96,
+                            reasoning: "Total struk Rp 45.000 dibayar tunai.",
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      )) as unknown as typeof fetch;
+
+    try {
+      const result = await scanReceiptImageWithGemini({
+        apiKey: "mock-key",
+        bytes: new Uint8Array([137, 80, 78, 71]),
+        mimeType: "image/png",
+        context: TEST_CONTEXT,
+      });
+
+      expect(result.model).toBe(PRIMARY_GEMINI_MODEL);
+      expect(result.drafts).toHaveLength(1);
+      expect(result.walletDrafts).toEqual([]);
+      expect(result.categoryDrafts).toEqual([]);
+      expect(result.summary).not.toContain("—");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("Gemini Model Constants & Voice Wallet/Category Setup Drafts", () => {
+  test("pins live Gemini Flash Lite primary and fallback models", () => {
+    expect(PRIMARY_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
+    expect(FALLBACK_GEMINI_MODEL).toBe("gemini-2.5-flash-lite");
+  });
+
+  test("normalizes wallet and category creation drafts with preset icons and Pelesir colors", () => {
+    const result = normalizeVoiceSetupDrafts({
+      context: TEST_CONTEXT,
+      rawWalletDrafts: [
+        {
+          tempId: "nw-sea",
+          name: "SeaBank",
+          type: "BANK",
+          balance: "2jt",
+          icon: "invalid-icon",
+          color: "not-a-hex",
+          reasoning: "Tambah dompet SeaBank — saldo awal 2jt.",
+        },
+        {
+          tempId: "nw-bibit",
+          name: "Bibit",
+          type: "INVESTMENT",
+          balance: 1_000_000,
+          icon: "bibit",
+          color: "#8ae8a8",
+          reasoning: "Akun investasi Bibit.",
+        },
+        {
+          tempId: "nw-spay",
+          name: "ShopeePay",
+          type: "EWALLET",
+          balance: "150rb",
+          reasoning: "Dompet digital ShopeePay.",
+        },
+        {
+          tempId: "nw-cash",
+          name: "Dompet Darurat",
+          type: "CASH",
+          balance: -50_000,
+          reasoning: "Uang tunai cadangan.",
+        },
+      ],
+      rawCategoryDrafts: [
+        {
+          tempId: "nc-skin",
+          name: "Skincare",
+          kind: "EXPENSE",
+          icon: "",
+          color: "",
+          reasoning: "Kategori perawatan kulit warna ungu.",
+        },
+        {
+          tempId: "nc-free",
+          name: "Freelance",
+          kind: "INCOME",
+          icon: "briefcase",
+          color: "#8AE8A8",
+          reasoning: "Kategori pemasukan proyek lepas.",
+        },
+      ],
+    });
+
+    expect(result.walletDrafts).toHaveLength(4);
+    expect(result.walletDrafts[0]).toMatchObject({
+      tempId: "nw-sea",
+      name: "SeaBank",
+      type: "BANK",
+      balance: 2_000_000,
+      icon: "seabank",
+      color: "#E85D26",
+    });
+    expect(result.walletDrafts[0]?.reasoning).not.toContain("—");
+    expect(result.walletDrafts[1]).toMatchObject({
+      name: "Bibit",
+      type: "INVESTMENT",
+      balance: 1_000_000,
+      icon: "bibit",
+      color: "#8AE8A8",
+    });
+    expect(result.walletDrafts[2]).toMatchObject({
+      name: "ShopeePay",
+      type: "EWALLET",
+      balance: 150_000,
+      icon: "shopeepay",
+      color: "#E85D26",
+    });
+    expect(result.walletDrafts[3]).toMatchObject({
+      name: "Dompet Darurat",
+      type: "CASH",
+      balance: 0,
+      icon: "cash",
+      color: "#FFD54F",
+    });
+
+    expect(result.categoryDrafts).toHaveLength(2);
+    expect(result.categoryDrafts[0]).toMatchObject({
+      tempId: "nc-skin",
+      name: "Skincare",
+      kind: "EXPENSE",
+      icon: "sparkles",
+      color: "#C4B5FD",
+    });
+    expect(result.categoryDrafts[1]).toMatchObject({
+      tempId: "nc-free",
+      name: "Freelance",
+      kind: "INCOME",
+      icon: "briefcase",
+      color: "#8AE8A8",
+    });
+  });
+
+  test("links combined wallet, category, and transaction drafts via tempId and matching names", () => {
+    const result = normalizeVoiceSetupDrafts({
+      context: TEST_CONTEXT,
+      rawWalletDrafts: [
+        {
+          tempId: "new-wallet-1",
+          name: "SeaBank",
+          type: "BANK",
+          balance: 2_000_000,
+        },
+        {
+          tempId: "new-wallet-2",
+          name: "Bibit",
+          type: "INVESTMENT",
+          balance: 0,
+        },
+      ],
+      rawCategoryDrafts: [
+        {
+          tempId: "new-cat-1",
+          name: "Skincare",
+          kind: "EXPENSE",
+          color: "#C4B5FD",
+        },
+      ],
+      rawDrafts: [
+        {
+          type: "EXPENSE",
+          amount: 150_000,
+          description: "Beli serum",
+          walletId: null,
+          walletName: "SeaBank",
+          newWalletTempId: "new-wallet-1",
+          categoryId: null,
+          categoryName: "Skincare",
+          newCategoryTempId: "new-cat-1",
+        },
+        {
+          type: "TRANSFER",
+          amount: 500_000,
+          description: "Pindah dana ke Bibit",
+          walletName: "BCA",
+          targetWalletName: "Bibit",
+        },
+      ],
+    });
+
+    expect(result.walletDrafts).toHaveLength(2);
+    expect(result.categoryDrafts).toHaveLength(1);
+    expect(result.drafts).toHaveLength(2);
+
+    expect(result.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 150_000,
+      walletId: null,
+      walletName: "SeaBank",
+      newWalletTempId: "new-wallet-1",
+      categoryId: null,
+      categoryName: "Skincare",
+      newCategoryTempId: "new-cat-1",
+    });
+
+    expect(result.drafts[1]).toMatchObject({
+      type: "TRANSFER",
+      amount: 500_000,
+      walletId: "w_bca",
+      walletName: "BCA",
+      targetWalletId: null,
+      newTargetWalletTempId: "new-wallet-2",
+    });
+  });
+
+  test("deduplicates existing wallets and categories (by kind + name) and remaps referencing drafts", () => {
+    const result = normalizeVoiceSetupDrafts({
+      context: TEST_CONTEXT,
+      rawWalletDrafts: [
+        {
+          tempId: "dup-gopay",
+          name: "gopay",
+          type: "EWALLET",
+          balance: 50_000,
+        },
+        {
+          tempId: "new-sea",
+          name: "SeaBank",
+          type: "BANK",
+          balance: 100_000,
+        },
+        {
+          tempId: "dup-sea-2",
+          name: "Sea Bank",
+          type: "BANK",
+          balance: 200_000,
+        },
+      ],
+      rawCategoryDrafts: [
+        {
+          tempId: "dup-belanja",
+          name: "belanja",
+          kind: "EXPENSE",
+        },
+        {
+          tempId: "new-belanja-inc",
+          name: "Belanja",
+          kind: "INCOME",
+        },
+      ],
+      rawDrafts: [
+        {
+          type: "EXPENSE",
+          amount: 75_000,
+          description: "Beli kebutuhan",
+          walletId: null,
+          walletName: "GoPay",
+          newWalletTempId: "dup-gopay",
+          categoryId: null,
+          categoryName: "Belanja",
+          newCategoryTempId: "dup-belanja",
+        },
+        {
+          type: "INCOME",
+          amount: 40_000,
+          description: "Cashback Belanja",
+          walletName: "Sea Bank",
+          newWalletTempId: "dup-sea-2",
+          categoryName: "Belanja",
+          newCategoryTempId: "new-belanja-inc",
+        },
+      ],
+    });
+
+    expect(result.walletDrafts).toHaveLength(1);
+    expect(result.walletDrafts[0]?.tempId).toBe("new-sea");
+
+    expect(result.categoryDrafts).toHaveLength(1);
+    expect(result.categoryDrafts[0]).toMatchObject({
+      tempId: "new-belanja-inc",
+      name: "Belanja",
+      kind: "INCOME",
+    });
+
+    expect(result.drafts[0]).toMatchObject({
+      walletId: "w_gopay",
+      walletName: "GoPay",
+      newWalletTempId: null,
+      categoryId: "c_belanja",
+      categoryName: "Belanja",
+      newCategoryTempId: null,
+    });
+
+    expect(result.drafts[1]).toMatchObject({
+      walletId: null,
+      walletName: "SeaBank",
+      newWalletTempId: "new-sea",
+      categoryId: null,
+      categoryName: "Belanja",
+      newCategoryTempId: "new-belanja-inc",
+    });
+  });
+
+  test("parses wallet and category creation offline via parseTranscriptFallback without creating phantom transactions", async () => {
+    const result = await categorizeTranscript({
+      transcript:
+        "tambah dompet SeaBank saldo 500rb, tambah kategori Skincare warna ungu, bikin kategori pemasukan Freelance",
+      apiKey: "",
+      context: TEST_CONTEXT,
+    });
+
+    expect(result.model).toBe(LOCAL_FALLBACK_MODEL);
+    expect(result.drafts).toEqual([]);
+    expect(result.walletDrafts).toHaveLength(1);
+    expect(result.walletDrafts?.[0]).toMatchObject({
+      name: "SeaBank",
+      type: "BANK",
+      balance: 500_000,
+      icon: "seabank",
+    });
+    expect(result.categoryDrafts).toHaveLength(2);
+    expect(result.categoryDrafts?.[0]).toMatchObject({
+      name: "Skincare",
+      kind: "EXPENSE",
+      icon: "sparkles",
+      color: "#C4B5FD",
+    });
+    expect(result.categoryDrafts?.[1]).toMatchObject({
+      name: "Freelance",
+      kind: "INCOME",
+      icon: "briefcase",
+    });
+    expect(result.summary).not.toContain("—");
+    expect(result.summary).not.toContain("Gemini");
+
+    const promptCheck = buildVoiceCategorizationPrompt(
+      "beli serum 150rb pake SeaBank, tambahin juga dompet SeaBank sama kategori Skincare",
+      TEST_CONTEXT
+    );
+    expect(promptCheck.systemInstruction).toContain("walletDrafts");
+    expect(promptCheck.systemInstruction).toContain("categoryDrafts");
+    expect(promptCheck.systemInstruction).toContain("newWalletTempId");
+    expect(promptCheck.systemInstruction).toContain("newCategoryTempId");
+    expect(promptCheck.systemInstruction).not.toContain("—");
+  });
+
+  test("links combined wallet, category, and transaction drafts in offline parseTranscriptFallback", () => {
+    const combined = parseTranscriptFallback(
+      "Tambah dompet SeaBank saldo awal 500rb, bikin kategori Skincare warna ungu, terus beli serum 150rb pakai SeaBank kategori Skincare",
+      TEST_CONTEXT
+    );
+
+    expect(combined.walletDrafts).toHaveLength(1);
+    expect(combined.walletDrafts[0]).toMatchObject({
+      name: "SeaBank",
+      type: "BANK",
+      balance: 500_000,
+      icon: "seabank",
+    });
+
+    expect(combined.categoryDrafts).toHaveLength(1);
+    expect(combined.categoryDrafts[0]).toMatchObject({
+      name: "Skincare",
+      kind: "EXPENSE",
+      icon: "sparkles",
+      color: "#C4B5FD",
+    });
+
+    expect(combined.drafts).toHaveLength(1);
+    expect(combined.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 150_000,
+      walletId: null,
+      walletName: "SeaBank",
+      newWalletTempId: combined.walletDrafts[0]?.tempId,
+      categoryId: null,
+      categoryName: "Skincare",
+      newCategoryTempId: combined.categoryDrafts[0]?.tempId,
+    });
+
+    const combinedTransfer = parseTranscriptFallback(
+      "tambah dompet SeaBank saldo 0, terus transfer 200rb dari BCA ke SeaBank",
+      TEST_CONTEXT
+    );
+    expect(combinedTransfer.walletDrafts).toHaveLength(1);
+    expect(combinedTransfer.drafts).toHaveLength(1);
+    expect(combinedTransfer.drafts[0]).toMatchObject({
+      type: "TRANSFER",
+      amount: 200_000,
+      walletId: "w_bca",
+      walletName: "BCA",
+      targetWalletId: null,
+      newTargetWalletTempId: combinedTransfer.walletDrafts[0]?.tempId,
+    });
   });
 });

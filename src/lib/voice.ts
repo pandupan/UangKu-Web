@@ -41,8 +41,8 @@ const RECEIPT_EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
 export const PRIMARY_WHISPER_MODEL =
   "@cf/openai/whisper-large-v3-turbo" as const;
 export const FALLBACK_WHISPER_MODEL = "@cf/openai/whisper" as const;
-export const PRIMARY_GEMINI_MODEL = "gemini-2.5-flash" as const;
-export const FALLBACK_GEMINI_MODEL = "gemini-2.0-flash" as const;
+export const PRIMARY_GEMINI_MODEL = "gemini-3.5-flash-lite" as const;
+export const FALLBACK_GEMINI_MODEL = "gemini-2.5-flash-lite" as const;
 export const LOCAL_FALLBACK_MODEL = "local-fallback" as const;
 
 export const STT_UNAVAILABLE_CODE = "STT_UNAVAILABLE" as const;
@@ -192,6 +192,38 @@ const COUNTERPARTY_AFTER_VERB_REGEX =
 const COUNTERPARTY_PREPOSITION_REGEX =
   /\b(?:dari|ke|sama)\s+(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\b/giu;
 
+const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u;
+const SETUP_ACTION_PREFIX_REGEX =
+  /\b(?:tambah(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|daftarin|daftarkan|buka)\s+(?:juga\s+)?(?:dompet|e-?\s*wallet|rekening|akun(?:\s+(?:saham|investasi|sekuritas))?|tabungan|kategori(?:\s+(?:pengeluaran|pemasukan))?)\b/iu;
+const SETUP_WALLET_CREATE_REGEX =
+  /\b(?:tambah(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|daftarin|daftarkan|buka)\s+(?:juga\s+)?(?<kind>dompet|e-?\s*wallet|rekening|akun\s+(?:saham|investasi|sekuritas)|akun|tabungan)\s+(?<rest>.+)$/iu;
+const SETUP_CATEGORY_CREATE_REGEX =
+  /\b(?:tambah(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|daftarin|daftarkan)\s+(?:juga\s+)?kategori(?:\s+(?<kind>pengeluaran|pemasukan|expense|income))?\s+(?<rest>.+)$/iu;
+const SETUP_BALANCE_TAIL_REGEX = /\s+(?:dengan\s+)?saldo(?:\s+awal)?\s+.+$/iu;
+const SETUP_COLOR_TAIL_REGEX =
+  /\s+(?:dengan\s+)?warna\s+(?<color>[a-z\s]+?)(?:\s+(?:buat|untuk|saldo)|$)/iu;
+const SETUP_CATEGORY_TRAILING_KIND_REGEX =
+  /\s+(?:buat|untuk)\s+(?<kind>pengeluaran|pemasukan|expense|income)\b.*$/iu;
+const SETUP_TRAILING_CLAUSE_STOP_REGEX =
+  /\s+(?:warna\s+[a-z\s]+|(?:buat|untuk)\s+(?:pengeluaran|pemasukan|expense|income|nabung|investasi)|dengan\s+saldo.+|saldo(?:\s+awal)?.+|rp\.?\s*\d[\d.,]*|\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)\b).*$/iu;
+const SETUP_SHORTHAND_CATEGORY_REGEX =
+  /^kategori(?:\s+(?<kind>pengeluaran|pemasukan|expense|income))?\s+(?<rest>.+)$/iu;
+const SETUP_SHORTHAND_WALLET_REGEX =
+  /^(?<kind>dompet|e-?\s*wallet|rekening|akun\s+(?:saham|investasi|sekuritas)|tabungan)\s+(?<rest>.+)$/iu;
+const LEADING_COLOR_WORD_REGEX =
+  /^(?<color>merah\s+muda|biru\s+muda|hijau\s+muda|ungu|kuning|hijau|ijo|oranye|oren|jingga|merah|biru|pink)\b/iu;
+const COMPACT_WALLET_ID_REGEX = /[^a-z0-9-]+/gu;
+const VALID_WALLET_DRAFT_TYPES = new Set<VoiceWalletDraftType>([
+  "CASH",
+  "BANK",
+  "EWALLET",
+  "INVESTMENT",
+]);
+const VALID_CATEGORY_KINDS = new Set<"EXPENSE" | "INCOME">([
+  "EXPENSE",
+  "INCOME",
+]);
+
 // ============================================================================
 // Domain Types
 // ============================================================================
@@ -227,6 +259,27 @@ export interface VoiceCategorizationContext {
   wallets: readonly VoiceWalletContext[];
 }
 
+export type VoiceWalletDraftType = "CASH" | "BANK" | "EWALLET" | "INVESTMENT";
+
+export interface VoiceWalletDraft {
+  balance: number;
+  color: string;
+  icon: string;
+  name: string;
+  reasoning: string;
+  tempId: string;
+  type: VoiceWalletDraftType;
+}
+
+export interface VoiceCategoryDraft {
+  color: string;
+  icon: string;
+  kind: "EXPENSE" | "INCOME";
+  name: string;
+  reasoning: string;
+  tempId: string;
+}
+
 export interface VoiceDraftTransaction {
   amount: number;
   categoryId: string | null;
@@ -236,6 +289,9 @@ export interface VoiceDraftTransaction {
   date: string;
   description: string;
   isCoupleShared: boolean;
+  newCategoryTempId?: string | null;
+  newTargetWalletTempId?: string | null;
+  newWalletTempId?: string | null;
   partnerShareAmount: number | null;
   partnerWalletId: string | null;
   partnerWalletName: string | null;
@@ -250,11 +306,13 @@ export interface VoiceDraftTransaction {
 }
 
 export interface VoiceCategorizeResult {
+  categoryDrafts?: VoiceCategoryDraft[];
   drafts: VoiceDraftTransaction[];
   latencyMs: number;
   model: string;
   summary: string;
   transcript: string;
+  walletDrafts?: VoiceWalletDraft[];
 }
 
 export interface VoiceTranscribeResult {
@@ -262,6 +320,25 @@ export interface VoiceTranscribeResult {
   model: string;
   provider: "cloudflare-whisper";
   transcript: string;
+}
+
+export interface RawVoiceWalletDraft {
+  balance?: number | string | null;
+  color?: string | null;
+  icon?: string | null;
+  name?: string | null;
+  reasoning?: string | null;
+  tempId?: string | null;
+  type?: string | null;
+}
+
+export interface RawVoiceCategoryDraft {
+  color?: string | null;
+  icon?: string | null;
+  kind?: string | null;
+  name?: string | null;
+  reasoning?: string | null;
+  tempId?: string | null;
 }
 
 export interface RawVoiceDraft {
@@ -273,6 +350,9 @@ export interface RawVoiceDraft {
   date?: string | null;
   description?: string | null;
   isCoupleShared?: boolean | null;
+  newCategoryTempId?: string | null;
+  newTargetWalletTempId?: string | null;
+  newWalletTempId?: string | null;
   partnerShareAmount?: number | string | null;
   partnerWalletId?: string | null;
   partnerWalletName?: string | null;
@@ -1550,7 +1630,7 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
             type: Type.STRING,
             nullable: true,
             description:
-              "Nama Dompet asal yang disebutkan pengguna atau nama Dompet yang cocok.",
+              "Nama Dompet asal yang disebutkan pengguna, nama Dompet yang cocok, atau nama dompet baru dari walletDrafts jika memakai dompet baru.",
           },
           targetWalletId: {
             type: Type.STRING,
@@ -1586,7 +1666,25 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
             type: Type.STRING,
             nullable: true,
             description:
-              "Nama Kategori yang cocok dari daftar Kategori pengguna.",
+              "Nama Kategori yang cocok dari daftar Kategori pengguna, atau nama kategori baru dari categoryDrafts jika memakai kategori baru.",
+          },
+          newWalletTempId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "Isi tempId dari walletDrafts jika transaksi ini memakai dompet baru yang diminta pengguna pada ucapan yang sama, selain itu null.",
+          },
+          newTargetWalletTempId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "Khusus TRANSFER: isi tempId dari walletDrafts jika dompet tujuan adalah dompet baru pada ucapan yang sama, selain itu null.",
+          },
+          newCategoryTempId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "Khusus EXPENSE atau INCOME: isi tempId dari categoryDrafts jika transaksi ini memakai kategori baru pada ucapan yang sama, selain itu null.",
           },
           isCoupleShared: {
             type: Type.BOOLEAN,
@@ -1632,6 +1730,11 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
           "amount",
           "description",
           "date",
+          "walletName",
+          "categoryName",
+          "newWalletTempId",
+          "newTargetWalletTempId",
+          "newCategoryTempId",
           "isCoupleShared",
           "splitMode",
           "confidence",
@@ -1639,8 +1742,105 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
         ],
       },
     },
+    walletDrafts: {
+      type: Type.ARRAY,
+      description:
+        "Daftar draf dompet baru HANYA jika pengguna secara eksplisit meminta menambah, membuat, atau mendaftarkan dompet/rekening/e-wallet/akun investasi baru. Kosongkan [] jika tidak diminta.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          tempId: {
+            type: Type.STRING,
+            description:
+              "ID sementara unik (misal 'new-wallet-1') agar dapat dirujuk oleh newWalletTempId atau newTargetWalletTempId pada draf transaksi.",
+          },
+          name: {
+            type: Type.STRING,
+            description:
+              "Nama dompet baru yang rapi (maksimal 60 karakter, contoh: 'SeaBank', 'ShopeePay', 'Bibit').",
+          },
+          type: {
+            type: Type.STRING,
+            enum: ["CASH", "BANK", "EWALLET", "INVESTMENT"],
+            description:
+              "Tipe dompet baru: CASH (tunai), BANK (rekening bank), EWALLET (dompet digital), atau INVESTMENT (saham/reksa dana/sekuritas).",
+          },
+          balance: {
+            type: Type.INTEGER,
+            description:
+              "Saldo awal dalam bilangan bulat non-negatif IDR (default 0 jika tidak disebutkan).",
+          },
+          icon: {
+            type: Type.STRING,
+            description:
+              "ID ikon preset dompet: bca, mandiri, bri, bni, bsi, cimb, jago, seabank, blu, jenius, permata, gopay, ovo, dana, shopeepay, linkaja, bibit, stockbit, ajaib, cash, bank, ewallet, atau investment.",
+          },
+          color: {
+            type: Type.STRING,
+            description:
+              "Warna hex Pelesir: #FFD54F (kuning), #8AE8A8 (hijau), #C4B5FD (ungu), #E85D26 (oranye/merah), #38BDF8 (biru), atau #F472B6 (pink).",
+          },
+          reasoning: {
+            type: Type.STRING,
+            description:
+              "Penjelasan singkat 1 kalimat Bahasa Indonesia sehari-hari tanpa istilah teknis dan tanpa tanda pisah panjang.",
+          },
+        },
+        required: [
+          "tempId",
+          "name",
+          "type",
+          "balance",
+          "icon",
+          "color",
+          "reasoning",
+        ],
+      },
+    },
+    categoryDrafts: {
+      type: Type.ARRAY,
+      description:
+        "Daftar draf kategori baru HANYA jika pengguna secara eksplisit meminta menambah, membuat, atau mendaftarkan kategori baru. Kosongkan [] jika tidak diminta.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          tempId: {
+            type: Type.STRING,
+            description:
+              "ID sementara unik (misal 'new-cat-1') agar dapat dirujuk oleh newCategoryTempId pada draf transaksi.",
+          },
+          name: {
+            type: Type.STRING,
+            description:
+              "Nama kategori baru yang rapi (maksimal 50 karakter, contoh: 'Skincare', 'Freelance').",
+          },
+          kind: {
+            type: Type.STRING,
+            enum: ["EXPENSE", "INCOME"],
+            description:
+              "Jenis kategori: EXPENSE (pengeluaran) atau INCOME (pemasukan).",
+          },
+          icon: {
+            type: Type.STRING,
+            description:
+              "ID ikon sederhana seperti tag, sparkles, utensils, car, shopping-bag, receipt, gamepad-2, heart-pulse, briefcase, atau gift.",
+          },
+          color: {
+            type: Type.STRING,
+            description:
+              "Warna hex Pelesir: #FFD54F (kuning), #8AE8A8 (hijau), #C4B5FD (ungu), #E85D26 (oranye/merah), #38BDF8 (biru), atau #F472B6 (pink).",
+          },
+          reasoning: {
+            type: Type.STRING,
+            description:
+              "Penjelasan singkat 1 kalimat Bahasa Indonesia sehari-hari tanpa istilah teknis dan tanpa tanda pisah panjang.",
+          },
+        },
+        required: ["tempId", "name", "kind", "icon", "color", "reasoning"],
+      },
+    },
   },
-  required: ["summary", "drafts"],
+  required: ["summary", "drafts", "walletDrafts", "categoryDrafts"],
 };
 
 /**
@@ -1774,22 +1974,34 @@ export function buildVoiceCategorizationPrompt(
     "   - 'N hari lalu' = tanggal referensi dikurangi N hari.",
     "   - 'tgl X'/'tanggal X' = hari X di bulan tanggal referensi (atau bulan sebelumnya jika X > hari tanggal referensi).",
     "",
-    "7. CONTOH FEW-SHOT (misal referensi 2026-12-26):",
-    '   - Input: "wingi tuku sego pecel limolas ewu karo bensin selawe ewu nggo tunai, terus Budi nyilih seket ewu"',
-    '     Output: {"summary":"Siap, 3 catatan dari kemarin dan hari ini sudah dirapikan.","drafts":[{"type":"EXPENSE","amount":15000,"description":"Beli nasi pecel","date":"2026-12-25","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Pembelian sego pecel limolas ewu (15rb) kemarin lewat Tunai."},{"type":"EXPENSE","amount":25000,"description":"Isi bensin","date":"2026-12-25","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Bensin selawe ewu (25rb) kemarin lewat Tunai."},{"type":"RECEIVABLE","amount":50000,"description":"Budi pinjam uang","date":"2026-12-26","walletName":"Tunai","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Budi","confidence":0.94,"reasoning":"Budi nyilih seket ewu (50rb) dicatat sebagai Piutang."}]}',
-    '   - Input: "kamari meuli kopi tilu puluh rebu make gopay terus jajan jeung pasangan masing-masing lima puluh rebu"',
-    '     Output: {"summary":"Ada 2 catatan: beli kopi dan jajan bayar masing-masing bareng pasangan.","drafts":[{"type":"EXPENSE","amount":30000,"description":"Beli kopi","date":"2026-12-25","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Meuli kopi tilu puluh rebu (30rb) kemarin lewat GoPay."},{"type":"EXPENSE","amount":100000,"description":"Jajan berdua pasangan","date":"2026-12-26","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"EACH_PAYS","payerShareAmount":50000,"partnerShareAmount":50000,"confidence":0.95,"reasoning":"Masing-masing 50rb sehingga total 100rb dan memotong dompet masing-masing."}]}',
-    '   - Input: "barusan beli makan jigo pake spay, abis itu kasbon rokok ceban"',
-    '     Output: {"summary":"Dua catatan sudah siap: makan lewat ShopeePay dan kasbon rokok.","drafts":[{"type":"EXPENSE","amount":25000,"description":"Beli makan","date":"2026-12-26","walletName":"ShopeePay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.95,"reasoning":"Makan jigo (25rb) dibayar lewat ShopeePay."},{"type":"DEBT","amount":10000,"description":"Kasbon rokok","date":"2026-12-26","walletName":null,"categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Warung","confidence":0.92,"reasoning":"Kasbon ceban (10rb) dicatat sebagai Hutang tanpa memotong saldo dompet."}]}',
-    '   - Input: "gajian masuk livin lima setengah juta terus tf ke dana goban"',
-    '     Output: {"summary":"Pemasukan gaji dan transfer ke DANA sudah tercatat rapi.","drafts":[{"type":"INCOME","amount":5500000,"description":"Gajian","date":"2026-12-26","walletName":"Mandiri","categoryName":"Gaji","isCoupleShared":false,"splitMode":"NONE","confidence":0.98,"reasoning":"Gajian masuk ke Mandiri (Livin) sebesar Rp 5.500.000."},{"type":"TRANSFER","amount":50000,"description":"Transfer Mandiri ke DANA","date":"2026-12-26","walletName":"Mandiri","targetWalletName":"DANA","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Transfer goban (50rb) dari Mandiri ke DANA."}]}',
-    '   - Input: "makan siang bareng pasangan 150rb aku 100rb dia 50rb bayar pake m-bca"',
-    '     Output: {"summary":"Pengeluaran makan siang patungan kustom lewat BCA sudah siap.","drafts":[{"type":"EXPENSE","amount":150000,"description":"Makan siang bareng pasangan","date":"2026-12-26","walletName":"BCA","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"CUSTOM","payerShareAmount":100000,"partnerShareAmount":50000,"confidence":0.97,"reasoning":"Patungan porsi kustom: kamu Rp 100.000 dan pasangan Rp 50.000 lewat BCA."}]}',
-    '   - Input: "parkir gopek, terus beli es teh goceng bayar gopay"',
-    '     Output: {"summary":"Parkir Rp 500 dan es teh Rp 5.000 lewat GoPay sudah dirapikan.","drafts":[{"type":"EXPENSE","amount":500,"description":"Parkir","date":"2026-12-26","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.94,"reasoning":"Parkir gopek (Rp 500) lewat Tunai."},{"type":"EXPENSE","amount":5000,"description":"Beli es teh","date":"2026-12-26","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.97,"reasoning":"Es teh goceng (Rp 5.000) dibayar lewat dompet GoPay."}]}',
+    "7. PENAMBAHAN DOMPET & KATEGORI BARU (HANYA JIKA DIMINTA EKSPLISIT):",
+    "   - Emit item di `walletDrafts` HANYA jika pengguna secara eksplisit meminta menambah/bikin/buat/daftarin/buka dompet, rekening, e-wallet, atau akun saham/investasi baru (misal: 'tambah dompet SeaBank saldo awal 2jt', 'daftarin e-wallet ShopeePay saldo 150rb', 'tambah akun saham Bibit 1jt').",
+    "   - Emit item di `categoryDrafts` HANYA jika pengguna secara eksplisit meminta menambah/bikin/buat/daftarin kategori baru (misal: 'tambah kategori Skincare warna ungu', 'bikin kategori pemasukan Freelance').",
+    "   - JANGAN mengarang `walletDrafts` atau `categoryDrafts` jika pengguna hanya menyebut transaksi biasa tanpa meminta membuat dompet atau kategori baru. Jika tidak ada permintaan buat baru, wajib kembalikan `walletDrafts: []` dan `categoryDrafts: []`.",
+    "   - JANGAN membuat draf duplikat untuk dompet atau kategori yang sudah ada di daftar pengguna.",
+    "   - Ucapan gabungan: jika pengguna sekaligus mencatat transaksi memakai dompet/kategori baru (contoh: 'beli serum 150rb pake SeaBank, tambahin juga dompet SeaBank sama kategori Skincare'), keluarkan item di `walletDrafts`, `categoryDrafts`, DAN `drafts`, lalu tautkan lewat `newWalletTempId` (atau `newTargetWalletTempId` untuk TRANSFER) dan `newCategoryTempId` yang persis sama dengan `tempId` terkait (biarkan `walletId`/`categoryId` null untuk item baru tersebut, namun tetap isi `walletName`/`categoryName`).",
+    "   - Pilihan ikon dompet (`icon`): `bca`, `mandiri`, `bri`, `bni`, `bsi`, `cimb`, `jago`, `seabank`, `blu`, `jenius`, `permata`, `gopay`, `ovo`, `dana`, `shopeepay`, `linkaja`, `bibit`, `stockbit`, `ajaib`, `cash`, `bank`, `ewallet`, atau `investment`.",
+    "   - Pilihan warna hex (`color`): `#FFD54F` (kuning), `#8AE8A8` (hijau), `#C4B5FD` (ungu), `#E85D26` (oranye/merah), `#38BDF8` (biru), `#F472B6` (pink).",
+    "   - Saldo awal dompet (`balance`) = 0 jika tidak disebutkan.",
     "",
-    "8. ATURAN TAMBAHAN & GAYA BAHASA:",
-    "   - Jika transkrip tidak mengandung transaksi keuangan sama sekali, kembalikan drafts: [] dan jelaskan singkat dengan ramah di summary.",
+    "8. CONTOH FEW-SHOT (misal referensi 2026-12-26):",
+    '   - Input: "wingi tuku sego pecel limolas ewu karo bensin selawe ewu nggo tunai, terus Budi nyilih seket ewu"',
+    '     Output: {"summary":"Siap, 3 catatan dari kemarin dan hari ini sudah dirapikan.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":15000,"description":"Beli nasi pecel","date":"2026-12-25","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Pembelian sego pecel limolas ewu (15rb) kemarin lewat Tunai."},{"type":"EXPENSE","amount":25000,"description":"Isi bensin","date":"2026-12-25","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Bensin selawe ewu (25rb) kemarin lewat Tunai."},{"type":"RECEIVABLE","amount":50000,"description":"Budi pinjam uang","date":"2026-12-26","walletName":"Tunai","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Budi","confidence":0.94,"reasoning":"Budi nyilih seket ewu (50rb) dicatat sebagai Piutang."}]}',
+    '   - Input: "kamari meuli kopi tilu puluh rebu make gopay terus jajan jeung pasangan masing-masing lima puluh rebu"',
+    '     Output: {"summary":"Ada 2 catatan: beli kopi dan jajan bayar masing-masing bareng pasangan.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":30000,"description":"Beli kopi","date":"2026-12-25","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Meuli kopi tilu puluh rebu (30rb) kemarin lewat GoPay."},{"type":"EXPENSE","amount":100000,"description":"Jajan berdua pasangan","date":"2026-12-26","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"EACH_PAYS","payerShareAmount":50000,"partnerShareAmount":50000,"confidence":0.95,"reasoning":"Masing-masing 50rb sehingga total 100rb dan memotong dompet masing-masing."}]}',
+    '   - Input: "barusan beli makan jigo pake spay, abis itu kasbon rokok ceban"',
+    '     Output: {"summary":"Dua catatan sudah siap: makan lewat ShopeePay dan kasbon rokok.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":25000,"description":"Beli makan","date":"2026-12-26","walletName":"ShopeePay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.95,"reasoning":"Makan jigo (25rb) dibayar lewat ShopeePay."},{"type":"DEBT","amount":10000,"description":"Kasbon rokok","date":"2026-12-26","walletName":null,"categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Warung","confidence":0.92,"reasoning":"Kasbon ceban (10rb) dicatat sebagai Hutang tanpa memotong saldo dompet."}]}',
+    '   - Input: "gajian masuk livin lima setengah juta terus tf ke dana goban"',
+    '     Output: {"summary":"Pemasukan gaji dan transfer ke DANA sudah tercatat rapi.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"INCOME","amount":5500000,"description":"Gajian","date":"2026-12-26","walletName":"Mandiri","categoryName":"Gaji","isCoupleShared":false,"splitMode":"NONE","confidence":0.98,"reasoning":"Gajian masuk ke Mandiri (Livin) sebesar Rp 5.500.000."},{"type":"TRANSFER","amount":50000,"description":"Transfer Mandiri ke DANA","date":"2026-12-26","walletName":"Mandiri","targetWalletName":"DANA","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Transfer goban (50rb) dari Mandiri ke DANA."}]}',
+    '   - Input: "makan siang bareng pasangan 150rb aku 100rb dia 50rb bayar pake m-bca"',
+    '     Output: {"summary":"Pengeluaran makan siang patungan kustom lewat BCA sudah siap.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":150000,"description":"Makan siang bareng pasangan","date":"2026-12-26","walletName":"BCA","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"CUSTOM","payerShareAmount":100000,"partnerShareAmount":50000,"confidence":0.97,"reasoning":"Patungan porsi kustom: kamu Rp 100.000 dan pasangan Rp 50.000 lewat BCA."}]}',
+    '   - Input: "parkir gopek, terus beli es teh goceng bayar gopay"',
+    '     Output: {"summary":"Parkir Rp 500 dan es teh Rp 5.000 lewat GoPay sudah dirapikan.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":500,"description":"Parkir","date":"2026-12-26","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.94,"reasoning":"Parkir gopek (Rp 500) lewat Tunai."},{"type":"EXPENSE","amount":5000,"description":"Beli es teh","date":"2026-12-26","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.97,"reasoning":"Es teh goceng (Rp 5.000) dibayar lewat dompet GoPay."}]}',
+    '   - Input: "beli serum 150rb pake SeaBank, tambahin juga dompet SeaBank saldo awal 2jt sama kategori Skincare warna ungu"',
+    '     Output: {"summary":"Siap, dompet SeaBank, kategori Skincare, dan pembelian serum Rp 150.000 sudah terhubung.","walletDrafts":[{"tempId":"new-wallet-1","name":"SeaBank","type":"BANK","balance":2000000,"icon":"seabank","color":"#E85D26","reasoning":"Dompet bank SeaBank baru dengan saldo awal Rp 2.000.000."}],"categoryDrafts":[{"tempId":"new-cat-1","name":"Skincare","kind":"EXPENSE","icon":"sparkles","color":"#C4B5FD","reasoning":"Kategori pengeluaran Skincare baru berwarna ungu."}],"drafts":[{"type":"EXPENSE","amount":150000,"description":"Beli serum","date":"2026-12-26","walletId":null,"walletName":"SeaBank","newWalletTempId":"new-wallet-1","categoryId":null,"categoryName":"Skincare","newCategoryTempId":"new-cat-1","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Pembelian serum Rp 150.000 memakai dompet SeaBank baru dan kategori Skincare baru."}]}',
+    "",
+    "9. ATURAN TAMBAHAN & GAYA BAHASA:",
+    "   - Jika transkrip tidak mengandung transaksi keuangan maupun permintaan dompet/kategori baru, kembalikan drafts: [], walletDrafts: [], categoryDrafts: [], dan jelaskan singkat dengan ramah di summary.",
     "   - Bahasa summary & reasoning wajib Bahasa Indonesia sehari-hari yang hangat, singkat, dan jelas.",
     "   - DILARANG menggunakan tanda pisah panjang (em dash maupun en dash).",
     "   - DILARANG menyebut kata teknis seperti AI, Gemini, LLM, model, parser, JSON, API, prompt, OCR, atau fallback.",
@@ -2236,41 +2448,652 @@ function buildDefaultReasoning(draft: {
   return `Terdeteksi sebagai Pengeluaran${cat} ${walletLabel}.`;
 }
 
+const WALLET_ICON_PRESETS = new Set([
+  "bca",
+  "mandiri",
+  "bri",
+  "bni",
+  "bsi",
+  "cimb",
+  "jago",
+  "seabank",
+  "blu",
+  "jenius",
+  "permata",
+  "gopay",
+  "ovo",
+  "dana",
+  "shopeepay",
+  "linkaja",
+  "bibit",
+  "stockbit",
+  "ajaib",
+  "cash",
+  "bank",
+  "ewallet",
+  "investment",
+]);
+
+const WALLET_ICON_INFERENCE_RULES: readonly {
+  color: string;
+  icon: string;
+  keywords: readonly string[];
+  type: VoiceWalletDraftType;
+}[] = [
+  {
+    keywords: ["seabank", "sea bank", "sbank", "sibank"],
+    icon: "seabank",
+    type: "BANK",
+    color: "#E85D26",
+  },
+  {
+    keywords: ["bca", "m bca", "mbca", "mybca"],
+    icon: "bca",
+    type: "BANK",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["mandiri", "livin"],
+    icon: "mandiri",
+    type: "BANK",
+    color: "#38BDF8",
+  },
+  { keywords: ["bri", "brimo"], icon: "bri", type: "BANK", color: "#38BDF8" },
+  { keywords: ["bni", "wondr"], icon: "bni", type: "BANK", color: "#E85D26" },
+  { keywords: ["bsi", "byond"], icon: "bsi", type: "BANK", color: "#8AE8A8" },
+  { keywords: ["cimb", "octo"], icon: "cimb", type: "BANK", color: "#E85D26" },
+  { keywords: ["jago"], icon: "jago", type: "BANK", color: "#FFD54F" },
+  { keywords: ["blu"], icon: "blu", type: "BANK", color: "#38BDF8" },
+  { keywords: ["jenius"], icon: "jenius", type: "BANK", color: "#38BDF8" },
+  { keywords: ["permata"], icon: "permata", type: "BANK", color: "#8AE8A8" },
+  {
+    keywords: ["shopeepay", "shopee pay", "spay", "sopei"],
+    icon: "shopeepay",
+    type: "EWALLET",
+    color: "#E85D26",
+  },
+  {
+    keywords: ["gopay", "go pay", "gopei", "gopai"],
+    icon: "gopay",
+    type: "EWALLET",
+    color: "#38BDF8",
+  },
+  { keywords: ["ovo"], icon: "ovo", type: "EWALLET", color: "#C4B5FD" },
+  { keywords: ["dana"], icon: "dana", type: "EWALLET", color: "#38BDF8" },
+  {
+    keywords: ["linkaja", "link aja"],
+    icon: "linkaja",
+    type: "EWALLET",
+    color: "#E85D26",
+  },
+  { keywords: ["bibit"], icon: "bibit", type: "INVESTMENT", color: "#8AE8A8" },
+  {
+    keywords: ["stockbit"],
+    icon: "stockbit",
+    type: "INVESTMENT",
+    color: "#8AE8A8",
+  },
+  { keywords: ["ajaib"], icon: "ajaib", type: "INVESTMENT", color: "#38BDF8" },
+  {
+    keywords: ["tunai", "cash", "dompet fisik", "kontan"],
+    icon: "cash",
+    type: "CASH",
+    color: "#FFD54F",
+  },
+];
+
+const PELESIR_COLOR_WORDS: readonly {
+  hex: string;
+  keywords: readonly string[];
+}[] = [
+  { keywords: ["ungu", "purple", "violet", "lavender"], hex: "#C4B5FD" },
+  { keywords: ["kuning", "yellow", "emas", "gold"], hex: "#FFD54F" },
+  { keywords: ["hijau", "ijo", "green", "mint"], hex: "#8AE8A8" },
+  {
+    keywords: ["oranye", "oren", "jingga", "orange", "merah", "red"],
+    hex: "#E85D26",
+  },
+  { keywords: ["biru", "blue", "cyan"], hex: "#38BDF8" },
+  { keywords: ["pink", "merah muda", "rose"], hex: "#F472B6" },
+];
+
+const CATEGORY_ICON_INFERENCE_RULES: readonly {
+  color: string;
+  icon: string;
+  keywords: readonly string[];
+}[] = [
+  {
+    keywords: ["skincare", "kecantikan", "beauty", "kosmetik", "makeup"],
+    icon: "sparkles",
+    color: "#C4B5FD",
+  },
+  {
+    keywords: ["makan", "minum", "kopi", "kuliner", "jajan", "kafe"],
+    icon: "utensils",
+    color: "#E85D26",
+  },
+  {
+    keywords: [
+      "transport",
+      "ojol",
+      "bensin",
+      "kendaraan",
+      "parkir",
+      "perjalanan",
+    ],
+    icon: "car",
+    color: "#FFD54F",
+  },
+  {
+    keywords: ["belanja", "fashion", "baju", "sepatu", "groceries"],
+    icon: "shopping-bag",
+    color: "#F472B6",
+  },
+  {
+    keywords: ["tagihan", "listrik", "internet", "kos", "cicilan", "pajak"],
+    icon: "receipt",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["hiburan", "game", "hobi", "nonton", "musik", "liburan"],
+    icon: "gamepad-2",
+    color: "#C4B5FD",
+  },
+  {
+    keywords: ["kesehatan", "obat", "dokter", "gym", "olahraga", "vitamin"],
+    icon: "heart-pulse",
+    color: "#F472B6",
+  },
+  {
+    keywords: [
+      "gaji",
+      "freelance",
+      "bisnis",
+      "proyek",
+      "project",
+      "kerja",
+      "usaha",
+      "honor",
+      "komisi",
+    ],
+    icon: "briefcase",
+    color: "#8AE8A8",
+  },
+  {
+    keywords: ["bonus", "thr", "investasi", "dividen", "cuan"],
+    icon: "sparkles",
+    color: "#FFD54F",
+  },
+  {
+    keywords: ["hadiah", "kado", "angpao", "donasi", "zakat"],
+    icon: "gift",
+    color: "#F472B6",
+  },
+];
+
+function inferPelesirColorFromText(text: string): string | null {
+  const padded = ` ${normalizeKey(text)} `;
+  for (const rule of PELESIR_COLOR_WORDS) {
+    if (rule.keywords.some((kw) => padded.includes(` ${kw} `))) {
+      return rule.hex;
+    }
+  }
+  return null;
+}
+
+function inferWalletDraftVisuals(params: {
+  color?: string | null;
+  icon?: string | null;
+  name: string;
+  reasoning?: string | null;
+  type?: string | null;
+}): { color: string; icon: string; type: VoiceWalletDraftType } {
+  const paddedName = ` ${normalizeKey(params.name)} `;
+  const rule = WALLET_ICON_INFERENCE_RULES.find((entry) =>
+    entry.keywords.some((kw) => paddedName.includes(` ${kw} `))
+  );
+
+  const rawUpperType = params.type?.trim().toUpperCase() as
+    | VoiceWalletDraftType
+    | undefined;
+  const type: VoiceWalletDraftType =
+    rawUpperType && VALID_WALLET_DRAFT_TYPES.has(rawUpperType)
+      ? rawUpperType
+      : (rule?.type ?? "BANK");
+
+  const rawIcon = params.icon?.trim().toLowerCase() ?? "";
+  const defaultIconByType: Record<VoiceWalletDraftType, string> = {
+    CASH: "cash",
+    BANK: "bank",
+    EWALLET: "ewallet",
+    INVESTMENT: "investment",
+  };
+  const icon =
+    rule?.icon ??
+    (WALLET_ICON_PRESETS.has(rawIcon) ? rawIcon : defaultIconByType[type]);
+
+  const rawColor = params.color?.trim() ?? "";
+  const defaultColorByType: Record<VoiceWalletDraftType, string> = {
+    CASH: "#FFD54F",
+    BANK: "#38BDF8",
+    EWALLET: "#E85D26",
+    INVESTMENT: "#8AE8A8",
+  };
+  const color = HEX_COLOR_REGEX.test(rawColor)
+    ? rawColor.toUpperCase()
+    : (inferPelesirColorFromText(params.reasoning ?? "") ??
+      rule?.color ??
+      defaultColorByType[type]);
+
+  return { type, icon, color };
+}
+
+function inferCategoryDraftVisuals(params: {
+  color?: string | null;
+  icon?: string | null;
+  kind: "EXPENSE" | "INCOME";
+  name: string;
+  reasoning?: string | null;
+}): { color: string; icon: string } {
+  const paddedName = ` ${normalizeKey(params.name)} `;
+  const rule = CATEGORY_ICON_INFERENCE_RULES.find((entry) =>
+    entry.keywords.some((kw) => paddedName.includes(` ${kw} `))
+  );
+
+  const rawIcon = (params.icon ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(COMPACT_WALLET_ID_REGEX, "")
+    .slice(0, 40);
+  const icon = rawIcon || rule?.icon || "tag";
+
+  const rawColor = params.color?.trim() ?? "";
+  const fallbackColor = params.kind === "INCOME" ? "#8AE8A8" : "#FFD54F";
+  const color = HEX_COLOR_REGEX.test(rawColor)
+    ? rawColor.toUpperCase()
+    : (inferPelesirColorFromText(params.reasoning ?? "") ??
+      rule?.color ??
+      fallbackColor);
+
+  return { icon, color };
+}
+
+function parseNonNegativeBalance(
+  value: number | string | null | undefined
+): number {
+  if (value === null || value === undefined) {
+    return 0;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) {
+      return 0;
+    }
+    const rounded = Math.round(value);
+    return Number.isSafeInteger(rounded) ? rounded : 0;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "0") {
+    return 0;
+  }
+  return parseIndonesianAmount(trimmed) ?? 0;
+}
+
+interface ResolvedSetupLinks {
+  existingCategoryByKey: Map<string, VoiceCategoryContext>;
+  existingCategoryByTempId: Map<string, VoiceCategoryContext>;
+  existingWalletByCompact: Map<string, VoiceWalletContext>;
+  existingWalletByKey: Map<string, VoiceWalletContext>;
+  existingWalletByTempId: Map<string, VoiceWalletContext>;
+  newCategoryByKey: Map<string, VoiceCategoryDraft>;
+  newCategoryByTempId: Map<string, VoiceCategoryDraft>;
+  newWalletByCompact: Map<string, VoiceWalletDraft>;
+  newWalletByKey: Map<string, VoiceWalletDraft>;
+  newWalletByTempId: Map<string, VoiceWalletDraft>;
+}
+
+function findExistingWalletByName(
+  wallets: readonly VoiceWalletContext[],
+  name: string
+): VoiceWalletContext | null {
+  const norm = normalizeKey(name);
+  const compact = compactKey(name);
+  if (!norm) {
+    return null;
+  }
+  return (
+    wallets.find(
+      (w) =>
+        w.name.trim().toLowerCase() === name.trim().toLowerCase() ||
+        normalizeKey(w.name) === norm ||
+        (compact.length >= 3 && compactKey(w.name) === compact)
+    ) ?? null
+  );
+}
+
+function findExistingCategoryByKindAndName(
+  categories: readonly VoiceCategoryContext[],
+  kind: "EXPENSE" | "INCOME",
+  name: string
+): VoiceCategoryContext | null {
+  const lower = name.trim().toLowerCase();
+  const norm = normalizeKey(name);
+  if (!norm) {
+    return null;
+  }
+  return (
+    categories.find(
+      (c) =>
+        c.kind === kind &&
+        (c.name.trim().toLowerCase() === lower || normalizeKey(c.name) === norm)
+    ) ?? null
+  );
+}
+
+function resolveWalletLinkById(params: {
+  excludeNewWalletTempId?: string | null;
+  excludeWalletId?: string | null;
+  links: ResolvedSetupLinks;
+  rawId?: string | null;
+  rawNewTempId?: string | null;
+}): {
+  newWalletTempId: string | null;
+  wallet: VoiceWalletContext | null;
+  walletName: string | null;
+} | null {
+  const {
+    excludeNewWalletTempId,
+    excludeWalletId,
+    links,
+    rawId,
+    rawNewTempId,
+  } = params;
+  const candidateIds = [rawNewTempId?.trim(), rawId?.trim()].filter(
+    (id): id is string => Boolean(id)
+  );
+  for (const candId of candidateIds) {
+    const remappedExisting = links.existingWalletByTempId.get(candId);
+    if (remappedExisting && remappedExisting.id !== excludeWalletId) {
+      return {
+        wallet: remappedExisting,
+        walletName: remappedExisting.name,
+        newWalletTempId: null,
+      };
+    }
+    const matchedNew = links.newWalletByTempId.get(candId);
+    if (matchedNew && matchedNew.tempId !== excludeNewWalletTempId) {
+      return {
+        wallet: null,
+        walletName: matchedNew.name,
+        newWalletTempId: matchedNew.tempId,
+      };
+    }
+  }
+  return null;
+}
+
+function resolveWalletLinkByName(params: {
+  excludeNewWalletTempId?: string | null;
+  excludeWalletId?: string | null;
+  links: ResolvedSetupLinks;
+  rawName: string;
+  wallets: readonly VoiceWalletContext[];
+}): {
+  newWalletTempId: string | null;
+  wallet: VoiceWalletContext | null;
+  walletName: string | null;
+} | null {
+  const { excludeNewWalletTempId, excludeWalletId, links, rawName, wallets } =
+    params;
+  const nameKey = normalizeKey(rawName);
+  const compact = compactKey(rawName);
+  const existingByName =
+    links.existingWalletByKey.get(nameKey) ??
+    (compact.length >= 3
+      ? links.existingWalletByCompact.get(compact)
+      : undefined);
+  if (existingByName && existingByName.id !== excludeWalletId) {
+    return {
+      wallet: existingByName,
+      walletName: existingByName.name,
+      newWalletTempId: null,
+    };
+  }
+
+  const existingReal = matchWalletByIdOrName(
+    wallets,
+    null,
+    rawName,
+    excludeWalletId
+  );
+  if (existingReal) {
+    return {
+      wallet: existingReal,
+      walletName: existingReal.name,
+      newWalletTempId: null,
+    };
+  }
+
+  const newByName =
+    links.newWalletByKey.get(nameKey) ??
+    (compact.length >= 3 ? links.newWalletByCompact.get(compact) : undefined);
+  if (newByName && newByName.tempId !== excludeNewWalletTempId) {
+    return {
+      wallet: null,
+      walletName: newByName.name,
+      newWalletTempId: newByName.tempId,
+    };
+  }
+
+  return null;
+}
+
+function resolveWalletLink(params: {
+  excludeWalletId?: string | null;
+  excludeNewWalletTempId?: string | null;
+  links?: ResolvedSetupLinks;
+  rawId?: string | null;
+  rawName?: string | null;
+  rawNewTempId?: string | null;
+  wallets: readonly VoiceWalletContext[];
+}): {
+  newWalletTempId: string | null;
+  wallet: VoiceWalletContext | null;
+  walletName: string | null;
+} | null {
+  const {
+    excludeNewWalletTempId,
+    excludeWalletId,
+    links,
+    rawId,
+    rawName,
+    rawNewTempId,
+    wallets,
+  } = params;
+  if (!links) {
+    return null;
+  }
+
+  const byId = resolveWalletLinkById({
+    links,
+    rawId,
+    rawNewTempId,
+    excludeWalletId,
+    excludeNewWalletTempId,
+  });
+  if (byId) {
+    return byId;
+  }
+
+  if (!rawName) {
+    return null;
+  }
+
+  return resolveWalletLinkByName({
+    links,
+    rawName,
+    wallets,
+    excludeWalletId,
+    excludeNewWalletTempId,
+  });
+}
+
+function resolveCategoryLink(params: {
+  categories: readonly VoiceCategoryContext[];
+  links?: ResolvedSetupLinks;
+  rawId?: string | null;
+  rawName?: string | null;
+  rawNewTempId?: string | null;
+  type: TransactionTypeValue;
+}): {
+  category: VoiceCategoryContext | null;
+  categoryName: string | null;
+  newCategoryTempId: string | null;
+} | null {
+  const { categories, links, rawId, rawName, rawNewTempId, type } = params;
+  if (!links || (type !== "EXPENSE" && type !== "INCOME")) {
+    return null;
+  }
+  const kind = type === "INCOME" ? "INCOME" : "EXPENSE";
+
+  const candidateIds = [rawNewTempId?.trim(), rawId?.trim()].filter(
+    (id): id is string => Boolean(id)
+  );
+  for (const candId of candidateIds) {
+    const remappedExisting = links.existingCategoryByTempId.get(candId);
+    if (remappedExisting && remappedExisting.kind === kind) {
+      return {
+        category: remappedExisting,
+        categoryName: remappedExisting.name,
+        newCategoryTempId: null,
+      };
+    }
+    const matchedNew = links.newCategoryByTempId.get(candId);
+    if (matchedNew && matchedNew.kind === kind) {
+      return {
+        category: null,
+        categoryName: matchedNew.name,
+        newCategoryTempId: matchedNew.tempId,
+      };
+    }
+  }
+
+  if (rawName) {
+    const key = `${kind}:${normalizeKey(rawName)}`;
+    const existingByKey = links.existingCategoryByKey.get(key);
+    if (existingByKey) {
+      return {
+        category: existingByKey,
+        categoryName: existingByKey.name,
+        newCategoryTempId: null,
+      };
+    }
+    const exactExisting = findExistingCategoryByKindAndName(
+      categories,
+      kind,
+      rawName
+    );
+    if (exactExisting) {
+      return {
+        category: exactExisting,
+        categoryName: exactExisting.name,
+        newCategoryTempId: null,
+      };
+    }
+    const newByKey = links.newCategoryByKey.get(key);
+    if (newByKey) {
+      return {
+        category: null,
+        categoryName: newByKey.name,
+        newCategoryTempId: newByKey.tempId,
+      };
+    }
+  }
+
+  return null;
+}
+
 function resolveWalletsForDraft(params: {
+  links?: ResolvedSetupLinks;
   raw: RawVoiceDraft;
   type: TransactionTypeValue;
   wallets: readonly VoiceWalletContext[];
 }): {
+  newTargetWalletTempId: string | null;
+  newWalletTempId: string | null;
   sourceWallet: VoiceWalletContext | null;
+  sourceWalletName: string | null;
   targetWallet: VoiceWalletContext | null;
 } {
-  const { raw, type, wallets } = params;
+  const { links, raw, type, wallets } = params;
   if (type === "DEBT") {
-    return { sourceWallet: null, targetWallet: null };
+    return {
+      sourceWallet: null,
+      sourceWalletName: null,
+      targetWallet: null,
+      newWalletTempId: null,
+      newTargetWalletTempId: null,
+    };
   }
 
-  const matchedSource = matchWalletByIdOrName(
+  const linkedSource = resolveWalletLink({
+    links,
+    rawId: raw.walletId,
+    rawName: raw.walletName,
+    rawNewTempId: raw.newWalletTempId,
     wallets,
-    raw.walletId,
-    raw.walletName
-  );
-  const sourceWallet = matchedSource ?? getDefaultWallet(wallets);
+  });
+
+  const matchedSource = linkedSource
+    ? linkedSource.wallet
+    : matchWalletByIdOrName(wallets, raw.walletId, raw.walletName);
+  const newWalletTempId = linkedSource?.newWalletTempId ?? null;
+  const sourceWallet = newWalletTempId
+    ? null
+    : (matchedSource ?? getDefaultWallet(wallets));
+  const sourceWalletName = newWalletTempId
+    ? (linkedSource?.walletName ?? null)
+    : (sourceWallet?.name ?? null);
 
   if (type !== "TRANSFER") {
-    return { sourceWallet, targetWallet: null };
+    return {
+      sourceWallet,
+      sourceWalletName,
+      targetWallet: null,
+      newWalletTempId,
+      newTargetWalletTempId: null,
+    };
   }
 
-  let targetWallet = matchWalletByIdOrName(
+  const linkedTarget = resolveWalletLink({
+    links,
+    rawId: raw.targetWalletId,
+    rawName: raw.targetWalletName,
+    rawNewTempId: raw.newTargetWalletTempId,
     wallets,
-    raw.targetWalletId,
-    raw.targetWalletName,
-    sourceWallet?.id
-  );
-  if (!targetWallet && sourceWallet) {
+    excludeWalletId: sourceWallet?.id,
+    excludeNewWalletTempId: newWalletTempId,
+  });
+
+  let targetWallet = linkedTarget
+    ? linkedTarget.wallet
+    : matchWalletByIdOrName(
+        wallets,
+        raw.targetWalletId,
+        raw.targetWalletName,
+        sourceWallet?.id
+      );
+  const newTargetWalletTempId = linkedTarget?.newWalletTempId ?? null;
+  if (!(targetWallet || newTargetWalletTempId) && sourceWallet) {
     targetWallet = wallets.find((w) => w.id !== sourceWallet.id) ?? null;
   }
 
-  return { sourceWallet, targetWallet };
+  return {
+    sourceWallet,
+    sourceWalletName,
+    targetWallet,
+    newWalletTempId,
+    newTargetWalletTempId,
+  };
 }
 
 function resolvePartnerWalletForDraft(params: {
@@ -2315,7 +3138,8 @@ function normalizeSingleDraft(
   raw: RawVoiceDraft,
   index: number,
   context: VoiceCategorizationContext,
-  referenceDate: string
+  referenceDate: string,
+  links?: ResolvedSetupLinks
 ): VoiceDraftTransaction | null {
   const amount = parseIndonesianAmount(raw.amount);
   if (amount === null || amount <= 0) {
@@ -2327,19 +3151,42 @@ function normalizeSingleDraft(
   const rawDescription = raw.description?.trim().slice(0, 160) ?? "";
   const rawCounterparty = raw.counterpartyName?.trim().slice(0, 80) || null;
 
-  const { sourceWallet, targetWallet } = resolveWalletsForDraft({
+  const {
+    sourceWallet,
+    sourceWalletName,
+    targetWallet,
+    newWalletTempId,
+    newTargetWalletTempId,
+  } = resolveWalletsForDraft({
     raw,
     type,
     wallets: context.wallets,
+    links,
   });
 
-  const matchedCategory = matchCategory({
+  const linkedCategory = resolveCategoryLink({
     categories: context.categories,
-    categoryId: raw.categoryId,
-    categoryName: raw.categoryName,
-    description: rawDescription,
+    links,
+    rawId: raw.categoryId,
+    rawName: raw.categoryName,
+    rawNewTempId: raw.newCategoryTempId,
     type,
   });
+
+  const newCategoryTempId = linkedCategory?.newCategoryTempId ?? null;
+  const matchedCategory = newCategoryTempId
+    ? null
+    : (linkedCategory?.category ??
+      matchCategory({
+        categories: context.categories,
+        categoryId: raw.categoryId,
+        categoryName: raw.categoryName,
+        description: rawDescription,
+        type,
+      }));
+  const resolvedCategoryName = newCategoryTempId
+    ? (linkedCategory?.categoryName ?? null)
+    : (matchedCategory?.name ?? null);
 
   const walletIsShared = sourceWallet?.type === "SHARED";
   const splitInfo = resolveDraftSplit({
@@ -2363,7 +3210,7 @@ function normalizeSingleDraft(
     rawDescription ||
     buildFallbackDescription({
       type,
-      categoryName: matchedCategory?.name ?? null,
+      categoryName: resolvedCategoryName,
       counterpartyName: splitInfo.counterpartyName,
       splitMode: splitInfo.splitMode,
     });
@@ -2372,8 +3219,8 @@ function normalizeSingleDraft(
     raw.reasoning?.trim() ||
       buildDefaultReasoning({
         type,
-        walletName: sourceWallet?.name ?? null,
-        categoryName: matchedCategory?.name ?? null,
+        walletName: sourceWalletName,
+        categoryName: resolvedCategoryName,
         counterpartyName: splitInfo.counterpartyName,
         splitMode: splitInfo.splitMode,
       })
@@ -2394,12 +3241,15 @@ function normalizeSingleDraft(
     description,
     date,
     walletId: sourceWallet?.id ?? null,
-    walletName: sourceWallet?.name ?? null,
+    walletName: sourceWalletName,
     targetWalletId: targetWallet?.id ?? null,
+    newWalletTempId,
+    newTargetWalletTempId,
     partnerWalletId: resolvedPartnerWallet.id,
     partnerWalletName: resolvedPartnerWallet.name,
     categoryId: matchedCategory?.id ?? null,
-    categoryName: matchedCategory?.name ?? null,
+    categoryName: resolvedCategoryName,
+    newCategoryTempId,
     isCoupleShared: splitInfo.isCoupleShared,
     splitMode: splitInfo.splitMode,
     payerShareAmount: splitInfo.payerShareAmount,
@@ -2434,6 +3284,259 @@ export function normalizeVoiceDrafts(
   }
 
   return normalized;
+}
+
+function recordWalletMapEntry<T>(params: {
+  byCompact: Map<string, T>;
+  byKey: Map<string, T>;
+  byTempId: Map<string, T>;
+  compact: string;
+  nameKey: string;
+  tempId?: string;
+  value: T;
+}): void {
+  const { byCompact, byKey, byTempId, compact, nameKey, tempId, value } =
+    params;
+  if (tempId) {
+    byTempId.set(tempId, value);
+  }
+  if (nameKey) {
+    byKey.set(nameKey, value);
+  }
+  if (compact.length >= 3) {
+    byCompact.set(compact, value);
+  }
+}
+
+function registerWalletDraft(params: {
+  contextWallets: readonly VoiceWalletContext[];
+  links: ResolvedSetupLinks;
+  raw: RawVoiceWalletDraft;
+  walletDrafts: VoiceWalletDraft[];
+}): void {
+  const { contextWallets, links, raw, walletDrafts } = params;
+  const name = raw.name?.trim().slice(0, 60) ?? "";
+  if (!name) {
+    return;
+  }
+  const rawTempId = raw.tempId?.trim() || "";
+  const nameKey = normalizeKey(name);
+  const compact = compactKey(name);
+
+  const existing = findExistingWalletByName(contextWallets, name);
+  if (existing) {
+    recordWalletMapEntry({
+      byTempId: links.existingWalletByTempId,
+      byKey: links.existingWalletByKey,
+      byCompact: links.existingWalletByCompact,
+      tempId: rawTempId,
+      nameKey,
+      compact,
+      value: existing,
+    });
+    return;
+  }
+
+  const dupNew =
+    links.newWalletByKey.get(nameKey) ??
+    (compact.length >= 3 ? links.newWalletByCompact.get(compact) : undefined);
+  if (dupNew) {
+    if (rawTempId) {
+      links.newWalletByTempId.set(rawTempId, dupNew);
+    }
+    return;
+  }
+
+  const visuals = inferWalletDraftVisuals({
+    name,
+    type: raw.type,
+    icon: raw.icon,
+    color: raw.color,
+    reasoning: raw.reasoning,
+  });
+  const balance = parseNonNegativeBalance(raw.balance);
+  const tempId =
+    rawTempId && !links.newWalletByTempId.has(rawTempId)
+      ? rawTempId
+      : `wallet-new-${walletDrafts.length + 1}-${crypto.randomUUID().slice(0, 8)}`;
+  const reasoning = sanitizeFriendlyCopy(
+    raw.reasoning?.trim() ||
+      `Dompet ${name} baru disiapkan dengan saldo awal Rp ${balance.toLocaleString("id-ID")}.`
+  );
+
+  const draft: VoiceWalletDraft = {
+    tempId,
+    name,
+    type: visuals.type,
+    balance,
+    icon: visuals.icon,
+    color: visuals.color,
+    reasoning,
+  };
+  walletDrafts.push(draft);
+  links.newWalletByTempId.set(tempId, draft);
+  recordWalletMapEntry({
+    byTempId: links.newWalletByTempId,
+    byKey: links.newWalletByKey,
+    byCompact: links.newWalletByCompact,
+    tempId: rawTempId,
+    nameKey,
+    compact,
+    value: draft,
+  });
+}
+
+function registerCategoryDraft(params: {
+  categoryDrafts: VoiceCategoryDraft[];
+  contextCategories: readonly VoiceCategoryContext[];
+  links: ResolvedSetupLinks;
+  raw: RawVoiceCategoryDraft;
+}): void {
+  const { categoryDrafts, contextCategories, links, raw } = params;
+  const name = raw.name?.trim().slice(0, 50) ?? "";
+  if (!name) {
+    return;
+  }
+  const rawTempId = raw.tempId?.trim() || "";
+  const upperKind = raw.kind?.trim().toUpperCase() as
+    | "EXPENSE"
+    | "INCOME"
+    | undefined;
+  const kind: "EXPENSE" | "INCOME" =
+    upperKind && VALID_CATEGORY_KINDS.has(upperKind) ? upperKind : "EXPENSE";
+  const nameKey = normalizeKey(name);
+  const compositeKey = `${kind}:${nameKey}`;
+
+  const existing = findExistingCategoryByKindAndName(
+    contextCategories,
+    kind,
+    name
+  );
+  if (existing) {
+    if (rawTempId) {
+      links.existingCategoryByTempId.set(rawTempId, existing);
+    }
+    if (nameKey) {
+      links.existingCategoryByKey.set(compositeKey, existing);
+    }
+    return;
+  }
+
+  const dupNew = links.newCategoryByKey.get(compositeKey);
+  if (dupNew) {
+    if (rawTempId) {
+      links.newCategoryByTempId.set(rawTempId, dupNew);
+    }
+    return;
+  }
+
+  const visuals = inferCategoryDraftVisuals({
+    name,
+    kind,
+    icon: raw.icon,
+    color: raw.color,
+    reasoning: raw.reasoning,
+  });
+  const tempId =
+    rawTempId && !links.newCategoryByTempId.has(rawTempId)
+      ? rawTempId
+      : `category-new-${categoryDrafts.length + 1}-${crypto.randomUUID().slice(0, 8)}`;
+  const kindLabel = kind === "INCOME" ? "pemasukan" : "pengeluaran";
+  const reasoning = sanitizeFriendlyCopy(
+    raw.reasoning?.trim() ||
+      `Kategori ${kindLabel} ${name} baru siap ditambahkan.`
+  );
+
+  const draft: VoiceCategoryDraft = {
+    tempId,
+    name,
+    kind,
+    icon: visuals.icon,
+    color: visuals.color,
+    reasoning,
+  };
+  categoryDrafts.push(draft);
+  links.newCategoryByTempId.set(tempId, draft);
+  if (rawTempId) {
+    links.newCategoryByTempId.set(rawTempId, draft);
+  }
+  if (nameKey) {
+    links.newCategoryByKey.set(compositeKey, draft);
+  }
+}
+
+/**
+ * Normalizes wallet creation drafts, category creation drafts, and transaction
+ * drafts together. Deduplicates against existing user wallets and categories
+ * (remapping referencing transaction drafts to the real DB IDs) and links new
+ * setup drafts via tempId.
+ */
+export function normalizeVoiceSetupDrafts(params: {
+  context: VoiceCategorizationContext;
+  rawCategoryDrafts?: readonly RawVoiceCategoryDraft[];
+  rawDrafts?: readonly RawVoiceDraft[];
+  rawWalletDrafts?: readonly RawVoiceWalletDraft[];
+}): {
+  categoryDrafts: VoiceCategoryDraft[];
+  drafts: VoiceDraftTransaction[];
+  walletDrafts: VoiceWalletDraft[];
+} {
+  const {
+    context,
+    rawWalletDrafts = [],
+    rawCategoryDrafts = [],
+    rawDrafts = [],
+  } = params;
+  const referenceDate = resolveReferenceDate(context.clientDate);
+
+  const links: ResolvedSetupLinks = {
+    existingWalletByTempId: new Map(),
+    existingWalletByKey: new Map(),
+    existingWalletByCompact: new Map(),
+    newWalletByTempId: new Map(),
+    newWalletByKey: new Map(),
+    newWalletByCompact: new Map(),
+    existingCategoryByTempId: new Map(),
+    existingCategoryByKey: new Map(),
+    newCategoryByTempId: new Map(),
+    newCategoryByKey: new Map(),
+  };
+
+  const walletDrafts: VoiceWalletDraft[] = [];
+  for (const raw of rawWalletDrafts) {
+    registerWalletDraft({
+      contextWallets: context.wallets,
+      links,
+      raw,
+      walletDrafts,
+    });
+  }
+
+  const categoryDrafts: VoiceCategoryDraft[] = [];
+  for (const raw of rawCategoryDrafts) {
+    registerCategoryDraft({
+      categoryDrafts,
+      contextCategories: context.categories,
+      links,
+      raw,
+    });
+  }
+
+  const drafts: VoiceDraftTransaction[] = [];
+  for (const raw of rawDrafts) {
+    const draft = normalizeSingleDraft(
+      raw,
+      drafts.length,
+      context,
+      referenceDate,
+      links
+    );
+    if (draft) {
+      drafts.push(draft);
+    }
+  }
+
+  return { walletDrafts, categoryDrafts, drafts };
 }
 
 // ============================================================================
@@ -2509,13 +3612,21 @@ function splitTranscriptIntoClauses(transcript: string): string[] {
       continue;
     }
 
+    const partHasSetup =
+      SETUP_ACTION_PREFIX_REGEX.test(part) ||
+      SETUP_SHORTHAND_CATEGORY_REGEX.test(part) ||
+      SETUP_SHORTHAND_WALLET_REGEX.test(part);
+    const prevHasSetup =
+      SETUP_ACTION_PREFIX_REGEX.test(previous) ||
+      SETUP_SHORTHAND_CATEGORY_REGEX.test(previous) ||
+      SETUP_SHORTHAND_WALLET_REGEX.test(previous);
     const partHasAmount =
       extractAmountFromClause(stripSplitPatternsForAmountScan(part)) !== null;
     const prevHasAmount =
       extractAmountFromClause(stripSplitPatternsForAmountScan(previous)) !==
       null;
 
-    if (partHasAmount && prevHasAmount) {
+    if ((partHasAmount || partHasSetup) && (prevHasAmount || prevHasSetup)) {
       merged.push(part);
     } else {
       merged[merged.length - 1] = `${previous} ${part}`;
@@ -2980,6 +4091,240 @@ function buildFallbackRawDraftFromClause(
   };
 }
 
+function parseSetupWalletClause(clause: string): RawVoiceWalletDraft | null {
+  const match =
+    SETUP_WALLET_CREATE_REGEX.exec(clause) ??
+    SETUP_SHORTHAND_WALLET_REGEX.exec(clause.trim());
+  if (!match?.groups?.rest) {
+    return null;
+  }
+  const kindRaw = (match.groups.kind ?? "").toLowerCase();
+  const rest = match.groups.rest.trim();
+  const rawName = rest
+    .replace(SETUP_BALANCE_TAIL_REGEX, "")
+    .replace(SETUP_TRAILING_CLAUSE_STOP_REGEX, "")
+    .trim()
+    .slice(0, 60);
+  if (!rawName) {
+    return null;
+  }
+  const balance = extractAmountFromClause(rest) ?? 0;
+  let inferredType: VoiceWalletDraftType = "BANK";
+  if (kindRaw.includes("wallet")) {
+    inferredType = "EWALLET";
+  } else if (
+    kindRaw.includes("saham") ||
+    kindRaw.includes("investasi") ||
+    kindRaw.includes("sekuritas")
+  ) {
+    inferredType = "INVESTMENT";
+  }
+  const colorMatch = SETUP_COLOR_TAIL_REGEX.exec(rest);
+  const colorHint = colorMatch?.groups?.color?.trim() ?? rest;
+
+  return {
+    name: rawName,
+    type: inferredType,
+    balance,
+    color: inferPelesirColorFromText(colorHint),
+    reasoning:
+      balance > 0
+        ? `Dompet ${rawName} baru disiapkan dengan saldo awal Rp ${balance.toLocaleString("id-ID")}.`
+        : `Dompet ${rawName} baru siap ditambahkan.`,
+  };
+}
+
+function parseSetupCategoryClause(
+  clause: string
+): RawVoiceCategoryDraft | null {
+  const match =
+    SETUP_CATEGORY_CREATE_REGEX.exec(clause) ??
+    SETUP_SHORTHAND_CATEGORY_REGEX.exec(clause.trim());
+  if (!match?.groups?.rest) {
+    return null;
+  }
+  const rest = match.groups.rest.trim();
+  const explicitKind = (
+    match.groups.kind ??
+    SETUP_CATEGORY_TRAILING_KIND_REGEX.exec(rest)?.groups?.kind ??
+    ""
+  ).toLowerCase();
+  const kind: "EXPENSE" | "INCOME" =
+    explicitKind === "pemasukan" || explicitKind === "income"
+      ? "INCOME"
+      : "EXPENSE";
+  const rawName = rest
+    .replace(SETUP_COLOR_TAIL_REGEX, "")
+    .replace(SETUP_CATEGORY_TRAILING_KIND_REGEX, "")
+    .replace(SETUP_TRAILING_CLAUSE_STOP_REGEX, "")
+    .trim()
+    .slice(0, 50);
+  if (!rawName) {
+    return null;
+  }
+  const colorMatch = SETUP_COLOR_TAIL_REGEX.exec(rest);
+  const colorHint =
+    colorMatch?.groups?.color?.trim() ??
+    LEADING_COLOR_WORD_REGEX.exec(rest)?.groups?.color ??
+    "";
+  const kindLabel = kind === "INCOME" ? "pemasukan" : "pengeluaran";
+
+  return {
+    name: rawName,
+    kind,
+    color: inferPelesirColorFromText(colorHint),
+    reasoning: `Kategori ${kindLabel} ${rawName} baru siap ditambahkan.`,
+  };
+}
+
+function findDraftedWalletInText(
+  text: string,
+  walletDrafts: readonly RawVoiceWalletDraft[]
+): RawVoiceWalletDraft | null {
+  const padded = ` ${normalizeKey(text)} `;
+  const compact = compactKey(text);
+  const sorted = [...walletDrafts]
+    .filter((w) => Boolean(w.name?.trim()))
+    .sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0));
+
+  for (const draft of sorted) {
+    const name = draft.name?.trim() ?? "";
+    const nameNorm = normalizeKey(name);
+    const nameCompact = compactKey(name);
+    if (
+      (nameNorm.length >= 2 && padded.includes(` ${nameNorm} `)) ||
+      (nameCompact.length >= 4 && compact.includes(nameCompact))
+    ) {
+      return draft;
+    }
+  }
+  return null;
+}
+
+function findDraftedCategoryInText(
+  text: string,
+  kind: "EXPENSE" | "INCOME",
+  categoryDrafts: readonly RawVoiceCategoryDraft[]
+): RawVoiceCategoryDraft | null {
+  const padded = ` ${normalizeKey(text)} `;
+  const compact = compactKey(text);
+  const sorted = [...categoryDrafts]
+    .filter(
+      (c) =>
+        Boolean(c.name?.trim()) &&
+        (c.kind?.toUpperCase() === "INCOME" ? "INCOME" : "EXPENSE") === kind
+    )
+    .sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0));
+
+  for (const draft of sorted) {
+    const name = draft.name?.trim() ?? "";
+    const nameNorm = normalizeKey(name);
+    const nameCompact = compactKey(name);
+    if (
+      (nameNorm.length >= 2 && padded.includes(` ${nameNorm} `)) ||
+      (nameCompact.length >= 4 && compact.includes(nameCompact))
+    ) {
+      return draft;
+    }
+  }
+  return null;
+}
+
+function linkFallbackTransferWallets(
+  rawDraft: RawVoiceDraft,
+  clause: string,
+  walletDrafts: readonly RawVoiceWalletDraft[]
+): void {
+  const dariTarget = DARI_PHRASE_REGEX.exec(clause)?.groups?.target;
+  if (!rawDraft.walletId && dariTarget) {
+    const srcDraft = findDraftedWalletInText(dariTarget, walletDrafts);
+    if (srcDraft?.name && srcDraft.tempId) {
+      rawDraft.walletName = srcDraft.name;
+      rawDraft.newWalletTempId = srcDraft.tempId;
+    }
+  }
+
+  const keTarget =
+    TOPUP_TARGET_REGEX.exec(clause)?.groups?.target ??
+    KE_PHRASE_REGEX.exec(clause)?.groups?.target;
+  if (!rawDraft.targetWalletId && keTarget) {
+    const dstDraft = findDraftedWalletInText(keTarget, walletDrafts);
+    if (
+      dstDraft?.name &&
+      dstDraft.tempId &&
+      dstDraft.tempId !== rawDraft.newWalletTempId
+    ) {
+      rawDraft.targetWalletName = dstDraft.name;
+      rawDraft.newTargetWalletTempId = dstDraft.tempId;
+    }
+  }
+}
+
+function linkFallbackDraftWallets(
+  rawDraft: RawVoiceDraft,
+  clause: string,
+  walletDrafts: readonly RawVoiceWalletDraft[]
+): void {
+  if (rawDraft.type === "DEBT" || walletDrafts.length === 0) {
+    return;
+  }
+
+  if (rawDraft.type === "TRANSFER") {
+    linkFallbackTransferWallets(rawDraft, clause, walletDrafts);
+    return;
+  }
+
+  if (!rawDraft.walletId) {
+    const matchedWallet = findDraftedWalletInText(clause, walletDrafts);
+    if (matchedWallet?.name && matchedWallet.tempId) {
+      rawDraft.walletName = matchedWallet.name;
+      rawDraft.newWalletTempId = matchedWallet.tempId;
+    }
+  }
+}
+
+function linkFallbackDraftToSetupDrafts(
+  rawDraft: RawVoiceDraft,
+  clause: string,
+  walletDrafts: readonly RawVoiceWalletDraft[],
+  categoryDrafts: readonly RawVoiceCategoryDraft[]
+): void {
+  linkFallbackDraftWallets(rawDraft, clause, walletDrafts);
+
+  if (rawDraft.type === "EXPENSE" || rawDraft.type === "INCOME") {
+    const matchedCategory = findDraftedCategoryInText(
+      clause,
+      rawDraft.type,
+      categoryDrafts
+    );
+    if (matchedCategory?.name && matchedCategory.tempId) {
+      rawDraft.categoryName = matchedCategory.name;
+      rawDraft.newCategoryTempId = matchedCategory.tempId;
+    }
+  }
+}
+
+function buildSetupFallbackSummary(params: {
+  categoryCount: number;
+  txCount: number;
+  walletCount: number;
+}): string {
+  const parts: string[] = [];
+  if (params.walletCount > 0) {
+    parts.push(`${params.walletCount} dompet baru`);
+  }
+  if (params.categoryCount > 0) {
+    parts.push(`${params.categoryCount} kategori baru`);
+  }
+  if (params.txCount > 0) {
+    parts.push(`${params.txCount} catatan transaksi`);
+  }
+  if (parts.length === 0) {
+    return "Belum ada nominal transaksi atau permintaan dompet/kategori baru yang terbaca. Coba sebutkan nominalnya, misalnya 25rb.";
+  }
+  return `Berhasil menyiapkan ${parts.join(", ")}. Cek detailnya dulu sebelum disimpan, ya.`;
+}
+
 /**
  * Deterministic Indonesian rule-based fallback parser used when Gemini
  * is unavailable, rate-limited, or unconfigured during offline testing.
@@ -2987,37 +4332,90 @@ function buildFallbackRawDraftFromClause(
 export function parseTranscriptFallback(
   transcript: string,
   context: VoiceCategorizationContext
-): { drafts: VoiceDraftTransaction[]; summary: string } {
+): {
+  categoryDrafts: VoiceCategoryDraft[];
+  drafts: VoiceDraftTransaction[];
+  summary: string;
+  walletDrafts: VoiceWalletDraft[];
+} {
   const trimmed = transcript.trim();
   if (!trimmed) {
     return {
       drafts: [],
+      walletDrafts: [],
+      categoryDrafts: [],
       summary: "Catatan masih kosong. Ucapkan atau ketik transaksi kamu dulu.",
     };
   }
 
   const referenceDate = resolveReferenceDate(context.clientDate);
   const clauses = splitTranscriptIntoClauses(trimmed);
-  const rawDrafts: RawVoiceDraft[] = [];
+  const txClauses: string[] = [];
+  const rawWalletDrafts: RawVoiceWalletDraft[] = [];
+  const rawCategoryDrafts: RawVoiceCategoryDraft[] = [];
 
   for (const clause of clauses) {
+    const cleanClause = clause
+      .replace(STRIP_LEADING_CONNECTORS_REGEX, "")
+      .trim();
+    if (
+      SETUP_ACTION_PREFIX_REGEX.test(cleanClause) ||
+      SETUP_SHORTHAND_CATEGORY_REGEX.test(cleanClause) ||
+      SETUP_SHORTHAND_WALLET_REGEX.test(cleanClause)
+    ) {
+      const catDraft = parseSetupCategoryClause(cleanClause);
+      if (catDraft) {
+        rawCategoryDrafts.push({
+          ...catDraft,
+          tempId: `new-cat-${rawCategoryDrafts.length + 1}`,
+        });
+        continue;
+      }
+      const walletDraft = parseSetupWalletClause(cleanClause);
+      if (walletDraft) {
+        rawWalletDrafts.push({
+          ...walletDraft,
+          tempId: `new-wallet-${rawWalletDrafts.length + 1}`,
+        });
+        continue;
+      }
+    }
+
+    txClauses.push(clause);
+  }
+
+  const rawDrafts: RawVoiceDraft[] = [];
+  for (const txClause of txClauses) {
     const rawDraft = buildFallbackRawDraftFromClause(
-      clause,
+      txClause,
       context,
       referenceDate
     );
     if (rawDraft) {
+      linkFallbackDraftToSetupDrafts(
+        rawDraft,
+        txClause,
+        rawWalletDrafts,
+        rawCategoryDrafts
+      );
       rawDrafts.push(rawDraft);
     }
   }
 
-  const drafts = normalizeVoiceDrafts(rawDrafts, context);
-  const summary =
-    drafts.length > 0
-      ? `Berhasil menyiapkan ${drafts.length} catatan transaksi. Cek detailnya dulu sebelum disimpan, ya.`
-      : "Belum ada nominal transaksi yang terbaca dari catatan ini. Coba sebutkan nominalnya, misalnya 25rb.";
+  const { drafts, walletDrafts, categoryDrafts } = normalizeVoiceSetupDrafts({
+    context,
+    rawDrafts,
+    rawWalletDrafts,
+    rawCategoryDrafts,
+  });
 
-  return { drafts, summary };
+  const summary = buildSetupFallbackSummary({
+    walletCount: walletDrafts.length,
+    categoryCount: categoryDrafts.length,
+    txCount: drafts.length,
+  });
+
+  return { drafts, walletDrafts, categoryDrafts, summary };
 }
 
 // ============================================================================
@@ -3025,9 +4423,11 @@ export function parseTranscriptFallback(
 // ============================================================================
 
 interface RawGeminiPayload {
+  categoryDrafts?: RawVoiceCategoryDraft[];
   drafts?: RawVoiceDraft[];
   extractedText?: string;
   summary?: string;
+  walletDrafts?: RawVoiceWalletDraft[];
 }
 
 function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
@@ -3050,13 +4450,19 @@ function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
     const drafts = Array.isArray(record.drafts)
       ? (record.drafts as RawVoiceDraft[])
       : [];
+    const walletDrafts = Array.isArray(record.walletDrafts)
+      ? (record.walletDrafts as RawVoiceWalletDraft[])
+      : [];
+    const categoryDrafts = Array.isArray(record.categoryDrafts)
+      ? (record.categoryDrafts as RawVoiceCategoryDraft[])
+      : [];
     const summary =
       typeof record.summary === "string" ? record.summary.trim() : undefined;
     const extractedText =
       typeof record.extractedText === "string"
         ? record.extractedText.trim()
         : undefined;
-    return { drafts, summary, extractedText };
+    return { drafts, walletDrafts, categoryDrafts, summary, extractedText };
   } catch {
     return null;
   }
@@ -3089,11 +4495,17 @@ async function requestGeminiStructuredDrafts(params: {
       return null;
     }
 
-    const drafts = normalizeVoiceDrafts(payload.drafts ?? [], context);
-    const defaultSummary =
-      drafts.length > 0
-        ? `Berhasil menyiapkan ${drafts.length} catatan transaksi. Cek detailnya dulu sebelum disimpan, ya.`
-        : "Belum ada transaksi keuangan yang terbaca dari catatan ini.";
+    const { drafts, walletDrafts, categoryDrafts } = normalizeVoiceSetupDrafts({
+      context,
+      rawDrafts: payload.drafts ?? [],
+      rawWalletDrafts: payload.walletDrafts ?? [],
+      rawCategoryDrafts: payload.categoryDrafts ?? [],
+    });
+    const defaultSummary = buildSetupFallbackSummary({
+      walletCount: walletDrafts.length,
+      categoryCount: categoryDrafts.length,
+      txCount: drafts.length,
+    });
     const summary = payload.summary
       ? sanitizeFriendlyCopy(payload.summary)
       : defaultSummary;
@@ -3104,6 +4516,8 @@ async function requestGeminiStructuredDrafts(params: {
       model,
       latencyMs: Math.max(0, Math.round(performance.now() - startTime)),
       drafts,
+      walletDrafts,
+      categoryDrafts,
     };
   } catch {
     return null;
@@ -3112,9 +4526,10 @@ async function requestGeminiStructuredDrafts(params: {
 
 /**
  * Categorizes an Indonesian transcript into structured Draft Transaksi AI items
- * using Google AI Studio Gemini Flash (`gemini-2.5-flash` with fallback to
- * `gemini-2.0-flash`), falling back to the deterministic local parser only when
- * the API key is missing or Gemini requests fail.
+ * (plus optional new wallet and category setup drafts) using Google AI Studio
+ * Gemini Flash (`gemini-3.5-flash-lite` with fallback to
+ * `gemini-2.5-flash-lite`), falling back to the deterministic local parser only
+ * when the API key is missing or Gemini requests fail.
  */
 export async function categorizeTranscript(params: {
   apiKey?: string | null;
@@ -3177,6 +4592,8 @@ export async function categorizeTranscript(params: {
     model: LOCAL_FALLBACK_MODEL,
     latencyMs: Math.max(0, Math.round(performance.now() - startTime)),
     drafts: fallback.drafts,
+    walletDrafts: fallback.walletDrafts,
+    categoryDrafts: fallback.categoryDrafts,
   };
 }
 
@@ -3240,6 +4657,8 @@ async function requestGeminiReceiptDrafts(params: {
       model,
       latencyMs: Math.max(0, Math.round(performance.now() - startTime)),
       drafts,
+      walletDrafts: [],
+      categoryDrafts: [],
     };
   } catch {
     return null;
@@ -3248,8 +4667,9 @@ async function requestGeminiReceiptDrafts(params: {
 
 /**
  * Scans an ephemeral receipt photo, QRIS slip, transfer proof, or handwritten
- * warung note in memory via Gemini Flash multimodal vision (`gemini-2.5-flash`
- * with fallback to `gemini-2.0-flash`). Never persists image bytes.
+ * warung note in memory via Gemini Flash multimodal vision
+ * (`gemini-3.5-flash-lite` with fallback to `gemini-2.5-flash-lite`).
+ * Never persists image bytes.
  */
 export async function scanReceiptImageWithGemini(params: {
   apiKey?: string | null;
