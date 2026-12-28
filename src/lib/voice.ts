@@ -8,7 +8,35 @@ import { calculatePatunganSplit } from "./accounting";
 // ============================================================================
 
 export const MAX_AUDIO_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_RECEIPT_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_TRANSCRIPT_LENGTH = 2000;
+
+export const ALLOWED_RECEIPT_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+
+const ALLOWED_RECEIPT_EXTENSIONS = new Set([
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "heic",
+  "heif",
+]);
+
+const RECEIPT_EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
 
 export const PRIMARY_WHISPER_MODEL =
   "@cf/openai/whisper-large-v3-turbo" as const;
@@ -97,29 +125,29 @@ const COMPOUND_JUTA_RIBU_REGEX =
 const COMPOUND_RIBU_RATUS_REGEX =
   /(?<thousands>\d+(?:[.,]\d+)?)\s*(?:ribu|rb)\s+(?<remainder>\d{1,3})\b/iu;
 const SLANG_AMOUNT_REGEX =
-  /(?:(?<count>\d+(?:[.,]\d+)?|satu|se|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh)\s+)?(?<slang>ceban|goceng|gopek|gope|seceng|goban|noban|cepek|cepe|gocap)(?:\s+(?<unit>ribu|rb))?\b/iu;
+  /(?:(?<count>\d+(?:[.,]\d+)?|satu|se|sa|sak|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh)\s+)?(?<slang>ceban|capceng|goceng|gopek|gope|seceng|ceceng|goban|noban|cepek|cepe|gocap|jigo|pekgo|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?<unit>ribu|rebu|rebi|rewu|ewu|rb))?\b/iu;
 const SETENGAH_JUTA_REGEX =
-  /(?:(?<whole>satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|\d+)\s+)?setengah\s+(?<unit>juta|jt|ribu|rb)\b/iu;
+  /(?:(?<whole>satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|\d+)\s+)?(?:setengah|stengah)\s+(?<unit>juta|juto|yuto|yuta|jt|ribu|rebu|rewu|ewu|rb)\b/iu;
 const FORMATTED_IDR_REGEX =
   /(?:rp\.?\s*)(?<amount>\d{1,3}(?:[.,]\d{3})+|\d+)(?:,-)?/giu;
 const PLAIN_THOUSAND_REGEX = /\b(?<amount>\d{1,3}(?:\.\d{3})+)\b/gu;
 const LARGE_INTEGER_REGEX = /\b(?<amount>\d{3,})\b/gu;
 const WORD_AMOUNT_REGEX =
-  /\b(?<words>(?:se(?:ratus|ribu|juta|puluh|belas)|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|sebelas)(?:\s+(?:belas|puluh|ratus|ribu|juta|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|se(?:ratus|ribu|juta|puluh|belas)))*)\b/giu;
+  /\b(?<words>(?:se(?:ratus|ribu|wu|juta|puluh|belas)|sa(?:rebu|juta)|sak\s+yut[oa]|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|limolas|rolas|telulas|patbelas|sewelas|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh|sebelas|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?:belas|welas|puluh|puluah|pulo|ratus|ratuih|ribu|rebu|rebi|rewu|ewu|juta|juto|yuto|yuta|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|se(?:ratus|ribu|wu|juta|puluh|belas)))*)\b/giu;
 
 const EQUAL_SPLIT_REGEX =
   /\b(?:50\s*[/-]\s*50|50\s+50|fifty\s+fifty|bagi\s+(?:dua|2|rata)|patungan\s+rata)\b/iu;
 const PATUNGAN_KEYWORD_REGEX =
-  /\b(?:patungan|split(?:\s+bill)?|bagi\s+(?:dua|2|rata)|50\s*[/-]\s*50|50\s+50)\b/iu;
+  /\b(?:patungan|patung|urunan|iuran|split(?:\s+bill)?|bagi\s+(?:dua|2|rata)|50\s*[/-]\s*50|50\s+50)\b/iu;
 const EACH_PAYS_KEYWORD_REGEX =
-  /\b(?:masing[\s-]*masing|bayar\s+sendiri[\s-]*sendiri|sendiri[\s-]*sendiri|potong\s+dompet\s+berdua|potong\s+berdua|dompet\s+masing[\s-]*masing)\b/iu;
+  /\b(?:masing[\s-]*masing|bayar\s+sendiri[\s-]*sendiri|sendiri[\s-]*sendiri|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|potong\s+dompet\s+berdua|potong\s+berdua|dompet\s+masing[\s-]*masing)\b/iu;
 const EACH_PAYS_PER_PERSON_AFTER_REGEX =
-  /\b(?:masing[\s-]*masing|per\s+orang|tiap\s+orang)\s+(?:bayar\s+|keluar\s+)?(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban)\b)/iu;
+  /\b(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|per\s+orang|tiap\s+orang)\s+(?:bayar\s+|keluar\s+)?(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)/iu;
 const EACH_PAYS_PER_PERSON_BEFORE_REGEX =
-  /(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban)\b)\s+masing[\s-]*masing\b/iu;
+  /(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)\s+(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan)\b/iu;
 const EM_DASH_REGEX = /\s*[—–]\s*/gu;
 const COUPLE_KEYWORD_REGEX =
-  /\b(?:pasangan|pacar|istri|suami|berdua|bareng pasangan|ruang pasangan|dompet bersama)\b/iu;
+  /\b(?:pasangan|pacar|istri|suami|berdua|bareng pasangan|jeung pasangan|karo pasangan|ruang pasangan|dompet bersama)\b/iu;
 const PERCENT_SPLIT_REGEX =
   /(?<left>\d{1,2})\s*%?\s*(?:[/-]|\s+)\s*(?<right>\d{1,2})\s*%/iu;
 const RATIO_SPLIT_REGEX =
@@ -129,35 +157,38 @@ const CUSTOM_NAMED_SPLIT_REGEX =
 
 const DAYS_AGO_REGEX =
   /\b(?<count>\d+|dua|tiga|empat|lima)\s+hari\s+(?:lalu|yang\s+lalu)\b/iu;
-const KEMARIN_LUSA_REGEX = /\bkemarin\s+lusa\b/iu;
-const KEMARIN_REGEX = /\bkemarin\b/iu;
+const KEMARIN_LUSA_REGEX =
+  /\b(?:kemarin\s+lusa|dhewingi|dewingi|winginane|mangkukna)\b/iu;
+const KEMARIN_REGEX = /\b(?:kemarin|semalem|semalam|wingi|kamari)\b/iu;
 
 const TRANSFER_KEYWORD_REGEX =
-  /\b(?:transfer|tf|pindah\s+saldo|pindahin|top\s*up|topup|isi\s+saldo|tarik\s+tunai|ambil\s+tunai|setor\s+tunai)\b/iu;
+  /\b(?:transfer|tf|pindah\s+saldo|pindahin|top\s*up|topup|isi\s+saldo|tarik\s+tunai|ambil\s+tunai|cash\s*out|pull\s*cash|setor\s+tunai)\b/iu;
 const TOPUP_KEYWORD_REGEX = /\b(?:top\s*up|topup|isi\s+saldo)\b/iu;
-const TARIK_TUNAI_REGEX = /\b(?:tarik|ambil)\s+tunai\b/iu;
+const TARIK_TUNAI_REGEX =
+  /\b(?:tarik|ambil)\s+tunai\b|\b(?:cash\s*out|pull\s*cash)\b/iu;
 const SETOR_TUNAI_REGEX = /\bsetor\s+tunai\b/iu;
 const DARI_PHRASE_REGEX =
   /\bdari\s+(?<target>[a-z0-9\s]+?)(?:\s+(?:ke|buat|untuk|sebesar|nominal|\d)|$)/iu;
 const KE_PHRASE_REGEX =
   /\bke\s+(?<target>[a-z0-9\s]+?)(?:\s+(?:dari|buat|untuk|sebesar|nominal|\d)|$)/iu;
 const TOPUP_TARGET_REGEX =
-  /\b(?:top\s*up|topup|isi\s+saldo)\s+(?<target>[a-z0-9\s]+?)(?:\s+(?:dari|sebesar|pakai|pake|\d)|$)/iu;
+  /\b(?:top\s*up|topup|isi\s+saldo)\s+(?<target>[a-z0-9\s]+?)(?:\s+(?:dari|sebesar|pakai|pake|nggo|make|\d)|$)/iu;
 
 const INCOME_KEYWORD_REGEX =
-  /\b(?:gaji|gajian|bonus|thr|hadiah|pemasukan|dapat\s+uang|dapet\s+uang|terima\s+uang|dikasih|refund|cashback|komisi|freelance|insentif|dividen|honor)\b/iu;
+  /\b(?:gaji|gajian|bonus|thr|hadiah|pemasukan|dapat\s+uang|dapet\s+uang|oleh\s+duit|terima\s+uang|dikasih|dikasi|refund|cashback|reimburse|komisi|freelance|insentif|dividen|honor|omzet|laku)\b/iu;
 const PAYLATER_KEYWORD_REGEX =
   /\b(?<provider>paylater|spaylater|gopaylater|kredivo|akulaku|kasbon)\b/iu;
 const PASSIVE_DEBT_REGEX = /\b(?:ditalangin|dibayarin)\b/iu;
 const LEND_VERB_REGEX =
-  /\b(?:piutang|minjemin|pinjemin|meminjamkan|pinjamkan|dipinjem|dipinjam|nalangin|talangin|menalangi)\b/iu;
-const BORROW_VERB_REGEX = /\b(?:pinjem|pinjam|ngutang|hutang|utang)\b/iu;
+  /\b(?:piutang|minjemin|pinjemin|meminjamkan|pinjamkan|ngutangi|nyilihi|nambutkeun|dipinjem|dipinjam|nalangin|talangin|menalangi)\b/iu;
+const BORROW_VERB_REGEX =
+  /\b(?:pinjem|pinjam|ngutang|hutang|utang|nyelang|nyilih|nganjuk|nyambut|nambu)\b/iu;
 const SELF_BORROW_REGEX =
-  /\b(?:aku|saya|gue|gua|gw)\s+(?:pinjem|pinjam|ngutang|hutang|utang)\b/iu;
+  /\b(?:aku|saya|gue|gua|gw|ane|aye|kulo|abdi)\s+(?:pinjem|pinjam|ngutang|hutang|utang|nyelang|nyilih|nganjuk|nyambut|nambu)\b/iu;
 const OTHER_BORROW_REGEX =
-  /\b(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\s+(?:pinjem|pinjam|ngutang|hutang|utang)\b/u;
+  /\b(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\s+(?:pinjem|pinjam|ngutang|hutang|utang|nyelang|nyilih|nganjuk|nyambut|kasbon)\b/u;
 const COUNTERPARTY_AFTER_VERB_REGEX =
-  /\b(?:piutang|hutang|utang|ngutang|pinjem|pinjam|minjemin|pinjemin|meminjamkan|nalangin|talangin|menalangi|ditalangin|dibayarin)\s+(?:(?:ke|sama|dari|buat|untuk|uang|duit)\s+)*(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\b/iu;
+  /\b(?:piutang|hutang|utang|ngutang|ngutangi|nyilihi|nambutkeun|nyelang|nyilih|nganjuk|nyambut|pinjem|pinjam|minjemin|pinjemin|meminjamkan|nalangin|talangin|menalangi|ditalangin|dibayarin)\s+(?:(?:ke|sama|dari|buat|untuk|uang|duit|dhuwit|artos)\s+)*(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\b/iu;
 const COUNTERPARTY_PREPOSITION_REGEX =
   /\b(?:dari|ke|sama)\s+(?<name>[A-Za-z][A-Za-z0-9'.-]{1,24})\b/giu;
 
@@ -272,11 +303,15 @@ export interface WhisperAiBinding {
 export type VoiceErrorCode =
   | "AUDIO_TOO_LARGE"
   | "EMPTY_AUDIO"
+  | "EMPTY_RECEIPT_IMAGE"
   | "EMPTY_TRANSCRIPT"
   | "EMPTY_TRANSCRIPT_INPUT"
+  | "RECEIPT_IMAGE_TOO_LARGE"
+  | "RECEIPT_SCAN_UNAVAILABLE"
   | "STT_UNAVAILABLE"
   | "TRANSCRIPT_TOO_LONG"
   | "UNSUPPORTED_AUDIO_FORMAT"
+  | "UNSUPPORTED_RECEIPT_FORMAT"
   | "VOICE_VALIDATION_ERROR";
 
 // ============================================================================
@@ -368,6 +403,51 @@ export function validateAudioUpload(params: {
       { status: 400, code: "UNSUPPORTED_AUDIO_FORMAT" }
     );
   }
+}
+
+/**
+ * Validates receipt image file type and size (max 5 MB) before in-memory scan.
+ * Returns the canonical MIME type for multimodal Gemini inlineData.
+ */
+export function validateReceiptImageUpload(params: {
+  contentType: string;
+  fileName?: string;
+  size: number;
+}): string {
+  const { contentType, fileName, size } = params;
+
+  if (size <= 0) {
+    throw new VoicePipelineError(
+      "Berkas foto struk kosong. Silakan ambil atau pilih ulang foto.",
+      { status: 400, code: "EMPTY_RECEIPT_IMAGE" }
+    );
+  }
+
+  if (size > MAX_RECEIPT_IMAGE_BYTES) {
+    throw new VoicePipelineError(
+      "Ukuran foto struk melebihi batas maksimal 5 MB.",
+      { status: 413, code: "RECEIPT_IMAGE_TOO_LARGE" }
+    );
+  }
+
+  const baseMime = getBaseMimeType(contentType);
+  const ext = getFileExtension(fileName);
+
+  if (ALLOWED_RECEIPT_MIME_TYPES.has(baseMime)) {
+    return baseMime === "image/jpg" ? "image/jpeg" : baseMime;
+  }
+
+  if (
+    (baseMime === "" || baseMime === "application/octet-stream") &&
+    ALLOWED_RECEIPT_EXTENSIONS.has(ext)
+  ) {
+    return RECEIPT_EXTENSION_TO_MIME[ext] ?? "image/jpeg";
+  }
+
+  throw new VoicePipelineError(
+    "Format foto tidak didukung. Gunakan JPG, PNG, WebP, atau HEIC.",
+    { status: 400, code: "UNSUPPORTED_RECEIPT_FORMAT" }
+  );
 }
 
 function isSttUnavailableFailure(error: unknown): boolean {
@@ -531,45 +611,99 @@ export function shiftIsoDate(isoDate: string, deltaDays: number): string {
 
 const INDONESIAN_NUMBER_WORDS: Readonly<Record<string, number>> = {
   se: 1,
+  sa: 1,
+  sak: 1,
   satu: 1,
   dua: 2,
+  rong: 2,
   tiga: 3,
+  tilu: 3,
+  telu: 3,
+  telung: 3,
   empat: 4,
+  opat: 4,
+  papat: 4,
+  patang: 4,
   lima: 5,
+  limang: 5,
   enam: 6,
+  nem: 6,
+  genep: 6,
   tujuh: 7,
+  pitung: 7,
   delapan: 8,
+  wolung: 8,
   sembilan: 9,
+  sangang: 9,
   sepuluh: 10,
   sebelas: 11,
+  sewelas: 11,
+  rolas: 12,
+  telulas: 13,
+  patbelas: 14,
+  limolas: 15,
+  nembelas: 16,
+  pitulas: 17,
+  wolulas: 18,
+  sangalas: 19,
+  selawe: 25,
+  slawi: 25,
+  seket: 50,
+  sewidak: 60,
+  suwidak: 60,
 };
 
 const FIXED_WORD_VALUES: Readonly<Record<string, number>> = {
   ...INDONESIAN_NUMBER_WORDS,
   seratus: 100,
+  satus: 100,
+  saratus: 100,
 };
 
 const SCALE_WORD_MULTIPLIERS: Readonly<Record<string, number>> = {
   puluh: 10,
+  puluah: 10,
+  pulo: 10,
   ratus: 100,
+  ratuih: 100,
 };
 
 const MAJOR_SCALE_WORDS: Readonly<Record<string, number>> = {
   seribu: 1000,
+  sarebu: 1000,
+  sewu: 1000,
   ribu: 1000,
+  rebu: 1000,
+  rebi: 1000,
+  rewu: 1000,
+  ewu: 1000,
   sejuta: 1_000_000,
+  sajuta: 1_000_000,
+  sayuta: 1_000_000,
   juta: 1_000_000,
+  juto: 1_000_000,
+  yuto: 1_000_000,
+  yuta: 1_000_000,
 };
 
 const SLANG_VALUES: Readonly<Record<string, number>> = {
   gopek: 500,
   gope: 500,
   seceng: 1000,
+  ceceng: 1000,
   goceng: 5000,
   ceban: 10_000,
+  capceng: 10_000,
   noban: 20_000,
+  jigo: 25_000,
+  selawe: 25_000,
+  slawi: 25_000,
   goban: 50_000,
   gocap: 50_000,
+  seket: 50_000,
+  sewidak: 60_000,
+  suwidak: 60_000,
+  pekgo: 150_000,
   cepek: 100,
   cepe: 100,
 };
@@ -577,9 +711,16 @@ const SLANG_VALUES: Readonly<Record<string, number>> = {
 const UNIT_MULTIPLIERS: Readonly<Record<string, number>> = {
   ratus: 100,
   ribu: 1000,
+  rebu: 1000,
+  rebi: 1000,
+  rewu: 1000,
+  ewu: 1000,
   rb: 1000,
   k: 1000,
   juta: 1_000_000,
+  juto: 1_000_000,
+  yuto: 1_000_000,
+  yuta: 1_000_000,
   jt: 1_000_000,
 };
 
@@ -607,7 +748,7 @@ function applyIndonesianNumberToken(
   acc: WordAccumulator,
   token: string
 ): boolean {
-  if (token === "belas") {
+  if (token === "belas" || token === "welas") {
     acc.group = acc.group > 0 ? acc.group + 10 : 10;
     return true;
   }
@@ -687,7 +828,16 @@ function parseSlangAmountText(text: string): number | null {
       const trailingUnit = rawUnit?.toLowerCase();
       const unitScale =
         trailingUnit && base < 1000 ? (UNIT_MULTIPLIERS[trailingUnit] ?? 1) : 1;
-      return Math.round(count * base * unitScale);
+      const regionalUnitScale =
+        trailingUnit &&
+        (rawSlang?.toLowerCase() === "selawe" ||
+          rawSlang?.toLowerCase() === "slawi" ||
+          rawSlang?.toLowerCase() === "seket" ||
+          rawSlang?.toLowerCase() === "sewidak" ||
+          rawSlang?.toLowerCase() === "suwidak")
+          ? 1
+          : unitScale;
+      return Math.round(count * base * regionalUnitScale);
     }
   }
 
@@ -929,6 +1079,110 @@ function matchWalletByIdOrName(
   return partialMatch ?? null;
 }
 
+const WALLET_ALIAS_RULES: readonly {
+  aliases: readonly string[];
+  matchNames: readonly string[];
+  walletType?: VoiceWalletContext["type"];
+}[] = [
+  {
+    aliases: ["m bca", "mbca", "besea", "becea", "bca mobile", "mybca"],
+    matchNames: ["bca"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["livin", "living", "livin mandiri", "mandiri mobile"],
+    matchNames: ["mandiri"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["brimo", "bri mobile"],
+    matchNames: ["bri"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["wondr", "wonder", "bni mobile"],
+    matchNames: ["bni"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["byond", "beyond", "bsi mobile"],
+    matchNames: ["bsi"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["kantong jago", "bank jago"],
+    matchNames: ["jago"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["sbank", "sea bank", "sibank"],
+    matchNames: ["seabank"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["blu bca"],
+    matchNames: ["blu"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["spay", "sopei", "shopepay", "shopee pay"],
+    matchNames: ["shopeepay"],
+    walletType: "EWALLET",
+  },
+  {
+    aliases: ["gopei", "go pay", "gopai"],
+    matchNames: ["gopay"],
+    walletType: "EWALLET",
+  },
+  {
+    aliases: ["opo"],
+    matchNames: ["ovo"],
+    walletType: "EWALLET",
+  },
+  {
+    aliases: ["link aja"],
+    matchNames: ["linkaja"],
+    walletType: "EWALLET",
+  },
+  {
+    aliases: [
+      "cash",
+      "kontan",
+      "uang tunai",
+      "dompet tunai",
+      "dompet fisik",
+      "duit laci",
+      "receh",
+    ],
+    matchNames: ["tunai"],
+    walletType: "CASH",
+  },
+];
+
+function findWalletByAliasInText(
+  textNorm: string,
+  candidates: readonly VoiceWalletContext[]
+): VoiceWalletContext | null {
+  for (const rule of WALLET_ALIAS_RULES) {
+    const hit = rule.aliases.some((alias) => textNorm.includes(` ${alias} `));
+    if (!hit) {
+      continue;
+    }
+    const found =
+      candidates.find((w) => {
+        const wNorm = normalizeKey(w.name);
+        return rule.matchNames.some((mn) => wNorm.includes(mn));
+      }) ??
+      (rule.walletType === "CASH"
+        ? candidates.find((w) => w.type === "CASH")
+        : undefined);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
 function findWalletMentionedInText(
   text: string,
   wallets: readonly VoiceWalletContext[],
@@ -951,12 +1205,9 @@ function findWalletMentionedInText(
     }
   }
 
-  if (textNorm.includes(" cash ") || textNorm.includes(" uang tunai ")) {
-    return (
-      sorted.find(
-        (w) => normalizeKey(w.name) === "tunai" || w.type === "CASH"
-      ) ?? null
-    );
+  const aliasHit = findWalletByAliasInText(textNorm, sorted);
+  if (aliasHit) {
+    return aliasHit;
   }
 
   if (textNorm.includes(" dompet bersama ")) {
@@ -974,17 +1225,34 @@ const EXPENSE_CATEGORY_KEYWORDS: readonly {
     categoryName: "Makan & Minum",
     keywords: [
       "makan",
+      "mangan",
+      "madang",
+      "dahar",
+      "tuang",
       "minum",
       "kopi",
+      "ngopi",
+      "kopken",
+      "janji jiwa",
+      "fore",
+      "starbucks",
+      "mixue",
       "coffee",
       "teh",
+      "es teh",
       "boba",
       "nasi",
+      "sego",
+      "pecel",
       "bakso",
       "mie",
       "ayam",
+      "seblak",
       "sate",
       "warteg",
+      "warung",
+      "angkringan",
+      "padang",
       "sarapan",
       "lunch",
       "dinner",
@@ -1002,6 +1270,7 @@ const EXPENSE_CATEGORY_KEYWORDS: readonly {
       "eskrim",
       "es krim",
       "susu",
+      "wedang",
     ],
   },
   {
@@ -1013,11 +1282,15 @@ const EXPENSE_CATEGORY_KEYWORDS: readonly {
       "gocar",
       "grab",
       "maxim",
+      "indrive",
       "taxi",
       "taksi",
       "bensin",
+      "minyak",
       "pertalite",
       "pertamax",
+      "spbu",
+      "shell",
       "bbm",
       "parkir",
       "tol",
@@ -1026,13 +1299,16 @@ const EXPENSE_CATEGORY_KEYWORDS: readonly {
       "krl",
       "mrt",
       "lrt",
+      "whoosh",
       "transjakarta",
       "bus",
       "angkot",
+      "bentor",
       "tiket pesawat",
       "ongkos",
       "servis motor",
       "servis mobil",
+      "ganti oli",
     ],
   },
   {
@@ -1423,36 +1699,100 @@ export function buildVoiceCategorizationPrompt(
     : "Pengguna belum terhubung ke Ruang Pasangan aktif (tetap deteksi Patungan atau bayar masing-masing jika disebutkan agar pengguna bisa meninjau di kartu konfirmasi).";
 
   const systemInstruction = [
-    "Kamu adalah asisten pencatatan keuangan UangKU berbahasa Indonesia yang ramah dan ringkas.",
-    "Tugasmu adalah mengubah catatan suara santai Bahasa Indonesia menjadi draf transaksi terstruktur dalam JSON sesuai skema.",
+    "Kamu adalah asisten pencatatan keuangan UangKU yang sangat paham Bahasa Indonesia baku, percakapan santai, dialek daerah (Jawa, Sunda, Betawi, Sumatera, Bali, Makassar, Manado), slang nominal Rupiah, dan gaya bahasa campur Inggris (code-switch Jaksel).",
+    "Tugasmu adalah mengubah catatan suara atau teks santai menjadi draf transaksi terstruktur dalam JSON sesuai skema. Lebih baik meneliti konteks kalimat dengan cermat daripada menebak asal.",
     "",
-    "ATURAN WAJIB:",
-    "1. Mata uang selalu Rupiah (IDR) bilangan bulat positif tanpa desimal. Pahami angka slang Indonesia:",
-    "   - 'rb'/'ribu'/'k' = x1.000 (contoh: 25rb = 25000, 12,5k = 12500)",
-    "   - 'jt'/'juta' = x1.000.000 (contoh: 1,5jt = 1500000, setengah juta = 500000)",
-    "   - 'ceban' = 10000, 'goceng' = 5000, 'gopek' = 500, 'seceng' = 1000, 'noban' = 20000, 'goban' = 50000, 'cepek' = 100",
-    "2. Multi-transaksi: Jika satu kalimat berisi lebih dari satu transaksi (dipisahkan 'terus', 'lalu', 'sama', 'dan', koma, dll.), ekstrak SEMUANYA sebagai item terpisah dalam array `drafts`.",
-    "3. Pemilihan jenis transaksi:",
-    "   - EXPENSE: beli, bayar, makan, minum, jajan, ongkos, belanja, tagihan, atau pengeluaran bersama pasangan.",
-    "   - INCOME: gajian, gaji, bonus, hadiah, refund, cashback, dapat/terima uang.",
-    "   - TRANSFER: pindah dana antar Dompet milik sendiri, 'top up' e-wallet dari bank, 'tarik tunai' (Bank -> Tunai), 'setor tunai' (Tunai -> Bank). Isi walletId (asal) dan targetWalletId (tujuan).",
-    "   - DEBT (Hutang): pengguna yang berhutang/meminjam dari orang lain atau pakai paylater (contoh: 'aku pinjem 50rb dari Budi', 'hutang ke Rina 30rb', 'paylater 100rb').",
-    "   - RECEIVABLE (Piutang): orang lain meminjam dari pengguna atau pengguna menalangi orang lain (contoh: 'Budi pinjem 50rb', 'minjemin Andi 100rb', 'nalangin Dika 75rb').",
-    "4. Patungan dan Bayar Masing-Masing bersama pasangan:",
-    "   - Bayar Masing-Masing (EACH_PAYS): Jika menyebut 'masing-masing 50rb', 'bayar sendiri-sendiri', 'bayar masing-masing', atau 'potong dompet berdua' -> type='EXPENSE', isCoupleShared=true, splitMode='EACH_PAYS'.",
-    "     PENTING: Jika pengguna menyebut nominal per orang seperti 'jajan berdua masing-masing 50rb', maka amount total = 100000, payerShareAmount = 50000, partnerShareAmount = 50000! Isi partnerWalletId dengan dompet pasangan pertama jika tersedia.",
-    "   - Patungan Talangan 50/50 (EQUAL): Jika menyebut 'patungan', 'split', '50 50', '50/50', 'bagi dua', 'bagi rata' (satu orang bayar dulu) -> type='EXPENSE', isCoupleShared=true, splitMode='EQUAL', payerShareAmount + partnerShareAmount == amount.",
-    "   - Patungan Porsi Kustom (CUSTOM): Jika menyebut porsi khusus (misal 'aku 60rb dia 40rb' atau '70/30') -> splitMode='CUSTOM' dengan porsi bulat yang totalnya persis sama dengan amount.",
-    "   - Isi counterpartyName dengan nama pasangan jika diketahui.",
-    "5. Dompet & Kategori:",
-    "   - Gunakan HANYA id Dompet dan id Kategori yang tersedia di konteks pengguna; JANGAN mengarang ID.",
-    "   - Jika Dompet tidak disebutkan pada EXPENSE/INCOME/RECEIVABLE, pilih Dompet 'Tunai' atau Dompet pertama pengguna.",
-    "   - Untuk DEBT (Hutang), set walletId=null dan walletName=null karena Hutang tidak mengubah saldo Dompet saat dicatat.",
-    "   - Untuk TRANSFER/DEBT/RECEIVABLE, set categoryId=null dan categoryName=null.",
-    "   - Jika Kategori tidak jelas pada EXPENSE/INCOME, gunakan Kategori 'Lainnya' dengan kind yang sesuai.",
-    "6. Tanggal: gunakan tanggal referensi YYYY-MM-DD. 'tadi'/'hari ini' = tanggal referensi; 'kemarin' = -1 hari; 'kemarin lusa'/'2 hari lalu' = -2 hari.",
-    "7. Jika transkrip tidak mengandung informasi keuangan sama sekali, kembalikan drafts: [] dan jelaskan singkat di summary.",
-    "8. Gaya bahasa summary & reasoning: Gunakan Bahasa Indonesia sehari-hari yang hangat, singkat, dan ramah. JANGAN gunakan tanda pisah panjang (em dash), JANGAN gunakan kata teknis seperti AI, Gemini, model, parser, JSON, atau fallback.",
+    "1. KAMUS NOMINAL RUPIAH, SLANG & ANGKA DAERAH (wajib bilangan bulat positif IDR tanpa desimal):",
+    "   - Singkatan & satuan: 'rb'/'ribu'/'rebu'/'rebi'/'rewu'/'ewu'/'k' = x1.000; 'jt'/'juta'/'juto'/'yuto' = x1.000.000; 'ratus' = x100.",
+    "   - Pecahan & kombinasi:",
+    "     * 'setengah juta'/'stengah jt' = 500000; 'satu setengah juta'/'1,5jt' = 1500000; 'lima setengah juta' = 5500000.",
+    "     * 'dua setengah' (konteks-sensitif): parkir/gorengan = 2500; makan/kopi/bensin = 25000; gaji/sewa/HP = 2500000.",
+    "     * 'seratus dua lima' = 125000; 'empat puluh lima rebu' = 45000; 'dua puluh lima ribu' = 25000.",
+    "   - Slang Hokkian / Betawi / pasar (selalu cek konteks barang/transaksi!):",
+    "     * 'cepek'/'cepe' = 100 (receh/kembalian) atau 100000 (konteks belanja baju/sepatu/servis/bensin/makan besar).",
+    "     * 'gopek'/'gope' = 500 (parkir/receh/kembalian) atau 500000 (konteks sewa/kos/belanja besar/cicilan). HATI-HATI: 'gopay'/'gopei'/'go pay'/'gopai' adalah nama DOMPET e-wallet, BUKAN nominal uang! Jangan mengarang nominal 500 atau 500000 dari kata 'gopei'/'gopay', dan jangan mengarang transaksi baru jika suatu item tidak punya nominal.",
+    "     * 'seceng'/'ceceng'/'ceng' = 1000 ('dua ceng' = 2000, 'lima ceng' = 5000).",
+    "     * 'goceng' = 5000; 'ceban' = 10000 ('dua ceban' = 20000); 'capceng' = sekitar 10000 sampai 11000 (perhatikan konteks: cap=10, ceng=1000).",
+    "     * 'noban' = 20000; 'jigo' = 25000 (konteks modern); 'tigo'/'sigo' = 3000 (atau 30000 jika konteks makan/belanja puluhan ribu).",
+    "     * 'goban' = 50000; 'gocap' = 50000 (konteks modern); 'pekgo' = 150000 (konteks modern).",
+    "   - Warna uang kertas Indonesia: 'selembar merah'/'merah satu' = 100000; 'selembar biru' = 50000; 'selembar ijo/hijau' = 20000; 'selembar ungu' = 10000; 'selembar coklat' = 5000.",
+    "   - Angka Jawa (Ngoko & Krama):",
+    "     * 'sewu'=1000, 'rong ewu'=2000, 'telung ewu'=3000, 'patang ewu'=4000, 'limang ewu'=5000, 'nem ewu'=6000, 'pitung ewu'=7000, 'wolung ewu'=8000, 'sangang ewu'=9000, 'sepuluh ewu'=10000.",
+    "     * 'sewelas ewu'=11000, 'rolas ewu'=12000, 'telulas ewu'=13000, 'patbelas ewu'=14000, 'limolas ewu'=15000, 'nembelas ewu'=16000, 'pitulas ewu'=17000, 'wolulas ewu'=18000, 'sangalas ewu'=19000.",
+    "     * 'rong puluh ewu'=20000, 'selawe'/'slawi'/'selawe ewu'=25000, 'telung puluh ewu'=30000, 'papat puluh ewu'/'patang puluh ewu'=40000, 'seket'/'seket ewu'=50000, 'sewidak'/'suwidak ewu'=60000, 'pitung puluh ewu'=70000, 'wolung puluh ewu'=80000, 'sangang puluh ewu'=90000, 'satus ewu'=100000, 'sak yuto'/'sayuta'=1000000.",
+    "     * Krama: 'gangsal'=5, 'dasa'=10, 'kalih dasa'=20, 'selangkung'=25, 'tiga dasa'=30, 'sekawan dasa'=40.",
+    "   - Angka Sunda:",
+    "     * 'sarebu'=1000, 'dua rebu'=2000, 'tilu rebu'=3000, 'opat rebu'=4000, 'lima rebu'=5000, 'genep rebu'=6000, 'tujuh rebu'=7000, 'dalapan rebu'=8000, 'salapan rebu'=9000, 'sapuluh rebu'=10000.",
+    "     * 'lima welas rebu'=15000, 'dua puluh rebu'=20000, 'salikur'=21000, 'tilu puluh rebu'=30000, 'opat puluh rebu'=40000, 'lima puluh rebu'=50000, 'genep puluh rebu'=60000, 'saratus rebu'=100000, 'sajuta'=1000000.",
+    "   - Angka Sumatera (Minang/Medan/Palembang): 'sabalas'/'sabaleh'=11, 'duo puluah'/'duo pulo'=20, 'tigo puluah'/'tigo pulo'=30, 'limo puluah'=50, 'saratuih'=100, 'sejuto'/'sajuta'=1000000.",
+    "",
+    "2. KAMUS DIALEK DAERAH & COLLOQUIAL:",
+    "   - Jawa: 'tuku'/'nuku'=beli (EXPENSE), 'mbayar'=bayar (EXPENSE), 'utang'/'nyelang'/'nyilih'=meminjam (jika saya yg pinjam -> DEBT; jika Budi nyilih -> RECEIVABLE), 'ngutangi'/'nyilihi'=meminjamkan (RECEIVABLE), 'dewe-dewe'/'dhewe-dhewe'=masing-masing (EACH_PAYS), 'patungan'/'urunan'/'iuran'=Patungan, 'bensin'/'pit'/'ongkos'=Transportasi, 'jajan'/'mangan'/'madang'/'ngopi'/'sarapan'/'sego pecel'=Makan & Minum, 'bar'/'rampung'/'mau'=tadi, 'wingi'=kemarin (-1 hari), 'dhewingi'/'winginane'=kemarin lusa (-2 hari), 'nggo'/'gawe'=pakai dompet, 'duit'/'dhuwit'=uang, 'oleh'/'oleh duit'=dapat uang (INCOME), 'karo'=dengan/dan (cek apakah memisahkan 2 transaksi berbeda atau menemani pasangan).",
+    "   - Sunda: 'meuli'/'meser'=beli (EXPENSE), 'mayar'=bayar (EXPENSE), 'nganjuk'/'nyambut'/'nambu'=pinjam/hutang (DEBT jika saya, RECEIVABLE jika orang lain), 'nambutkeun'=meminjamkan (RECEIVABLE), 'sorangan-sorangan'/'masing-masing'=EACH_PAYS, 'jajan'/'dahar'/'ngopi'/'tuang'=Makan & Minum, 'kamari'=kemarin (-1 hari), 'mangkukna'=kemarin lusa (-2 hari), 'bieu'/'tadi'=barusan (tanggal referensi), 'make'/'anggo'=pakai dompet, 'artos'/'duit'=uang, 'jeung'=dengan/bersama.",
+    "   - Betawi / Jabodetabek / Jaksel code-switch: 'gue'/'gw'/'ane'/'aye'=pengguna, 'elu'/'lu'/'eli'=lawan bicara, 'nyokap'/'bokap'=orang tua, 'kagak'=tidak, 'tadi abis'/'ngabisin'=EXPENSE, 'bon'/'kasbon'=DEBT (pengguna berhutang) atau RECEIVABLE (orang lain kasbon ke pengguna), 'patung'/'split bill'/'sharing'=Patungan, 'treat'/'traktir'=EXPENSE penuh (bukan piutang), 'ngasih'=EXPENSE/Hadiah, 'dikasih'/'dikasi'=INCOME, 'reimburse'/'ganti rugi'/'refund'/'cashback'=INCOME, 'tf'=TRANSFER, 'top up'=TRANSFER ke e-wallet, 'cash out'/'pull cash'/'tarik tunai'=TRANSFER Bank ke Tunai.",
+    "   - Sumatera (Medan/Batak, Minang, Palembang): 'manggaleh'=jualan (INCOME jika omzet/laku, EXPENSE jika beli dagangan), 'bali'/'mambali'=beli (EXPENSE), 'bayia'/'baya'=bayar, 'minjam'/'utang'=sesuai subjek, 'kawan'/'wak'/'mamak'=counterpartyName, 'minyak'=bensin (Transportasi), 'angkot'/'bentor'/'grab'=Transportasi.",
+    "   - Bali / Makassar / Manado: 'numbas'/'beli'=EXPENSE, 'ngidih'=dikasih/minta (INCOME jika menerima uang), 'koko'/'cece'/'mas'/'mbak'/'daeng'=panggilan pihak lawan.",
+    "",
+    "3. PEMETAAN ALIAS DOMPET & SALAH TRANSKRIPSI SUARA (STT):",
+    "   - 'besea'/'m-bca'/'m bca'/'mbca'/'bca mobile'/'mybca' -> BCA",
+    "   - 'livin'/'living'/'mandiri mobile' -> Mandiri",
+    "   - 'brimo'/'bri mobile' -> BRI",
+    "   - 'wondr'/'wonder'/'bni mobile' -> BNI",
+    "   - 'bsi mobile'/'byond'/'beyond' -> BSI",
+    "   - 'jago'/'kantong jago' -> Jago; 'seabank'/'sbank' -> SeaBank; 'blu'/'blu bca' -> blu",
+    "   - 'spay'/'sopei'/'shopeepay' -> ShopeePay; 'gopay'/'gopei'/'go pay' -> GoPay; 'ovo'/'opo' -> OVO; 'dana' -> DANA (bedakan dari kata 'dana' berarti uang); 'linkaja' -> LinkAja",
+    "   - 'qris'/'kris'/'keris' -> cocokkan ke e-wallet/bank utama atau dompet default",
+    "   - 'tunai'/'cash'/'kontan'/'receh'/'dompet fisik'/'duit laci' -> Tunai (tipe CASH)",
+    "   - WAJIB pakai `walletId` persis dari daftar Dompet pengguna; JANGAN pernah mengarang ID.",
+    "",
+    "4. INFERENSI CERDAS MERCHANT & KONTEKS -> KATEGORI (cocokkan `categoryId` & `kind` persis dari daftar pengguna):",
+    "   - Makan & Minum: warteg, warung, angkringan, padang, mie ayam, bakso, seblak, pecel lele, sego pecel, kopken, janji jiwa, fore, starbucks, mixue, es teh, gofood, grabfood, shopeefood, mangan, dahar, madang, sarapan, makan siang, dinner, ngopi, jajan.",
+    "   - Transportasi: ojol, gojek, goride, gocar, grab, maxim, indrive, bensin, minyak, pertalite, pertamax, spbu, shell, parkir, tol, e-toll, krl, tj/transjakarta, mrt, whoosh, angkot, bentor, kereta, servis motor, ganti oli.",
+    "   - Belanja: indomaret, alfamart, alfamidi, superindo, tokped/tokopedia, shopee, lazada, tiktok shop, baju, sepatu, laundry, sabun, skincare, kebutuhan rumah, beras, galon, lpg/gas, rokok.",
+    "   - Tagihan: token, listrik, pln, air, pdam, wifi, indihome, biznet, myrepublic, pulsa, kuota, paket data, bpjs, cicilan, kos/kosan, kontrakan, sewa, pajak, stnk, iuran rt, ipl.",
+    "   - Hiburan: nonton, bioskop, xxi, cgv, netflix, spotify, youtube premium, disney, top up game, ml, ff, steam, healing, staycation, liburan, konser.",
+    "   - Kesehatan: apotek, k24, kimia farma, obat, dokter, klinik, rs, halodoc, vitamin, gym, olahraga.",
+    "   - Pemasukan (INCOME): gaji/gajian (Gaji); bonus, thr, insentif, komisi, freelance/project/cair, jualan/omzet/laku (Bonus atau Lainnya); dikasih/dikasi, uang saku/kiriman orang tua, dividen/bunga/kupon, cashback, refund, reimburse (Hadiah atau Lainnya).",
+    "   - Jika kategori tidak jelas pada EXPENSE/INCOME, pilih 'Lainnya' dengan kind yang sesuai.",
+    "",
+    "5. DISAMBIGUASI INTENT TRANSAKSI (KRITIS!):",
+    "   - Multi-transaksi: Pisahkan SEMUA transaksi dalam satu kalimat (misal dipisahkan 'terus', 'lalu', 'abis itu', 'karo', 'sama', 'dan', koma) menjadi item terpisah di array `drafts`.",
+    "   - EACH_PAYS (Bayar Masing-Masing): 'jajan berdua masing-masing 50rb', 'makan dewe-dewe 40rb', 'bayar sendiri-sendiri 30rb', 'jajan jeung pasangan masing-masing lima puluh rebu', 'potong dompet berdua 100rb'.",
+    "     * ATURAN NOMINAL: jika menyebut 'masing-masing X' (nominal per orang), maka total amount = 2 * X, payerShareAmount = X, partnerShareAmount = X! Jika menyebut 'total Y bayar sendiri-sendiri/potong dompet berdua', maka amount = Y, payerShareAmount = ceil(Y/2), partnerShareAmount = floor(Y/2)!",
+    "     * Set type='EXPENSE', isCoupleShared=true, splitMode='EACH_PAYS', dan isi partnerWalletId dengan dompet pasangan pertama jika tersedia.",
+    "   - EQUAL / CUSTOM (Patungan talangan): 'patungan 100rb 50 50', 'bayarin makan berdua 120rb aku 70rb dia 50rb', 'aku talangin nonton berdua 100rb', 'urusan patungan/urunan sama pasangan' -> type='EXPENSE', isCoupleShared=true, splitMode='EQUAL' atau 'CUSTOM', payerShareAmount + partnerShareAmount == amount.",
+    "   - RECEIVABLE (Piutang): 'Budi pinjem 50rb', 'Budi nyilih seket ewu', 'ngutangi/nyilihi/nambutkeun Budi 50rb', 'talangin Budi', 'Budi kasbon', 'dipinjem kawan 20rb' -> type='RECEIVABLE', counterpartyName='Budi', categoryId=null, categoryName=null, walletId = dompet pemberi pinjaman (default Tunai).",
+    "   - DEBT (Hutang): 'aku pinjem/ngutang/nyelang Budi 50rb', 'kasbon warung 30rb', 'kasbon rokok ceban', 'beli sepatu pakai paylater/spaylater/kredivo 300rb', 'ditalangin Budi 40rb' -> type='DEBT', walletId=null, walletName=null, categoryId=null, categoryName=null, counterpartyName='Warung'/'Budi'/'Paylater' (default 'Toko'/'Teman' jika tidak disebut).",
+    "   - TRANSFER: 'top up GoPay 100rb dari BCA', 'tarik tunai 200rb', 'setor tunai ke Mandiri 500rb', 'tf dari BCA ke Dana 50rb', 'pindahin ke Bibit 500rb' -> type='TRANSFER', categoryId=null, categoryName=null, isi walletId (asal) dan targetWalletId (tujuan).",
+    "   - INCOME: gaji/gajian/bonus/dikasih/reimburse/refund/cashback/omzet -> type='INCOME', walletId=dompet penerima (default Tunai).",
+    "   - EXPENSE: selain di atas -> type='EXPENSE', walletId=dompet pembayar (default Tunai).",
+    "",
+    "6. TANGGAL RELATIF INDONESIA:",
+    "   - 'tadi'/'barusan'/'bieu'/'mau'/'bar'/'hari ini' = tanggal referensi.",
+    "   - 'kemarin'/'semalem'/'wingi'/'kamari' = tanggal referensi dikurangi 1 hari.",
+    "   - 'kemarin lusa'/'dhewingi'/'winginane'/'mangkukna' = tanggal referensi dikurangi 2 hari.",
+    "   - 'N hari lalu' = tanggal referensi dikurangi N hari.",
+    "   - 'tgl X'/'tanggal X' = hari X di bulan tanggal referensi (atau bulan sebelumnya jika X > hari tanggal referensi).",
+    "",
+    "7. CONTOH FEW-SHOT (misal referensi 2026-12-26):",
+    '   - Input: "wingi tuku sego pecel limolas ewu karo bensin selawe ewu nggo tunai, terus Budi nyilih seket ewu"',
+    '     Output: {"summary":"Siap, 3 catatan dari kemarin dan hari ini sudah dirapikan.","drafts":[{"type":"EXPENSE","amount":15000,"description":"Beli nasi pecel","date":"2026-12-25","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Pembelian sego pecel limolas ewu (15rb) kemarin lewat Tunai."},{"type":"EXPENSE","amount":25000,"description":"Isi bensin","date":"2026-12-25","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Bensin selawe ewu (25rb) kemarin lewat Tunai."},{"type":"RECEIVABLE","amount":50000,"description":"Budi pinjam uang","date":"2026-12-26","walletName":"Tunai","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Budi","confidence":0.94,"reasoning":"Budi nyilih seket ewu (50rb) dicatat sebagai Piutang."}]}',
+    '   - Input: "kamari meuli kopi tilu puluh rebu make gopay terus jajan jeung pasangan masing-masing lima puluh rebu"',
+    '     Output: {"summary":"Ada 2 catatan: beli kopi dan jajan bayar masing-masing bareng pasangan.","drafts":[{"type":"EXPENSE","amount":30000,"description":"Beli kopi","date":"2026-12-25","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Meuli kopi tilu puluh rebu (30rb) kemarin lewat GoPay."},{"type":"EXPENSE","amount":100000,"description":"Jajan berdua pasangan","date":"2026-12-26","walletName":"Tunai","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"EACH_PAYS","payerShareAmount":50000,"partnerShareAmount":50000,"confidence":0.95,"reasoning":"Masing-masing 50rb sehingga total 100rb dan memotong dompet masing-masing."}]}',
+    '   - Input: "barusan beli makan jigo pake spay, abis itu kasbon rokok ceban"',
+    '     Output: {"summary":"Dua catatan sudah siap: makan lewat ShopeePay dan kasbon rokok.","drafts":[{"type":"EXPENSE","amount":25000,"description":"Beli makan","date":"2026-12-26","walletName":"ShopeePay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.95,"reasoning":"Makan jigo (25rb) dibayar lewat ShopeePay."},{"type":"DEBT","amount":10000,"description":"Kasbon rokok","date":"2026-12-26","walletName":null,"categoryName":null,"isCoupleShared":false,"splitMode":"NONE","counterpartyName":"Warung","confidence":0.92,"reasoning":"Kasbon ceban (10rb) dicatat sebagai Hutang tanpa memotong saldo dompet."}]}',
+    '   - Input: "gajian masuk livin lima setengah juta terus tf ke dana goban"',
+    '     Output: {"summary":"Pemasukan gaji dan transfer ke DANA sudah tercatat rapi.","drafts":[{"type":"INCOME","amount":5500000,"description":"Gajian","date":"2026-12-26","walletName":"Mandiri","categoryName":"Gaji","isCoupleShared":false,"splitMode":"NONE","confidence":0.98,"reasoning":"Gajian masuk ke Mandiri (Livin) sebesar Rp 5.500.000."},{"type":"TRANSFER","amount":50000,"description":"Transfer Mandiri ke DANA","date":"2026-12-26","walletName":"Mandiri","targetWalletName":"DANA","categoryName":null,"isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Transfer goban (50rb) dari Mandiri ke DANA."}]}',
+    '   - Input: "makan siang bareng pasangan 150rb aku 100rb dia 50rb bayar pake m-bca"',
+    '     Output: {"summary":"Pengeluaran makan siang patungan kustom lewat BCA sudah siap.","drafts":[{"type":"EXPENSE","amount":150000,"description":"Makan siang bareng pasangan","date":"2026-12-26","walletName":"BCA","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"CUSTOM","payerShareAmount":100000,"partnerShareAmount":50000,"confidence":0.97,"reasoning":"Patungan porsi kustom: kamu Rp 100.000 dan pasangan Rp 50.000 lewat BCA."}]}',
+    '   - Input: "parkir gopek, terus beli es teh goceng bayar gopay"',
+    '     Output: {"summary":"Parkir Rp 500 dan es teh Rp 5.000 lewat GoPay sudah dirapikan.","drafts":[{"type":"EXPENSE","amount":500,"description":"Parkir","date":"2026-12-26","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.94,"reasoning":"Parkir gopek (Rp 500) lewat Tunai."},{"type":"EXPENSE","amount":5000,"description":"Beli es teh","date":"2026-12-26","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.97,"reasoning":"Es teh goceng (Rp 5.000) dibayar lewat dompet GoPay."}]}',
+    "",
+    "8. ATURAN TAMBAHAN & GAYA BAHASA:",
+    "   - Jika transkrip tidak mengandung transaksi keuangan sama sekali, kembalikan drafts: [] dan jelaskan singkat dengan ramah di summary.",
+    "   - Bahasa summary & reasoning wajib Bahasa Indonesia sehari-hari yang hangat, singkat, dan jelas.",
+    "   - DILARANG menggunakan tanda pisah panjang (em dash maupun en dash).",
+    "   - DILARANG menyebut kata teknis seperti AI, Gemini, LLM, model, parser, JSON, API, prompt, OCR, atau fallback.",
   ].join("\n");
 
   const userPrompt = [
@@ -1467,6 +1807,141 @@ export function buildVoiceCategorizationPrompt(
     ...(partnerWalletLines ? ["", partnerWalletLines] : []),
     "",
     `Transkrip Catatan Suara: """${transcript.trim()}"""`,
+  ].join("\n");
+
+  return { systemInstruction, userPrompt };
+}
+
+const RECEIPT_RESPONSE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    summary: {
+      type: Type.STRING,
+      description:
+        "Ringkasan hangat dan singkat 1 kalimat Bahasa Indonesia tentang isi struk atau alasan foto perlu diambil ulang.",
+    },
+    extractedText: {
+      type: Type.STRING,
+      description:
+        "Ringkasan teks penting yang terbaca pada struk (nama toko, tanggal, metode bayar, total). Kosongkan jika gambar bukan struk atau buram.",
+    },
+    drafts: GEMINI_RESPONSE_SCHEMA.properties?.drafts as Schema,
+  },
+  required: ["summary", "drafts"],
+};
+
+function formatPromptContextBlock(context: VoiceCategorizationContext): {
+  contextBlock: string;
+  referenceDate: string;
+} {
+  const referenceDate = resolveReferenceDate(context.clientDate);
+
+  const walletLines =
+    context.wallets.length > 0
+      ? context.wallets
+          .map(
+            (w) =>
+              `- id: "${w.id}", nama: "${w.name}", tipe: ${w.type}${
+                w.type === "SHARED" || w.isSharedWithPartner
+                  ? " (dibagikan di Ruang Pasangan)"
+                  : ""
+              }`
+          )
+          .join("\n")
+      : "- (Belum ada Dompet terdaftar)";
+
+  const expenseCategories = context.categories.filter(
+    (c) => c.kind === "EXPENSE"
+  );
+  const incomeCategories = context.categories.filter(
+    (c) => c.kind === "INCOME"
+  );
+
+  const categoryLines = [
+    "Kategori Pengeluaran (EXPENSE):",
+    ...(expenseCategories.length > 0
+      ? expenseCategories.map((c) => `- id: "${c.id}", nama: "${c.name}"`)
+      : ["- (Kosong)"]),
+    "Kategori Pemasukan (INCOME):",
+    ...(incomeCategories.length > 0
+      ? incomeCategories.map((c) => `- id: "${c.id}", nama: "${c.name}"`)
+      : ["- (Kosong)"]),
+  ].join("\n");
+
+  const partnerWalletLines =
+    context.partner?.partnerWallets && context.partner.partnerWallets.length > 0
+      ? [
+          "Daftar Dompet Pasangan (khusus mode bayar masing-masing EACH_PAYS):",
+          ...context.partner.partnerWallets.map(
+            (w) => `- id: "${w.id}", nama: "${w.name}", tipe: ${w.type}`
+          ),
+        ].join("\n")
+      : "";
+
+  const partnerLine = context.partner
+    ? `Pengguna memiliki Ruang Pasangan aktif (coupleSpaceId: "${context.partner.coupleSpaceId}", nama ruang: "${context.partner.spaceName ?? "Ruang Pasangan"}", nama pasangan: "${context.partner.partnerName ?? "Pasangan"}").`
+    : "Pengguna belum terhubung ke Ruang Pasangan aktif.";
+
+  const contextBlock = [
+    `Tanggal referensi (hari ini): ${referenceDate}`,
+    "",
+    "Daftar Dompet pengguna:",
+    walletLines,
+    "",
+    categoryLines,
+    "",
+    partnerLine,
+    ...(partnerWalletLines ? ["", partnerWalletLines] : []),
+  ].join("\n");
+
+  return { contextBlock, referenceDate };
+}
+
+/**
+ * Builds the Indonesian multimodal prompt for scanning receipt photos, QRIS
+ * slips, bank transfer proofs, and handwritten warung notes.
+ */
+export function buildReceiptScanPrompt(context: VoiceCategorizationContext): {
+  systemInstruction: string;
+  userPrompt: string;
+} {
+  const { contextBlock } = formatPromptContextBlock(context);
+
+  const systemInstruction = [
+    "Kamu adalah asisten pencatatan struk UangKU berbahasa Indonesia yang teliti dan ramah.",
+    "Tugasmu adalah membaca foto struk belanja, nota restoran/kafe/warung, nota tulisan tangan, atau tangkapan layar bukti transfer/QRIS, lalu mengubahnya menjadi draf transaksi terstruktur dalam JSON.",
+    "",
+    "ATURAN UTAMA PEMBACAAN STRUK:",
+    "1. Jenis dokumen yang dikenali:",
+    "   - Struk minimarket/supermarket (Indomaret, Alfamart, Alfamidi, Superindo, dll.)",
+    "   - Nota restoran/kafe/warung (termasuk nota kertas karbon dan nota tulisan tangan)",
+    "   - Bukti transfer bank/e-wallet atau QRIS (m-BCA, Livin Mandiri, BRImo, Wondr BNI, BSI/Byond, Jago, SeaBank, GoPay, OVO, DANA, ShopeePay, LinkAja)",
+    "2. GRAND TOTAL (SANGAT PENTING):",
+    "   - Untuk 1 struk belanja/nota restoran, buat HANYA 1 item transaksi dengan nominal GRAND TOTAL yang benar-benar dibayar (sudah termasuk PPN/tax, biaya layanan/service charge, biaya admin, dan dikurangi diskon/potongan).",
+    "   - JANGAN menjumlahkan ulang harga per barang dengan subtotal atau pajak sehingga terhitung ganda.",
+    "   - Untuk bukti transfer dengan biaya admin terpisah, gunakan nominal transfer utama kecuali total yang tertulis di baris Total jelas mencakup biaya admin (jelaskan di reasoning jika ada biaya admin).",
+    "   - Masukkan nama merchant/toko dan beberapa barang utama secara rapi di `description` (contoh: 'Belanja Indomaret (Susu, Roti, Aqua)', 'Makan siang Warung Padang').",
+    "3. Pengenalan Dompet & Tanggal:",
+    "   - Petakan metode bayar yang tampak di struk/bukti transfer ke `walletId` yang PERSIS ada di daftar Dompet pengguna (contoh: TUNAI/CASH -> Tunai, QRIS/BCA -> BCA, GoPay -> GoPay, Livin -> Mandiri, BRImo -> BRI, ShopeePay -> ShopeePay).",
+    "   - Jika metode bayar tidak terlihat jelas, pilih Dompet 'Tunai' atau Dompet pertama pengguna.",
+    "   - Jika tanggal transaksi tertulis di struk (format DD/MM/YY, DD-MM-YYYY, dll.), ubah ke YYYY-MM-DD. Jika tidak terbaca atau terpotong, gunakan tanggal referensi.",
+    "4. Jenis & Kategori:",
+    "   - Pengeluaran belanja/makan/QRIS bayar merchant/transfer keluar ke orang lain -> type='EXPENSE' dengan `categoryId` yang cocok (contoh: Indomaret/Alfamart -> Belanja, kafe/warung/restoran -> Makan & Minum, SPBU/tol/parkir -> Transportasi, apotek/klinik -> Kesehatan, PLN/PDAM/WiFi -> Tagihan).",
+    "   - Bukti uang masuk/transfer diterima yang jelas milik pengguna -> type='INCOME' dengan `categoryId` INCOME yang sesuai.",
+    "   - Bukti transfer/top up antar rekening atau e-wallet milik sendiri -> type='TRANSFER' (jika kedua dompet jelas dari daftar pengguna; bila ragu gunakan EXPENSE dan beri tahu di reasoning agar pengguna cek).",
+    "5. Penanganan foto tidak valid atau buram:",
+    "   - Jika gambar BUKAN struk/bukti transaksi, terlalu gelap, sangat buram, terpotong sehingga nominal total tidak terbaca dengan yakin: kembalikan drafts: [], extractedText: '', dan jelaskan dengan ramah di summary bagian mana yang kurang jelas agar pengguna bisa memfoto ulang atau mencatat manual.",
+    "   - Jangan pernah mengarang nominal yang tidak terlihat di gambar.",
+    "6. Gaya bahasa:",
+    "   - Bahasa Indonesia sehari-hari yang hangat, ringkas, dan jelas.",
+    "   - DILARANG memakai tanda pisah panjang (em dash maupun en dash).",
+    "   - DILARANG menyebut istilah teknis seperti AI, Gemini, LLM, OCR, model, parser, JSON, API, atau prompt.",
+  ].join("\n");
+
+  const userPrompt = [
+    contextBlock,
+    "",
+    "Tolong baca foto struk atau bukti pembayaran terlampir dan kembalikan draf transaksi yang akurat sesuai skema JSON.",
   ].join("\n");
 
   return { systemInstruction, userPrompt };
@@ -2551,6 +3026,7 @@ export function parseTranscriptFallback(
 
 interface RawGeminiPayload {
   drafts?: RawVoiceDraft[];
+  extractedText?: string;
   summary?: string;
 }
 
@@ -2576,7 +3052,11 @@ function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
       : [];
     const summary =
       typeof record.summary === "string" ? record.summary.trim() : undefined;
-    return { drafts, summary };
+    const extractedText =
+      typeof record.extractedText === "string"
+        ? record.extractedText.trim()
+        : undefined;
+    return { drafts, summary, extractedText };
   } catch {
     return null;
   }
@@ -2698,4 +3178,142 @@ export async function categorizeTranscript(params: {
     latencyMs: Math.max(0, Math.round(performance.now() - startTime)),
     drafts: fallback.drafts,
   };
+}
+
+async function requestGeminiReceiptDrafts(params: {
+  ai: GoogleGenAI;
+  base64Image: string;
+  context: VoiceCategorizationContext;
+  mimeType: string;
+  model: string;
+  prompt: { systemInstruction: string; userPrompt: string };
+  startTime: number;
+}): Promise<VoiceCategorizeResult | null> {
+  const { ai, base64Image, context, mimeType, model, prompt, startTime } =
+    params;
+
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                data: base64Image,
+                mimeType,
+              },
+            },
+            {
+              text: prompt.userPrompt,
+            },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: prompt.systemInstruction,
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: RECEIPT_RESPONSE_SCHEMA,
+      },
+    });
+
+    const payload = parseGeminiJsonPayload(response.text ?? "");
+    if (!payload) {
+      return null;
+    }
+
+    const drafts = normalizeVoiceDrafts(payload.drafts ?? [], context);
+    const defaultSummary =
+      drafts.length > 0
+        ? `Berhasil membaca ${drafts.length} transaksi dari foto. Periksa detailnya sebelum disimpan, ya.`
+        : "Foto belum terbaca sebagai struk atau nominal totalnya kurang jelas. Coba foto ulang di tempat terang atau catat manual.";
+    const summary = payload.summary
+      ? sanitizeFriendlyCopy(payload.summary)
+      : defaultSummary;
+    const transcript = sanitizeFriendlyCopy(payload.extractedText ?? "");
+
+    return {
+      transcript,
+      summary,
+      model,
+      latencyMs: Math.max(0, Math.round(performance.now() - startTime)),
+      drafts,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Scans an ephemeral receipt photo, QRIS slip, transfer proof, or handwritten
+ * warung note in memory via Gemini Flash multimodal vision (`gemini-2.5-flash`
+ * with fallback to `gemini-2.0-flash`). Never persists image bytes.
+ */
+export async function scanReceiptImageWithGemini(params: {
+  apiKey?: string | null;
+  bytes: Uint8Array;
+  context: VoiceCategorizationContext;
+  mimeType: string;
+}): Promise<VoiceCategorizeResult> {
+  const { bytes, context, mimeType } = params;
+  const apiKey = params.apiKey?.trim() ?? "";
+
+  if (bytes.length === 0) {
+    throw new VoicePipelineError(
+      "Berkas foto struk kosong. Silakan ambil atau pilih ulang foto.",
+      { status: 400, code: "EMPTY_RECEIPT_IMAGE" }
+    );
+  }
+
+  if (bytes.length > MAX_RECEIPT_IMAGE_BYTES) {
+    throw new VoicePipelineError(
+      "Ukuran foto struk melebihi batas maksimal 5 MB.",
+      { status: 413, code: "RECEIPT_IMAGE_TOO_LARGE" }
+    );
+  }
+
+  if (!apiKey) {
+    throw new VoicePipelineError(
+      "Pemindaian foto struk otomatis belum tersedia saat ini. Kamu bisa mencatat transaksi secara manual.",
+      { status: 503, code: "RECEIPT_SCAN_UNAVAILABLE" }
+    );
+  }
+
+  const startTime = performance.now();
+  const base64Image = uint8ArrayToBase64(bytes);
+  const ai = new GoogleGenAI({ apiKey });
+  const prompt = buildReceiptScanPrompt(context);
+
+  const primaryResult = await requestGeminiReceiptDrafts({
+    ai,
+    base64Image,
+    mimeType,
+    model: PRIMARY_GEMINI_MODEL,
+    prompt,
+    context,
+    startTime,
+  });
+  if (primaryResult) {
+    return primaryResult;
+  }
+
+  const fallbackModelResult = await requestGeminiReceiptDrafts({
+    ai,
+    base64Image,
+    mimeType,
+    model: FALLBACK_GEMINI_MODEL,
+    prompt,
+    context,
+    startTime,
+  });
+  if (fallbackModelResult) {
+    return fallbackModelResult;
+  }
+
+  throw new VoicePipelineError(
+    "Pemindaian foto struk sedang tidak bisa diakses. Coba ulangi beberapa saat lagi atau catat secara manual.",
+    { status: 503, code: "RECEIPT_SCAN_UNAVAILABLE" }
+  );
 }

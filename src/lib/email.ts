@@ -16,11 +16,30 @@ export interface EmailRuntimeEnv {
   RESEND_API_KEY?: string;
 }
 
+export interface EmailTag {
+  name: string;
+  value: string;
+}
+
 export interface SendEmailPayload {
   html: string;
+  idempotencyKey?: string;
+  replyTo?: string;
   subject: string;
+  tags?: readonly EmailTag[];
   text: string;
   to: string;
+}
+
+export interface EmailConfigurationStatus {
+  canSendToAnyRecipient: boolean;
+  from: string;
+  hasCloudflareBinding: boolean;
+  hasResendKey: boolean;
+  hasVerifiedCustomDomain: boolean;
+  isSandboxMode: boolean;
+  provider: "cloudflare" | "resend" | "none";
+  recommendation: string;
 }
 
 export type EmailResultCode =
@@ -139,6 +158,65 @@ function hasVerifiedNonResendFrom(from?: string): boolean {
     trimmed.includes("@") &&
     !RESEND_DOMAIN_REGEX.test(trimmed)
   );
+}
+
+/**
+ * Inspects runtime email bindings and sender domain configuration without
+ * exposing secrets. Useful for health checks and Settings status banners.
+ */
+export function getEmailConfigurationStatus(
+  runtimeEnv: EmailRuntimeEnv
+): EmailConfigurationStatus {
+  const from = runtimeEnv.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
+  const hasCloudflareBinding = Boolean(
+    runtimeEnv.EMAIL && typeof runtimeEnv.EMAIL.send === "function"
+  );
+  const hasResendKey = Boolean(runtimeEnv.RESEND_API_KEY?.trim());
+  const hasVerifiedCustomDomain = hasVerifiedNonResendFrom(
+    runtimeEnv.EMAIL_FROM
+  );
+
+  if (hasCloudflareBinding && hasVerifiedCustomDomain) {
+    return {
+      provider: "cloudflare",
+      from,
+      hasCloudflareBinding,
+      hasResendKey,
+      hasVerifiedCustomDomain,
+      isSandboxMode: false,
+      canSendToAnyRecipient: true,
+      recommendation:
+        "Pengiriman aktif melalui Cloudflare Email Service dengan domain sendiri.",
+    };
+  }
+
+  if (hasResendKey) {
+    const isSandboxMode = !hasVerifiedCustomDomain;
+    return {
+      provider: "resend",
+      from,
+      hasCloudflareBinding,
+      hasResendKey,
+      hasVerifiedCustomDomain,
+      isSandboxMode,
+      canSendToAnyRecipient: hasVerifiedCustomDomain,
+      recommendation: isSandboxMode
+        ? "Mode uji coba Resend aktif. Verifikasi domain sendiri (bukan *.workers.dev) dan perbarui EMAIL_FROM agar bisa mengirim ke semua pengguna."
+        : "Pengiriman aktif melalui Resend dengan domain kustom terverifikasi.",
+    };
+  }
+
+  return {
+    provider: "none",
+    from,
+    hasCloudflareBinding,
+    hasResendKey,
+    hasVerifiedCustomDomain,
+    isSandboxMode: false,
+    canSendToAnyRecipient: false,
+    recommendation:
+      "Pasang RESEND_API_KEY atau binding EMAIL dengan domain sendiri terverifikasi.",
+  };
 }
 
 function renderEmailShell(params: {
@@ -481,19 +559,38 @@ async function sendViaResend(
   fetchImpl: typeof fetch
 ): Promise<SendEmailResult> {
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${resendApiKey}`,
+      "Content-Type": "application/json",
+      "User-Agent": "uangku-web/1.0",
+    };
+    const idempotencyKey = payload.idempotencyKey?.trim().slice(0, 256);
+    if (idempotencyKey) {
+      headers["Idempotency-Key"] = idempotencyKey;
+    }
+
+    const requestBody: Record<string, unknown> = {
+      from,
+      to: payload.to,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text,
+    };
+    const replyTo = payload.replyTo?.trim();
+    if (replyTo) {
+      requestBody.reply_to = replyTo;
+    }
+    if (payload.tags && payload.tags.length > 0) {
+      requestBody.tags = payload.tags.slice(0, 10).map((tag) => ({
+        name: tag.name.trim().slice(0, 256),
+        value: tag.value.trim().slice(0, 256),
+      }));
+    }
+
     const response = await fetchImpl(RESEND_API_URL, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: payload.to,
-        subject: payload.subject,
-        html: payload.html,
-        text: payload.text,
-      }),
+      headers,
+      body: JSON.stringify(requestBody),
     });
 
     let body: { id?: string; message?: string; name?: string } | null = null;

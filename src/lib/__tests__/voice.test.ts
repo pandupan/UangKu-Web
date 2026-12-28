@@ -1,22 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import type { VoiceCategorizationContext, WhisperAiBinding } from "../voice";
 import {
+  buildReceiptScanPrompt,
   buildVoiceCategorizationPrompt,
   categorizeTranscript,
   EMPTY_TRANSCRIPT_CODE,
   FALLBACK_WHISPER_MODEL,
   LOCAL_FALLBACK_MODEL,
   MAX_AUDIO_FILE_SIZE_BYTES,
+  MAX_RECEIPT_IMAGE_BYTES,
   normalizeVoiceDrafts,
   PRIMARY_WHISPER_MODEL,
   parseIndonesianAmount,
   parseTranscriptFallback,
   resolveReferenceDate,
   STT_UNAVAILABLE_CODE,
+  scanReceiptImageWithGemini,
   shiftIsoDate,
   transcribeAudioWithWorkersAI,
   VoicePipelineError,
   validateAudioUpload,
+  validateReceiptImageUpload,
 } from "../voice";
 
 const TEST_CONTEXT: VoiceCategorizationContext = {
@@ -126,6 +130,23 @@ describe("Indonesian Slang & Currency Amount Normalization", () => {
     expect(parseIndonesianAmount(Number.NaN)).toBeNull();
     expect(parseIndonesianAmount("")).toBeNull();
     expect(parseIndonesianAmount("halo dunia")).toBeNull();
+  });
+
+  test("parses extended regional Jawa, Sunda, and Betawi slang numerals", () => {
+    expect(parseIndonesianAmount("jigo")).toBe(25_000);
+    expect(parseIndonesianAmount("pekgo")).toBe(150_000);
+    expect(parseIndonesianAmount("capceng")).toBe(10_000);
+    expect(parseIndonesianAmount("selawe")).toBe(25_000);
+    expect(parseIndonesianAmount("selawe ewu")).toBe(25_000);
+    expect(parseIndonesianAmount("limolas ewu")).toBe(15_000);
+    expect(parseIndonesianAmount("limang ewu")).toBe(5000);
+    expect(parseIndonesianAmount("seket ewu")).toBe(50_000);
+    expect(parseIndonesianAmount("papat puluh ewu")).toBe(40_000);
+    expect(parseIndonesianAmount("sak yuto")).toBe(1_000_000);
+    expect(parseIndonesianAmount("tilu puluh rebu")).toBe(30_000);
+    expect(parseIndonesianAmount("lima puluh rebu")).toBe(50_000);
+    expect(parseIndonesianAmount("stengah jt")).toBe(500_000);
+    expect(parseIndonesianAmount("lima setengah juta")).toBe(5_500_000);
   });
 });
 
@@ -280,7 +301,7 @@ describe("Date Helpers & Prompt Builder", () => {
     expect(shiftIsoDate("2026-01-01", -2)).toBe("2025-12-30");
   });
 
-  test("builds structured Indonesian prompt containing user wallets, categories, and partner", () => {
+  test("builds structured Indonesian prompt containing regional dialects, slang, wallets, categories, and partner", () => {
     const { systemInstruction, userPrompt } = buildVoiceCategorizationPrompt(
       "beli kopi 25rb pakai GoPay",
       TEST_CONTEXT
@@ -288,8 +309,18 @@ describe("Date Helpers & Prompt Builder", () => {
 
     expect(systemInstruction).toContain("ceban");
     expect(systemInstruction).toContain("goceng");
+    expect(systemInstruction).toContain("jigo");
+    expect(systemInstruction).toContain("pekgo");
+    expect(systemInstruction).toContain("selawe");
+    expect(systemInstruction).toContain("seket ewu");
+    expect(systemInstruction).toContain("sak yuto");
+    expect(systemInstruction).toContain("mangkukna");
+    expect(systemInstruction).toContain("dewe-dewe");
+    expect(systemInstruction).toContain("manggaleh");
+    expect(systemInstruction).toContain("besea");
     expect(systemInstruction).toContain("Patungan");
     expect(systemInstruction).toContain("RECEIVABLE");
+    expect(systemInstruction).not.toContain("—");
     expect(userPrompt).toContain("2026-12-26");
     expect(userPrompt).toContain('id: "w_gopay", nama: "GoPay"');
     expect(userPrompt).toContain('id: "c_makan", nama: "Makan & Minum"');
@@ -727,5 +758,160 @@ describe("Deterministic Indonesian Fallback Parser", () => {
       partnerWalletName: "GoPay Siti",
     });
     expect(normalized[0]?.reasoning).not.toContain("—");
+  });
+
+  test("parses regional Jawa and Sunda fallback utterances accurately", () => {
+    const jawa = parseTranscriptFallback(
+      "wingi tuku sego pecel limolas ewu, terus dewe-dewe selawe ewu",
+      TEST_CONTEXT
+    );
+    expect(jawa.drafts).toHaveLength(2);
+    expect(jawa.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 15_000,
+      date: "2026-12-25",
+      categoryId: "c_makan",
+    });
+    expect(jawa.drafts[1]).toMatchObject({
+      type: "EXPENSE",
+      amount: 50_000,
+      splitMode: "EACH_PAYS",
+      payerShareAmount: 25_000,
+      partnerShareAmount: 25_000,
+    });
+
+    const sunda = parseTranscriptFallback(
+      "kamari meuli kopi tilu puluh rebu make gopay, terus mangkukna bensin lima belas ribu",
+      TEST_CONTEXT
+    );
+    expect(sunda.drafts).toHaveLength(2);
+    expect(sunda.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 30_000,
+      date: "2026-12-25",
+      walletId: "w_gopay",
+      categoryId: "c_makan",
+    });
+    expect(sunda.drafts[1]).toMatchObject({
+      type: "EXPENSE",
+      amount: 15_000,
+      date: "2026-12-24",
+      categoryId: "c_transport",
+    });
+
+    const gopekVsGopay = parseTranscriptFallback(
+      "parkir gopek, terus beli es teh goceng bayar gopay",
+      TEST_CONTEXT
+    );
+    expect(gopekVsGopay.drafts).toHaveLength(2);
+    expect(gopekVsGopay.drafts[0]).toMatchObject({
+      type: "EXPENSE",
+      amount: 500,
+      walletId: "w_tunai",
+      categoryId: "c_transport",
+    });
+    expect(gopekVsGopay.drafts[1]).toMatchObject({
+      type: "EXPENSE",
+      amount: 5000,
+      walletId: "w_gopay",
+      categoryId: "c_makan",
+    });
+  });
+});
+
+describe("Receipt Image Validation & OCR Prompt Builder", () => {
+  test("accepts valid receipt image MIME types and rejects invalid or oversized uploads", () => {
+    expect(
+      validateReceiptImageUpload({
+        contentType: "image/jpeg",
+        size: 120_000,
+      })
+    ).toBe("image/jpeg");
+
+    expect(
+      validateReceiptImageUpload({
+        contentType: "image/jpg",
+        size: 1024,
+      })
+    ).toBe("image/jpeg");
+
+    expect(
+      validateReceiptImageUpload({
+        contentType: "application/octet-stream",
+        fileName: "struk-indomaret.webp",
+        size: 4096,
+      })
+    ).toBe("image/webp");
+
+    expect(() =>
+      validateReceiptImageUpload({ contentType: "image/png", size: 0 })
+    ).toThrow(VoicePipelineError);
+
+    expect(() =>
+      validateReceiptImageUpload({
+        contentType: "image/png",
+        size: MAX_RECEIPT_IMAGE_BYTES + 1,
+      })
+    ).toThrow(VoicePipelineError);
+
+    expect(() =>
+      validateReceiptImageUpload({
+        contentType: "application/pdf",
+        fileName: "nota.pdf",
+        size: 2048,
+      })
+    ).toThrow(VoicePipelineError);
+  });
+
+  test("builds receipt prompt covering grand total, Indonesian merchants, QRIS, and non-receipt handling", () => {
+    const { systemInstruction, userPrompt } =
+      buildReceiptScanPrompt(TEST_CONTEXT);
+
+    expect(systemInstruction).toContain("GRAND TOTAL");
+    expect(systemInstruction).toContain("Indomaret");
+    expect(systemInstruction).toContain("QRIS");
+    expect(systemInstruction).toContain("drafts: []");
+    expect(systemInstruction).not.toContain("—");
+    expect(userPrompt).toContain("2026-12-26");
+    expect(userPrompt).toContain('id: "w_bca", nama: "BCA"');
+    expect(userPrompt).toContain('id: "c_belanja", nama: "Belanja"');
+  });
+
+  test("rejects empty, oversized, or unconfigured receipt scans with friendly errors", async () => {
+    await expect(
+      scanReceiptImageWithGemini({
+        apiKey: "test-key",
+        bytes: new Uint8Array(0),
+        mimeType: "image/jpeg",
+        context: TEST_CONTEXT,
+      })
+    ).rejects.toMatchObject({ code: "EMPTY_RECEIPT_IMAGE", status: 400 });
+
+    await expect(
+      scanReceiptImageWithGemini({
+        apiKey: "test-key",
+        bytes: new Uint8Array(MAX_RECEIPT_IMAGE_BYTES + 1),
+        mimeType: "image/jpeg",
+        context: TEST_CONTEXT,
+      })
+    ).rejects.toMatchObject({ code: "RECEIPT_IMAGE_TOO_LARGE", status: 413 });
+
+    try {
+      await scanReceiptImageWithGemini({
+        apiKey: "",
+        bytes: new Uint8Array([1, 2, 3]),
+        mimeType: "image/jpeg",
+        context: TEST_CONTEXT,
+      });
+      throw new Error("Expected unconfigured scan to throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(VoicePipelineError);
+      expect((error as VoicePipelineError).code).toBe(
+        "RECEIPT_SCAN_UNAVAILABLE"
+      );
+      expect((error as VoicePipelineError).status).toBe(503);
+      expect((error as VoicePipelineError).message).not.toContain("Gemini");
+      expect((error as VoicePipelineError).message).not.toContain("API");
+    }
   });
 });

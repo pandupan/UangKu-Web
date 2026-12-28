@@ -47,14 +47,18 @@ Perilaku aplikasi saat ini (`src/lib/email.ts`):
 
 ## 4. Langkah Verifikasi Domain Sendiri di Resend
 
+> **Penting: `*.workers.dev` tidak bisa diverifikasi di Resend.**
+> Subdomain bawaan Cloudflare Workers (`nama-app.akun.workers.dev`) bukan milik kamu sehingga kamu tidak dapat menambahkan record DNS (SPF, DKIM, DMARC). Untuk mengirim email ke semua pengguna, kamu **wajib memiliki domain kustom sendiri** (misalnya `.id`, `.com`, atau `.my.id`) yang DNS-nya bisa kamu kelola.
+
 Supaya email verifikasi, reset kata sandi, dan rekap keuangan bisa terkirim ke semua pengguna:
 
-1. Masuk ke dashboard Resend, buka **Domains > Add Domain**.
-2. Masukkan domain atau subdomain pengirim (contoh: `mail.domainkamu.id`).
+1. Siapkan domain kustom (contoh: `domainkamu.id` atau subdomain khusus `mail.domainkamu.id`).
+2. Masuk ke dashboard Resend, buka **Domains > Add Domain**, lalu masukkan domain/subdomain tersebut.
 3. Tambahkan record DNS yang ditampilkan Resend ke pengelola DNS kamu:
    - **SPF** (record `TXT`/`MX` untuk otorisasi pengirim)
    - **DKIM** (record `TXT`/`CNAME` untuk tanda tangan kriptografi)
-   - **DMARC** (record `TXT` opsional namun disarankan untuk reputasi pengiriman)
+   - **DMARC** (record `TXT` opsional namun sangat disarankan untuk reputasi deliverability)
+   - *Catatan Cloudflare DNS*: pastikan status proxy (ikon awan) diset ke **DNS only (abu-abu / unproxied)** agar verifikasi Resend berhasil.
 4. Tunggu sampai status domain di Resend berubah menjadi **Verified**.
 5. Perbarui `EMAIL_FROM` di produksi menggunakan alamat dari domain tersebut:
 
@@ -69,6 +73,14 @@ UangKU <halo@domainkamu.id>
 ```
 
 6. Perbarui juga `EMAIL_FROM` di `.dev.vars` bila ingin menguji pengiriman lokal.
+
+### Checklist Cepat Deliverability
+
+- [ ] Domain kustom aktif (bukan `*.workers.dev` dan bukan `onboarding@resend.dev`).
+- [ ] Record SPF, DKIM, dan DMARC berstatus **Verified** di Resend (mode **DNS only** di Cloudflare).
+- [ ] API key Resend hanya memiliki izin **Sending access** dan dibatasi (*scoped*) ke domain tersebut.
+- [ ] Gunakan parameter opsional `idempotencyKey` (header `Idempotency-Key`, maksimal 256 karakter, dedup 24 jam), `replyTo` (`reply_to`), dan `tags` pada `sendEmail(...)` di `src/lib/email.ts`.
+- [ ] Cek status konfigurasi runtime menggunakan helper `getEmailConfigurationStatus(env)` (tanpa membocorkan secret).
 
 ## 5. Perbandingan: Resend vs Cloudflare Email Service
 
