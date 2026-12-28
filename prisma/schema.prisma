@@ -35,6 +35,7 @@ model User {
   counterpartyTransactions Transaction[]    @relation("CounterpartyTransactions")
   budgets                  Budget[]
   fileAttachments          FileAttachment[]
+  recurringTransactions    RecurringTransaction[]
 
   @@map("user")
 }
@@ -143,6 +144,12 @@ enum DebtStatus {
   SETTLED
 }
 
+enum RecurringFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
 model Wallet {
   id                  String     @id @default(cuid())
   userId              String
@@ -161,8 +168,10 @@ model Wallet {
   coupleSpace               CoupleSpace?  @relation(fields: [coupleSpaceId], references: [id], onDelete: SetNull)
   transactions              Transaction[] @relation("SourceWallet")
   incomingTransfers         Transaction[] @relation("TargetWallet")
-  settlementTransactions    Transaction[] @relation("SettlementWallet")
-  partnerWalletTransactions Transaction[] @relation("PartnerWalletTransactions")
+  settlementTransactions      Transaction[]          @relation("SettlementWallet")
+  partnerWalletTransactions   Transaction[]          @relation("PartnerWalletTransactions")
+  recurringSourceTransactions RecurringTransaction[] @relation("RecurringSourceWallet")
+  recurringTargetTransactions RecurringTransaction[] @relation("RecurringTargetWallet")
 
   @@index([userId])
   @@index([userId, isArchived])
@@ -181,9 +190,10 @@ model Category {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
-  budgets      Budget[]
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions          Transaction[]
+  budgets               Budget[]
+  recurringTransactions RecurringTransaction[]
 
   @@unique([userId, name, kind])
   @@index([userId, kind])
@@ -308,4 +318,31 @@ model FileAttachment {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model RecurringTransaction {
+  id             String             @id @default(cuid())
+  userId         String
+  walletId       String?
+  targetWalletId String?
+  categoryId     String?
+  type           TransactionType
+  amount         Int
+  description    String
+  frequency      RecurringFrequency
+  dayOfMonth     Int?
+  dayOfWeek      Int?
+  nextRunDate    String
+  lastRunDate    String?
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet       Wallet?   @relation("RecurringSourceWallet", fields: [walletId], references: [id], onDelete: SetNull)
+  targetWallet Wallet?   @relation("RecurringTargetWallet", fields: [targetWalletId], references: [id], onDelete: SetNull)
+  category     Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isActive])
+  @@index([isActive, nextRunDate])
 }

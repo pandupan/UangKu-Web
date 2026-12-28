@@ -24,6 +24,10 @@ _Avoid_: Pindah buku, transaksi internal
 Batas rencana pengeluaran bulanan yang ditetapkan secara opsional pada satu **Kategori** tertentu.
 _Avoid_: Limit, kuota, budget
 
+**Transaksi Berulang**:
+Aturan jadwal otomatis (harian, mingguan, atau bulanan) yang membentuk **Transaksi** atau **Transfer** nyata serta memperbarui saldo **Dompet** tepat waktu secara idempoten saat tanggal jatuh tempo WIB tercapai.
+_Avoid_: Auto-debit, langganan bank, template manual
+
 ## Keuangan Pasangan
 
 **Ruang Pasangan**:
@@ -59,7 +63,7 @@ Catatan kewajiban pembayaran kepada pihak luar atau kepada pasangan (termasuk po
 _Avoid_: Pinjaman masuk, tanggungan, debt, paylater
 
 **Konfirmasi Pelunasan**:
-Mekanisme persetujuan dua arah khusus untuk **Hutang** dan **Piutang** antar pasangan di **Ruang Pasangan**, di mana pihak pembayar menandai sudah membayar lalu pihak penerima mengonfirmasi penerimaan dana agar saldo **Dompet** keduanya diperbarui dan status berubah menjadi Lunas.
+Mekanisme persetujuan dua arah untuk **Hutang** dan **Piutang** yang saling tertaut, baik antar pasangan di **Ruang Pasangan** maupun antar **Teman** yang sudah terhubung, di mana pihak pembayar menandai sudah membayar lalu pihak penerima mengonfirmasi penerimaan dana agar saldo **Dompet** keduanya diperbarui dan status berubah menjadi Lunas.
 _Avoid_: Settle up, approve bayar
 
 ## Pencatatan Berbasis Suara
@@ -69,8 +73,12 @@ Rekaman audio berbahasa Indonesia dari pengguna yang ditranskripsikan menjadi te
 _Avoid_: Voice command, rekaman TTS
 
 **Draft Transaksi AI**:
-Usulan **Transaksi**, **Transfer**, **Patungan**, **Hutang**, atau **Piutang** hasil ekstraksi dari **Catatan Suara** yang wajib ditinjau dan dikonfirmasi pengguna sebelum mengubah saldo **Dompet**.
+Usulan **Transaksi**, **Transfer**, **Patungan**, **Hutang**, atau **Piutang** hasil ekstraksi dari **Catatan Suara** atau **Pindai Struk** yang wajib ditinjau dan dikonfirmasi pengguna sebelum mengubah saldo **Dompet**.
 _Avoid_: Auto-entry, preview suara
+
+**Pindai Struk**:
+Pemrosesan gambar struk belanja, nota warung, atau bukti transfer/QRIS secara sementara di memori untuk diekstrak menjadi **Draft Transaksi AI** tanpa menyimpan foto tersebut secara permanen di server.
+_Avoid_: Arsip struk otomatis, upload wajib
 
 **Lampiran Bukti**:
 Berkas gambar opsional (seperti foto struk belanja atau bukti transfer pelunasan) yang dapat dilampirkan pada sebuah **Transaksi** atau **Konfirmasi Pelunasan**.
