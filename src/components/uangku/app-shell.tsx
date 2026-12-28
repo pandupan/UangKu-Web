@@ -13,31 +13,52 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Spinner } from "@/components/ui/spinner";
 import { useSession } from "@/lib/auth-client";
-import { apiFetch, getFileUrlFromKey, useUangkuRefresh } from "./api";
+import {
+  apiFetch,
+  dispatchUangkuRefresh,
+  getFileUrlFromKey,
+  useUangkuRefresh,
+} from "./api";
 import { FloatingFab } from "./floating-fab";
 import { UangkuMascotSticker } from "./stickers";
 import type { TransactionModalDefaults } from "./transaction-modal";
-import { TransactionModal } from "./transaction-modal";
 import type {
   CategoryItem,
   CoupleResponse,
   FriendsResponse,
   PartnerWalletBrief,
   ProfileResponse,
+  ShowUndoToastPayload,
   TransactionItem,
+  UndoToastState,
   UserSummary,
   WalletItem,
 } from "./types";
-import { VoiceModal } from "./voice-modal";
+import { UndoToast } from "./undo-toast";
+
+const LazyVoiceModal = lazy(() =>
+  import("./voice-modal").then((mod) => ({ default: mod.VoiceModal }))
+);
+const LazyReceiptModal = lazy(() =>
+  import("./receipt-modal").then((mod) => ({ default: mod.ReceiptModal }))
+);
+const LazyTransactionModal = lazy(() =>
+  import("./transaction-modal").then((mod) => ({
+    default: mod.TransactionModal,
+  }))
+);
 
 export interface ActiveCoupleContextInfo {
   id: string;
@@ -53,6 +74,7 @@ interface UangkuShellContextValue {
   categories: CategoryItem[];
   hasActiveCoupleSpace: boolean;
   linkedProviders: string[];
+  openReceiptModal: () => void;
   openTransactionModal: (
     defaults?: TransactionModalDefaults | null,
     editing?: TransactionItem | null
@@ -60,6 +82,7 @@ interface UangkuShellContextValue {
   openVoiceModal: () => void;
   pendingFriendRequestsCount: number;
   refreshShellMeta: () => Promise<void>;
+  showUndoToast: (payload: ShowUndoToastPayload) => void;
   user: UserSummary | null;
   wallets: WalletItem[];
 }
@@ -146,11 +169,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     useState(0);
 
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceLoaded, setVoiceLoaded] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const [receiptLoaded, setReceiptLoaded] = useState(false);
   const [txOpen, setTxOpen] = useState(false);
+  const [txLoaded, setTxLoaded] = useState(false);
   const [txDefaults, setTxDefaults] = useState<TransactionModalDefaults | null>(
     null
   );
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const toastSeqRef = useRef(0);
 
   const sessionUserId = session?.user?.id ?? null;
 
@@ -237,7 +266,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   const openVoiceModal = useCallback(() => {
+    setVoiceLoaded(true);
     setVoiceOpen(true);
+  }, []);
+
+  const openReceiptModal = useCallback(() => {
+    setReceiptLoaded(true);
+    setReceiptOpen(true);
   }, []);
 
   const openTransactionModal = useCallback(
@@ -245,12 +280,65 @@ export function AppShell({ children }: { children: ReactNode }) {
       defaults: TransactionModalDefaults | null = null,
       editing: TransactionItem | null = null
     ) => {
+      setTxLoaded(true);
       setTxDefaults(defaults);
       setEditingTx(editing);
       setTxOpen(true);
     },
     []
   );
+
+  const showUndoToast = useCallback((payload: ShowUndoToastPayload) => {
+    toastSeqRef.current += 1;
+    setUndoToast({
+      ...payload,
+      id: `undo-${toastSeqRef.current}-${Date.now()}`,
+      durationMs: 7000,
+    });
+  }, []);
+
+  const handleDismissUndoToast = useCallback(() => {
+    setUndoToast(null);
+  }, []);
+
+  const handleUndoRestore = useCallback(async () => {
+    if (!undoToast) {
+      return;
+    }
+    await apiFetch("/api/transactions/restore", {
+      method: "POST",
+      body: JSON.stringify({ snapshot: undoToast.snapshot }),
+    });
+    const callback = undoToast.onRestored;
+    setUndoToast(null);
+    dispatchUangkuRefresh();
+    callback?.();
+  }, [undoToast]);
+
+  // Open Voice or Receipt modal from PWA manifest shortcuts (?voice=1 / ?receipt=1)
+  useEffect(() => {
+    if (!sessionUserId || typeof window === "undefined") {
+      return;
+    }
+    const url = new URL(window.location.href);
+    const wantsVoice = url.searchParams.get("voice") === "1";
+    const wantsReceipt = url.searchParams.get("receipt") === "1";
+    if (!(wantsVoice || wantsReceipt)) {
+      return;
+    }
+    if (wantsVoice) {
+      url.searchParams.delete("voice");
+      openVoiceModal();
+    } else if (wantsReceipt) {
+      url.searchParams.delete("receipt");
+      openReceiptModal();
+    }
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  }, [openReceiptModal, openVoiceModal, sessionUserId]);
 
   const currentUser: UserSummary | null = useMemo(() => {
     if (profile) {
@@ -286,7 +374,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       linkedProviders,
       pendingFriendRequestsCount,
       openVoiceModal,
+      openReceiptModal,
       openTransactionModal,
+      showUndoToast,
       refreshShellMeta,
     }),
     [
@@ -298,7 +388,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       linkedProviders,
       pendingFriendRequestsCount,
       openVoiceModal,
+      openReceiptModal,
       openTransactionModal,
+      showUndoToast,
       refreshShellMeta,
     ]
   );
@@ -319,6 +411,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <UangkuShellContext.Provider value={contextValue}>
       <div className="min-h-screen pb-28 md:pb-16">
+        <a
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[80] focus:rounded-full focus:border-2 focus:border-[#111111] focus:bg-[#FFD54F] focus:px-4 focus:py-2 focus:text-sm focus:font-extrabold focus:text-[#111111] focus:shadow-[3px_3px_0_#111111] focus:outline-none"
+          href="#main-content"
+        >
+          Lewati ke konten utama
+        </a>
+
         {/* Floating White Pill Navbar */}
         <header className="sticky top-4 z-50 mx-auto w-full max-w-[1320px] px-4 sm:px-6">
           <nav
@@ -363,7 +462,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <>
                         <span
                           aria-hidden="true"
-                          className="flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] px-1 text-[10px] font-extrabold text-white tabular-nums"
+                          className="flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#111111] bg-[#E85D26] px-1 text-[10px] font-extrabold text-[#111111] tabular-nums"
                           data-testid={`${item.testId}-badge`}
                         >
                           {badgeCount}
@@ -405,7 +504,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Main Content Container */}
-        <main className="mx-auto mt-6 w-full max-w-[1320px] px-4 sm:px-6">
+        <main
+          className="mx-auto mt-6 w-full max-w-[1320px] px-4 outline-none sm:px-6"
+          id="main-content"
+          tabIndex={-1}
+        >
           {children}
         </main>
 
@@ -448,34 +551,62 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </nav>
 
-        {/* Global Floating Action Button (Voice + Manual) */}
+        {/* Global Floating Action Button (Voice + Receipt + Manual) */}
         <FloatingFab
           onOpenManual={() => openTransactionModal()}
+          onOpenReceipt={openReceiptModal}
           onOpenVoice={openVoiceModal}
         />
 
-        {/* Global Modals */}
-        <VoiceModal
-          activeCoupleSpace={activeCoupleSpace}
-          categories={categories}
-          onClose={() => setVoiceOpen(false)}
-          open={voiceOpen}
-          wallets={wallets}
+        {/* Global Undo Toast */}
+        <UndoToast
+          onDismiss={handleDismissUndoToast}
+          onUndo={handleUndoRestore}
+          toast={undoToast}
         />
 
-        <TransactionModal
-          activeCoupleSpace={activeCoupleSpace}
-          categories={categories}
-          defaults={txDefaults}
-          editingTransaction={editingTx}
-          onClose={() => {
-            setTxOpen(false);
-            setEditingTx(null);
-            setTxDefaults(null);
-          }}
-          open={txOpen}
-          wallets={wallets}
-        />
+        {/* Global Lazy-Loaded Modals */}
+        {voiceLoaded ? (
+          <Suspense fallback={null}>
+            <LazyVoiceModal
+              activeCoupleSpace={activeCoupleSpace}
+              categories={categories}
+              onClose={() => setVoiceOpen(false)}
+              open={voiceOpen}
+              wallets={wallets}
+            />
+          </Suspense>
+        ) : null}
+
+        {receiptLoaded ? (
+          <Suspense fallback={null}>
+            <LazyReceiptModal
+              activeCoupleSpace={activeCoupleSpace}
+              categories={categories}
+              onClose={() => setReceiptOpen(false)}
+              open={receiptOpen}
+              wallets={wallets}
+            />
+          </Suspense>
+        ) : null}
+
+        {txLoaded ? (
+          <Suspense fallback={null}>
+            <LazyTransactionModal
+              activeCoupleSpace={activeCoupleSpace}
+              categories={categories}
+              defaults={txDefaults}
+              editingTransaction={editingTx}
+              onClose={() => {
+                setTxOpen(false);
+                setEditingTx(null);
+                setTxDefaults(null);
+              }}
+              open={txOpen}
+              wallets={wallets}
+            />
+          </Suspense>
+        ) : null}
       </div>
     </UangkuShellContext.Provider>
   );

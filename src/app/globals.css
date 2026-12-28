@@ -170,6 +170,14 @@
   --focus-ring-offset: 2px;
   --focus-ring-color: #ffd54f;
 
+  /* Toast open / close (22-toast) */
+  --toast-open: 350ms;
+  --toast-close: 250ms;
+  --toast-distance: 16px;
+  --toast-blur: 2px;
+  --toast-scale: 0.97;
+  --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* List row enter and exit (48-list-row-enter-and-exit) */
   --rows-enter: 250ms;
   --rows-exit: 150ms;
@@ -954,6 +962,45 @@ body {
   }
 }
 
+/* 22: Toast open / close */
+.t-toast {
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(var(--toast-blur));
+  transform: translateY(var(--toast-distance)) scale(var(--toast-scale));
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease);
+}
+
+.t-toast.is-open {
+  pointer-events: auto;
+  opacity: 1;
+  filter: blur(0);
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease);
+}
+
+@keyframes t-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.t-toast-progress {
+  transform-origin: left center;
+  animation-name: t-toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 /* Subtle page enter (8px translateY + opacity fade, never hides SSR content) */
 @keyframes t-page-enter {
   from {
@@ -967,6 +1014,19 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  @supports (view-transition-name: none) {
+    /* biome-ignore lint/suspicious/useBaseline: Progressive enhancement for cross-document View Transitions */
+    @view-transition {
+      navigation: auto;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation-duration: 180ms;
+      animation-timing-function: ease-out;
+    }
+  }
+
   .t-page-enter {
     animation: t-page-enter var(--duration-fast) var(--ease-out) both;
   }
@@ -994,6 +1054,18 @@ body {
   .t-modal,
   .t-modal-backdrop,
   .t-morph-stack {
+    transform: none !important;
+    transition: opacity var(--duration-quick) ease-out !important;
+  }
+
+  .t-toast {
+    filter: none !important;
+    transform: none !important;
+    transition: opacity var(--duration-quick) ease-out !important;
+  }
+
+  .t-toast.is-open {
+    filter: none !important;
     transform: none !important;
     transition: opacity var(--duration-quick) ease-out !important;
   }
@@ -1058,5 +1130,9 @@ body {
   .t-row[data-state="closed"] .t-row-inner,
   .t-list-row[data-state="closed"] .t-list-inner {
     translate: none;
+  }
+
+  .t-toast-progress {
+    animation: none !important;
   }
 }

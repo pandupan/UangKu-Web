@@ -11,6 +11,11 @@ import type {
 
 export type WalletTypeValue = AccountingWalletTypeValue | "INVESTMENT";
 export type SplitModeValue = AccountingSplitModeValue | "EACH_PAYS";
+export type RecurringFrequency = "DAILY" | "WEEKLY" | "MONTHLY";
+export type RecurringTransactionType = Exclude<
+  TransactionTypeValue,
+  "DEBT" | "RECEIVABLE"
+>;
 
 export interface UserSummary {
   email: string;
@@ -60,6 +65,8 @@ export interface FriendsResponse {
   myFriendCode: string;
   myInvitePath: string;
   outgoingRequests: FriendRequestItem[];
+  pendingConfirmations?: TransactionItem[];
+  unsettledDebts?: TransactionItem[];
 }
 
 export interface FriendLookupResponse {
@@ -320,4 +327,63 @@ export interface FileUploadResponse {
   key: string;
   size?: number;
   url: string;
+}
+
+export interface RecurringTransactionItem {
+  amount: number;
+  category?: CategoryItem | null;
+  categoryId: string | null;
+  createdAt?: string;
+  dayOfMonth: number | null;
+  dayOfWeek: number | null;
+  description: string;
+  frequency: RecurringFrequency;
+  id: string;
+  isActive: boolean;
+  lastRunDate: string | null;
+  nextRunDate: string;
+  targetWallet?: WalletItem | null;
+  targetWalletId: string | null;
+  type: RecurringTransactionType;
+  updatedAt?: string;
+  userId: string;
+  wallet?: WalletItem | null;
+  walletId: string | null;
+}
+
+export interface TransactionUndoSnapshot {
+  amount: number;
+  categoryId: string | null;
+  counterpartyName: string | null;
+  counterpartyUserId: string | null;
+  coupleSpaceId: string | null;
+  date: string;
+  debtStatus: DebtStatusValue | null;
+  description: string;
+  id: string;
+  isCoupleShared: boolean;
+  linkedTransactionId: string | null;
+  partnerShareAmount: number | null;
+  partnerWalletId: string | null;
+  payerShareAmount: number | null;
+  receiptKey: string | null;
+  settledAt: string | null;
+  settlementProofKey: string | null;
+  settlementWalletId: string | null;
+  splitMode: SplitModeValue | null;
+  targetWalletId: string | null;
+  type: TransactionTypeValue;
+  userId: string;
+  walletId: string | null;
+}
+
+export interface ShowUndoToastPayload {
+  message: string;
+  onRestored?: () => void;
+  snapshot: TransactionUndoSnapshot[];
+}
+
+export interface UndoToastState extends ShowUndoToastPayload {
+  durationMs?: number;
+  id: string;
 }

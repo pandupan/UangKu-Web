@@ -1,16 +1,21 @@
 "use client";
 
-import { Mic, Pencil, Plus } from "lucide-react";
+import { Camera, Mic, Pencil, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface FloatingFabProps {
   onOpenManual: () => void;
+  onOpenReceipt: () => void;
   onOpenVoice: () => void;
 }
 
 const MORPH_CLOSE_MS = 250;
 
-export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
+export function FloatingFab({
+  onOpenVoice,
+  onOpenReceipt,
+  onOpenManual,
+}: FloatingFabProps) {
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
@@ -83,6 +88,11 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
     onOpenVoice();
   }
 
+  function handleReceiptClick() {
+    closeMenu(false);
+    onOpenReceipt();
+  }
+
   function handleManualClick() {
     closeMenu(false);
     onOpenManual();
@@ -123,6 +133,22 @@ export function FloatingFab({ onOpenVoice, onOpenManual }: FloatingFabProps) {
                 <Mic className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               </span>
               <span className="whitespace-nowrap">Catat Suara</span>
+            </button>
+
+            <button
+              className="sticker-btn t-btn t-focus inline-flex min-h-[46px] items-center gap-2.5 rounded-full border-[2.5px] border-[#111111] bg-[#C4B5FD] py-2 pr-4 pl-2.5 text-sm font-extrabold text-[#111111] shadow-[4px_4px_0_#111111]"
+              data-testid="fab-receipt-btn"
+              disabled={!isOpen}
+              onClick={handleReceiptClick}
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-[#C4B5FD]"
+              >
+                <Camera className="h-4 w-4 shrink-0" strokeWidth={2.5} />
+              </span>
+              <span className="whitespace-nowrap">Foto Struk</span>
             </button>
 
             <button
