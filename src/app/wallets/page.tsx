@@ -8,6 +8,7 @@ import {
   Trash2,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   lazy,
@@ -22,6 +23,7 @@ import {
   dispatchUangkuRefresh,
   getCurrentMonthKey,
   getWalletTypeInfo,
+  useModalEntered,
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
@@ -43,6 +45,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/shimmer-loader";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
 
@@ -118,6 +121,125 @@ function WalletCardFooter({
   );
 }
 
+function CategoryDeleteModal({
+  category,
+  deleting,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  category: CategoryItem | null;
+  deleting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const open = category !== null;
+  const entered = useModalEntered(open);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !deleting) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, deleting, onClose]);
+
+  if (!category) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-labelledby="category-delete-modal-title"
+      aria-modal="true"
+      className={`t-modal-backdrop fixed inset-0 z-[65] flex items-center justify-center bg-black/75 p-4 ${entered ? "is-open" : ""}`}
+      data-testid="category-delete-modal"
+      role="dialog"
+    >
+      <div
+        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+      >
+        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+          <h2
+            className="font-display text-xl font-bold text-white"
+            id="category-delete-modal-title"
+          >
+            Hapus Kategori?
+          </h2>
+          <button
+            aria-label="Tutup konfirmasi hapus kategori"
+            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-[#111111]"
+            disabled={deleting}
+            onClick={onClose}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#111111] bg-[#161618] px-4 py-3">
+            <span
+              className="h-3.5 w-3.5 shrink-0 rounded-full border border-[#111111]"
+              style={{ backgroundColor: category.color }}
+            />
+            <span className="font-display text-base font-bold text-[#FAF8F4]">
+              {category.name}
+            </span>
+            {category.isDefault ? (
+              <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2.5 py-0.5 text-[11px] font-extrabold text-[#111111]">
+                Kategori bawaan
+              </span>
+            ) : null}
+          </div>
+
+          <p className="text-sm leading-relaxed text-[#D0CCDC]">
+            Transaksi dan jadwal berulang dengan kategori ini tetap aman
+            (berubah menjadi Tanpa kategori). Anggaran bulanan untuk kategori
+            ini ikut terhapus.
+          </p>
+
+          {error ? (
+            <div
+              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+              role="alert"
+            >
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              className="sticker-btn t-btn t-focus h-10 cursor-pointer rounded-full bg-[#2E2D38] px-4 text-xs font-bold text-[#FAF8F4]"
+              disabled={deleting}
+              onClick={onClose}
+              type="button"
+            >
+              Batal
+            </button>
+            <button
+              className="sticker-btn t-btn t-focus inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#E85D26] px-5 text-sm font-extrabold text-[#111111]"
+              data-testid="category-delete-confirm-btn"
+              disabled={deleting}
+              onClick={onConfirm}
+              type="button"
+            >
+              {deleting ? <Spinner size={14} /> : null}
+              <span>Hapus Kategori</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function WalletsContent() {
   const { user, activeCoupleSpace, refreshShellMeta } = useUangkuShell();
   const currentUserId = user?.id ?? "";
@@ -136,6 +258,13 @@ function WalletsContent() {
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [categoryToDelete, setCategoryToDelete] = useState<CategoryItem | null>(
+    null
+  );
+  const [deletingCategory, setDeletingCategory] = useState(false);
+  const [deleteCategoryError, setDeleteCategoryError] = useState<string | null>(
+    null
+  );
   const [exportOpen, setExportOpen] = useState(false);
   const [exportLoaded, setExportLoaded] = useState(false);
 
@@ -260,17 +389,27 @@ function WalletsContent() {
     }
   }
 
-  async function handleDeleteCategory(categoryId: string) {
+  async function handleConfirmDeleteCategory() {
+    if (!categoryToDelete || deletingCategory) {
+      return;
+    }
+    setDeleteCategoryError(null);
     setError(null);
+    setDeletingCategory(true);
     try {
-      await apiFetch(`/api/categories/${categoryId}`, { method: "DELETE" });
+      await apiFetch(`/api/categories/${categoryToDelete.id}`, {
+        method: "DELETE",
+      });
+      setCategoryToDelete(null);
       dispatchUangkuRefresh();
       await refreshShellMeta();
       await loadAll();
     } catch (err) {
-      setError(
+      setDeleteCategoryError(
         err instanceof Error ? err.message : "Gagal menghapus kategori."
       );
+    } finally {
+      setDeletingCategory(false);
     }
   }
 
@@ -409,7 +548,7 @@ function WalletsContent() {
                           <div className="flex shrink-0 items-center gap-1">
                             <button
                               aria-label={`Edit ${wallet.name}`}
-                              className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+                              className="sticker-btn t-btn flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
                               data-testid={`wallet-edit-btn-${wallet.id}`}
                               onClick={() => {
                                 setEditingWallet(wallet);
@@ -417,22 +556,16 @@ function WalletsContent() {
                               }}
                               type="button"
                             >
-                              <Pencil
-                                aria-hidden="true"
-                                className="h-3.5 w-3.5"
-                              />
+                              <Pencil aria-hidden="true" className="h-4 w-4" />
                             </button>
                             <button
                               aria-label={`Arsipkan ${wallet.name}`}
-                              className="sticker-btn t-btn flex h-8 w-8 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+                              className="sticker-btn t-btn flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
                               data-testid={`wallet-delete-btn-${wallet.id}`}
                               onClick={() => void handleDeleteWallet(wallet)}
                               type="button"
                             >
-                              <Trash2
-                                aria-hidden="true"
-                                className="h-3.5 w-3.5"
-                              />
+                              <Trash2 aria-hidden="true" className="h-4 w-4" />
                             </button>
                           </div>
                         ) : null}
@@ -637,7 +770,8 @@ function WalletsContent() {
               Kelola Kategori
             </h2>
             <p className="text-xs text-[#A8A4B3]">
-              Tambah atau hapus kategori kustom untuk pengeluaran dan pemasukan
+              Tambah atau hapus kategori pengeluaran dan pemasukan (termasuk
+              kategori bawaan)
             </p>
           </div>
 
@@ -667,7 +801,7 @@ function WalletsContent() {
         <div className="flex flex-wrap gap-2.5">
           {filteredCategories.map((cat) => (
             <div
-              className="sticker-card-sm inline-flex items-center gap-2 rounded-full bg-[#161618] py-1.5 pr-2.5 pl-3 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-card-sm inline-flex items-center gap-2 rounded-full bg-[#161618] py-1.5 pr-1.5 pl-3 text-xs font-bold text-[#FAF8F4]"
               key={cat.id}
             >
               <span
@@ -675,16 +809,18 @@ function WalletsContent() {
                 style={{ backgroundColor: cat.color }}
               />
               <span>{cat.name}</span>
-              {cat.isDefault ? null : (
-                <button
-                  aria-label={`Hapus kategori ${cat.name}`}
-                  className="ml-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
-                  onClick={() => void handleDeleteCategory(cat.id)}
-                  type="button"
-                >
-                  <Trash2 aria-hidden="true" className="h-3 w-3" />
-                </button>
-              )}
+              <button
+                aria-label={`Hapus kategori ${cat.name}`}
+                className="t-btn t-focus ml-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#111111] bg-[#E85D26] text-[#111111]"
+                data-testid={`category-delete-btn-${cat.id}`}
+                onClick={() => {
+                  setDeleteCategoryError(null);
+                  setCategoryToDelete(cat);
+                }}
+                type="button"
+              >
+                <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
         </div>
@@ -732,6 +868,19 @@ function WalletsContent() {
           void loadAll();
         }}
         open={catModalOpen}
+      />
+
+      <CategoryDeleteModal
+        category={categoryToDelete}
+        deleting={deletingCategory}
+        error={deleteCategoryError}
+        onClose={() => {
+          if (!deletingCategory) {
+            setCategoryToDelete(null);
+            setDeleteCategoryError(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmDeleteCategory()}
       />
 
       {exportLoaded ? (

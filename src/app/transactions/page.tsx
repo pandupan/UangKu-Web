@@ -596,127 +596,129 @@ function TransactionsContent() {
   }
 
   return (
-    <div className="t-page-enter space-y-6" data-testid="transactions-page">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
-            Arus Kas · Hutang & Piutang
-          </p>
-          <h1 className="font-display text-3xl font-bold text-[#FAF8F4] sm:text-4xl">
-            Riwayat Transaksi
-          </h1>
-        </div>
+    <>
+      <div className="t-page-enter space-y-6" data-testid="transactions-page">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-bold tracking-wider text-[#FFD54F] uppercase">
+              Arus Kas · Hutang & Piutang
+            </p>
+            <h1 className="font-display text-3xl font-bold text-[#FAF8F4] sm:text-4xl">
+              Riwayat Transaksi
+            </h1>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <MonthPicker allowAll month={month} onChange={setMonth} />
-          <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
-            data-testid="open-export-btn"
-            onClick={() => {
-              setExportLoaded(true);
-              setExportOpen(true);
-            }}
-            type="button"
-          >
-            <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span>Ekspor / Laporan</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <div className="sticker-card space-y-4 rounded-3xl bg-[#222226] p-5">
-        <div className="flex flex-wrap items-center gap-2">
-          {FILTER_PILLS.map((pill) => {
-            const active = activeFilter === pill.id;
-            return (
-              <button
-                aria-pressed={active}
-                className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
-                  active
-                    ? "bg-[#FFD54F] text-[#111111]"
-                    : "bg-[#161618] text-[#FAF8F4]"
-                }`}
-                data-testid={`filter-pill-${pill.id}`}
-                key={pill.id}
-                onClick={() => setActiveFilter(pill.id)}
-                type="button"
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-
-          {activeCoupleSpace ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <MonthPicker allowAll month={month} onChange={setMonth} />
             <button
-              aria-pressed={coupleOnly}
-              className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
-                coupleOnly
-                  ? "bg-[#A78BFA] text-[#111111]"
-                  : "bg-[#161618] text-[#D0CCDC]"
-              }`}
-              data-testid="filter-couple-only"
-              onClick={() => setCoupleOnly((prev) => !prev)}
+              className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-2 text-xs font-extrabold text-[#111111]"
+              data-testid="open-export-btn"
+              onClick={() => {
+                setExportLoaded(true);
+                setExportOpen(true);
+              }}
               type="button"
             >
-              Hanya Bersama
+              <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span>Ekspor / Laporan</span>
             </button>
-          ) : null}
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-6">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 shrink-0 -translate-y-1/2 text-[#524E5E]"
-            />
-            <input
-              aria-label="Cari transaksi"
-              className="t-focus w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-semibold text-[#111111] placeholder:text-[#787484] sm:text-sm"
-              data-testid="transactions-search-input"
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari deskripsi atau kontak..."
-              type="search"
-              value={search}
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <StickerSelect
-              id="transactions-wallet-filter"
-              onChange={setWalletFilter}
-              options={walletFilterOptions}
-              placeholder="Semua Dompet"
-              triggerTestId="transactions-wallet-filter"
-              value={walletFilter}
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <StickerSelect
-              id="transactions-category-filter"
-              onChange={setCategoryFilter}
-              options={categoryFilterOptions}
-              placeholder="Semua Kategori"
-              triggerTestId="transactions-category-filter"
-              value={categoryFilter}
-            />
           </div>
         </div>
-      </div>
 
-      {error ? (
-        <div
-          className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
-          role="alert"
-        >
-          {error}
+        {/* Filter & Search Bar */}
+        <div className="sticker-card space-y-4 rounded-3xl bg-[#222226] p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            {FILTER_PILLS.map((pill) => {
+              const active = activeFilter === pill.id;
+              return (
+                <button
+                  aria-pressed={active}
+                  className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                    active
+                      ? "bg-[#FFD54F] text-[#111111]"
+                      : "bg-[#161618] text-[#FAF8F4]"
+                  }`}
+                  data-testid={`filter-pill-${pill.id}`}
+                  key={pill.id}
+                  onClick={() => setActiveFilter(pill.id)}
+                  type="button"
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+
+            {activeCoupleSpace ? (
+              <button
+                aria-pressed={coupleOnly}
+                className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-extrabold ${
+                  coupleOnly
+                    ? "bg-[#A78BFA] text-[#111111]"
+                    : "bg-[#161618] text-[#D0CCDC]"
+                }`}
+                data-testid="filter-couple-only"
+                onClick={() => setCoupleOnly((prev) => !prev)}
+                type="button"
+              >
+                Hanya Bersama
+              </button>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <div className="relative md:col-span-6">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 shrink-0 -translate-y-1/2 text-[#524E5E]"
+              />
+              <input
+                aria-label="Cari transaksi"
+                className="t-focus w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] py-2.5 pr-3.5 pl-10 text-base font-semibold text-[#111111] placeholder:text-[#787484] sm:text-sm"
+                data-testid="transactions-search-input"
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari deskripsi atau kontak..."
+                type="search"
+                value={search}
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <StickerSelect
+                id="transactions-wallet-filter"
+                onChange={setWalletFilter}
+                options={walletFilterOptions}
+                placeholder="Semua Dompet"
+                triggerTestId="transactions-wallet-filter"
+                value={walletFilter}
+              />
+            </div>
+
+            <div className="md:col-span-3">
+              <StickerSelect
+                id="transactions-category-filter"
+                onChange={setCategoryFilter}
+                options={categoryFilterOptions}
+                placeholder="Semua Kategori"
+                triggerTestId="transactions-category-filter"
+                value={categoryFilter}
+              />
+            </div>
+          </div>
         </div>
-      ) : null}
 
-      <div className="sticker-card rounded-3xl bg-[#222226] p-5">
-        {renderTransactionBody()}
+        {error ? (
+          <div
+            className="sticker-card-sm rounded-2xl bg-[#E85D26] px-4 py-3 text-sm font-bold text-[#111111]"
+            role="alert"
+          >
+            {error}
+          </div>
+        ) : null}
+
+        <div className="sticker-card rounded-3xl bg-[#222226] p-5">
+          {renderTransactionBody()}
+        </div>
       </div>
 
       {exportLoaded ? (
@@ -742,7 +744,7 @@ function TransactionsContent() {
         onClose={() => setPreviewKey(null)}
         title="Lampiran Bukti Transaksi"
       />
-    </div>
+    </>
   );
 }
 

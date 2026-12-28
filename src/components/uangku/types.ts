@@ -285,6 +285,27 @@ export interface CoupleResponse {
   activeSpace: CoupleSpaceDetail | null;
 }
 
+export type VoiceWalletDraftType = "CASH" | "BANK" | "EWALLET" | "INVESTMENT";
+
+export interface VoiceWalletDraftItem {
+  balance: number;
+  color: string;
+  icon: string;
+  name: string;
+  reasoning?: string;
+  tempId: string;
+  type: VoiceWalletDraftType;
+}
+
+export interface VoiceCategoryDraftItem {
+  color: string;
+  icon: string;
+  kind: "EXPENSE" | "INCOME";
+  name: string;
+  reasoning?: string;
+  tempId: string;
+}
+
 export interface VoiceDraftItem {
   amount: number;
   categoryId: string | null;
@@ -294,6 +315,9 @@ export interface VoiceDraftItem {
   date: string;
   description: string;
   isCoupleShared: boolean;
+  newCategoryTempId?: string | null;
+  newTargetWalletTempId?: string | null;
+  newWalletTempId?: string | null;
   partnerShareAmount: number | null;
   partnerWalletId?: string | null;
   payerShareAmount: number | null;
@@ -314,11 +338,13 @@ export interface VoiceTranscribeResponse {
 }
 
 export interface VoiceCategorizeResponse {
+  categoryDrafts?: VoiceCategoryDraftItem[];
   drafts: VoiceDraftItem[];
   latencyMs: number;
   model: string;
   summary: string;
   transcript: string;
+  walletDrafts?: VoiceWalletDraftItem[];
 }
 
 export interface FileUploadResponse {

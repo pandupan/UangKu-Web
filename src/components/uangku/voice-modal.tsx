@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  ApiError,
   apiFetch,
   dispatchUangkuRefresh,
   getTodayDateInput,
@@ -22,11 +23,17 @@ import type {
   CreateTransactionInput,
   PartnerWalletBrief,
   VoiceCategorizeResponse,
+  VoiceCategoryDraftItem,
   VoiceDraftItem,
   VoiceTranscribeResponse,
+  VoiceWalletDraftItem,
   WalletItem,
 } from "./types";
 import { VoiceDraftCard } from "./voice-draft-card";
+import {
+  VoiceCategoryDraftCard,
+  VoiceWalletDraftCard,
+} from "./voice-setup-draft-cards";
 
 interface VoiceModalProps {
   activeCoupleSpace: {
@@ -46,6 +53,7 @@ interface VoiceModalProps {
 type ProcessingPhase = "idle" | "transcribing" | "categorizing";
 
 const EXAMPLE_PROMPTS = [
+  "Tambah dompet SeaBank saldo 500rb dan kategori Skincare",
   "Jajan berdua masing-masing 50rb pakai GoPay",
   "Beli kopi susu 25rb pakai Tunai dan Budi pinjam 50rb",
   "Gajian 5jt masuk BCA lalu bayar listrik 250rb",
@@ -111,18 +119,108 @@ function resolveDraftCoupleFields(
   };
 }
 
+interface CreatedSetupMaps {
+  categoryIdByKey: Map<string, string>;
+  categoryIdByTempId: Map<string, string>;
+  categoryKindByTempId: Map<string, "EXPENSE" | "INCOME">;
+  walletIdByName: Map<string, string>;
+  walletIdByTempId: Map<string, string>;
+}
+
+function createEmptySetupMaps(): CreatedSetupMaps {
+  return {
+    walletIdByTempId: new Map(),
+    walletIdByName: new Map(),
+    categoryIdByTempId: new Map(),
+    categoryKindByTempId: new Map(),
+    categoryIdByKey: new Map(),
+  };
+}
+
+function resolveDraftWalletId(
+  draft: VoiceDraftItem,
+  defaultWalletId: string | null,
+  setupMaps: CreatedSetupMaps
+): string | null {
+  if (draft.type === "DEBT") {
+    return null;
+  }
+  if (draft.newWalletTempId) {
+    const mapped = setupMaps.walletIdByTempId.get(draft.newWalletTempId);
+    if (mapped) {
+      return mapped;
+    }
+  }
+  if (draft.walletId) {
+    return draft.walletId;
+  }
+  if (draft.walletName) {
+    const byName = setupMaps.walletIdByName.get(
+      draft.walletName.trim().toLowerCase()
+    );
+    if (byName) {
+      return byName;
+    }
+  }
+  return defaultWalletId;
+}
+
+function resolveDraftTargetWalletId(
+  draft: VoiceDraftItem,
+  setupMaps: CreatedSetupMaps
+): string | null {
+  if (draft.type !== "TRANSFER") {
+    return null;
+  }
+  if (draft.newTargetWalletTempId) {
+    const mapped = setupMaps.walletIdByTempId.get(draft.newTargetWalletTempId);
+    if (mapped) {
+      return mapped;
+    }
+  }
+  return draft.targetWalletId;
+}
+
+function resolveDraftCategoryId(
+  draft: VoiceDraftItem,
+  setupMaps: CreatedSetupMaps
+): string | null {
+  if (draft.type !== "EXPENSE" && draft.type !== "INCOME") {
+    return null;
+  }
+  if (draft.newCategoryTempId) {
+    const mapped = setupMaps.categoryIdByTempId.get(draft.newCategoryTempId);
+    const createdKind = setupMaps.categoryKindByTempId.get(
+      draft.newCategoryTempId
+    );
+    if (mapped && createdKind === draft.type) {
+      return mapped;
+    }
+  }
+  if (draft.categoryId) {
+    return draft.categoryId;
+  }
+  if (draft.categoryName) {
+    const byKey = setupMaps.categoryIdByKey.get(
+      `${draft.type}:${draft.categoryName.trim().toLowerCase()}`
+    );
+    if (byKey) {
+      return byKey;
+    }
+  }
+  return null;
+}
+
 function mapSingleDraftToItem(
   draft: VoiceDraftItem,
   defaultWalletId: string | null,
-  activeCoupleSpace: VoiceModalProps["activeCoupleSpace"]
+  activeCoupleSpace: VoiceModalProps["activeCoupleSpace"],
+  setupMaps: CreatedSetupMaps
 ): CreateTransactionInput {
   const coupleFields = resolveDraftCoupleFields(draft, activeCoupleSpace);
-  const walletId =
-    draft.type === "DEBT" ? null : (draft.walletId ?? defaultWalletId);
-  const categoryId =
-    draft.type === "EXPENSE" || draft.type === "INCOME"
-      ? draft.categoryId
-      : null;
+  const walletId = resolveDraftWalletId(draft, defaultWalletId, setupMaps);
+  const targetWalletId = resolveDraftTargetWalletId(draft, setupMaps);
+  const categoryId = resolveDraftCategoryId(draft, setupMaps);
   const counterpartyName =
     draft.type === "DEBT" || draft.type === "RECEIVABLE"
       ? draft.counterpartyName
@@ -134,13 +232,133 @@ function mapSingleDraftToItem(
     description: draft.description.trim() || "Catatan Suara",
     date: draft.date || getTodayDateInput(),
     walletId,
-    targetWalletId: draft.type === "TRANSFER" ? draft.targetWalletId : null,
+    targetWalletId,
     categoryId,
     receiptKey: null,
     ...coupleFields,
     counterpartyName,
     counterpartyUserId: null,
   };
+}
+
+function patchDraftsWithCreatedRefs(
+  items: VoiceDraftItem[],
+  setupMaps: CreatedSetupMaps
+): VoiceDraftItem[] {
+  return items.map((draft) => {
+    const createdWalletId = draft.newWalletTempId
+      ? setupMaps.walletIdByTempId.get(draft.newWalletTempId)
+      : undefined;
+    const createdTargetId = draft.newTargetWalletTempId
+      ? setupMaps.walletIdByTempId.get(draft.newTargetWalletTempId)
+      : undefined;
+    const createdCategoryId =
+      draft.newCategoryTempId &&
+      setupMaps.categoryKindByTempId.get(draft.newCategoryTempId) === draft.type
+        ? setupMaps.categoryIdByTempId.get(draft.newCategoryTempId)
+        : undefined;
+
+    return {
+      ...draft,
+      walletId: createdWalletId ?? draft.walletId,
+      newWalletTempId: createdWalletId ? null : draft.newWalletTempId,
+      targetWalletId: createdTargetId ?? draft.targetWalletId,
+      newTargetWalletTempId: createdTargetId
+        ? null
+        : draft.newTargetWalletTempId,
+      categoryId: createdCategoryId ?? draft.categoryId,
+      newCategoryTempId: createdCategoryId ? null : draft.newCategoryTempId,
+    };
+  });
+}
+
+async function createOrMatchWalletDraft(
+  wd: VoiceWalletDraftItem
+): Promise<WalletItem> {
+  const cleanName = wd.name.trim();
+  try {
+    const created = await apiFetch<{ wallet: WalletItem }>("/api/wallets", {
+      method: "POST",
+      body: JSON.stringify({
+        name: cleanName,
+        type: wd.type,
+        balance: wd.balance,
+        icon: wd.icon.trim() || "wallet",
+        color: wd.color.trim() || "#FFD54F",
+      }),
+    });
+    return created.wallet;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      const existingRes = await apiFetch<{ wallets: WalletItem[] }>(
+        "/api/wallets"
+      );
+      const matched = existingRes.wallets.find(
+        (w) => w.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (matched) {
+        return matched;
+      }
+    }
+    throw err;
+  }
+}
+
+async function createOrMatchCategoryDraft(
+  cd: VoiceCategoryDraftItem
+): Promise<CategoryItem> {
+  const cleanName = cd.name.trim();
+  const fallbackColor = cd.kind === "INCOME" ? "#8AE8A8" : "#FFD54F";
+  try {
+    const created = await apiFetch<{ category: CategoryItem }>(
+      "/api/categories",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: cleanName,
+          kind: cd.kind,
+          icon: cd.icon.trim() || "tag",
+          color: cd.color.trim() || fallbackColor,
+        }),
+      }
+    );
+    return created.category;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      const existingRes = await apiFetch<{ categories: CategoryItem[] }>(
+        "/api/categories"
+      );
+      const matched = existingRes.categories.find(
+        (c) =>
+          c.kind === cd.kind &&
+          c.name.trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (matched) {
+        return matched;
+      }
+    }
+    throw err;
+  }
+}
+
+function validateSetupDrafts(
+  walletDrafts: readonly VoiceWalletDraftItem[],
+  categoryDrafts: readonly VoiceCategoryDraftItem[]
+): string | null {
+  for (const wd of walletDrafts) {
+    if (!wd.name.trim()) {
+      return "Pastikan setiap dompet baru memiliki nama.";
+    }
+    if (!Number.isSafeInteger(wd.balance) || wd.balance < 0) {
+      return `Saldo awal dompet "${wd.name.trim()}" tidak boleh negatif.`;
+    }
+  }
+  for (const cd of categoryDrafts) {
+    if (!cd.name.trim()) {
+      return "Pastikan setiap kategori baru memiliki nama.";
+    }
+  }
+  return null;
 }
 
 function VoiceRecordPanel({
@@ -200,7 +418,8 @@ function VoiceRecordPanel({
           </div>
         ) : (
           <p className="text-xs font-medium text-[#D8D3E8]">
-            Bisa sebut beberapa transaksi sekaligus dalam satu kalimat.
+            Bisa catat transaksi, tambah dompet, atau buat kategori baru
+            sekaligus.
           </p>
         )}
       </div>
@@ -226,6 +445,258 @@ function validateDraftItems(
   return null;
 }
 
+function rethrowBatchError(error: unknown, fallbackMessage: string): never {
+  throw error instanceof Error ? error : new Error(fallbackMessage);
+}
+
+async function createWalletDraftsBatch(
+  walletDrafts: readonly VoiceWalletDraftItem[],
+  setupMaps: CreatedSetupMaps,
+  remainingWallets: Set<string>
+): Promise<boolean> {
+  if (walletDrafts.length === 0) {
+    return false;
+  }
+  const results = await Promise.allSettled(
+    walletDrafts.map((wd) => createOrMatchWalletDraft(wd))
+  );
+  let createdAny = false;
+  let firstError: unknown = null;
+
+  for (const [idx, result] of results.entries()) {
+    const wd = walletDrafts[idx];
+    if (result.status === "fulfilled" && wd) {
+      setupMaps.walletIdByTempId.set(wd.tempId, result.value.id);
+      setupMaps.walletIdByName.set(
+        wd.name.trim().toLowerCase(),
+        result.value.id
+      );
+      remainingWallets.delete(wd.tempId);
+      createdAny = true;
+    } else if (result.status === "rejected" && firstError === null) {
+      firstError = result.reason;
+    }
+  }
+  if (firstError !== null) {
+    rethrowBatchError(firstError, "Gagal membuat dompet baru.");
+  }
+  return createdAny;
+}
+
+async function createCategoryDraftsBatch(
+  categoryDrafts: readonly VoiceCategoryDraftItem[],
+  setupMaps: CreatedSetupMaps,
+  remainingCategories: Set<string>
+): Promise<boolean> {
+  if (categoryDrafts.length === 0) {
+    return false;
+  }
+  const results = await Promise.allSettled(
+    categoryDrafts.map((cd) => createOrMatchCategoryDraft(cd))
+  );
+  let createdAny = false;
+  let firstError: unknown = null;
+
+  for (const [idx, result] of results.entries()) {
+    const cd = categoryDrafts[idx];
+    if (result.status === "fulfilled" && cd) {
+      setupMaps.categoryIdByTempId.set(cd.tempId, result.value.id);
+      setupMaps.categoryKindByTempId.set(cd.tempId, cd.kind);
+      setupMaps.categoryIdByKey.set(
+        `${cd.kind}:${cd.name.trim().toLowerCase()}`,
+        result.value.id
+      );
+      remainingCategories.delete(cd.tempId);
+      createdAny = true;
+    } else if (result.status === "rejected" && firstError === null) {
+      firstError = result.reason;
+    }
+  }
+  if (firstError !== null) {
+    rethrowBatchError(firstError, "Gagal membuat kategori baru.");
+  }
+  return createdAny;
+}
+
+async function createSetupDraftsInParallel(
+  walletDrafts: readonly VoiceWalletDraftItem[],
+  categoryDrafts: readonly VoiceCategoryDraftItem[],
+  setupMaps: CreatedSetupMaps,
+  remainingWallets: Set<string>,
+  remainingCategories: Set<string>
+): Promise<boolean> {
+  const createdWallets = await createWalletDraftsBatch(
+    walletDrafts,
+    setupMaps,
+    remainingWallets
+  );
+  const createdCategories = await createCategoryDraftsBatch(
+    categoryDrafts,
+    setupMaps,
+    remainingCategories
+  );
+  return createdWallets || createdCategories;
+}
+
+interface VoiceApprovalSectionProps {
+  activeCoupleSpace: VoiceModalProps["activeCoupleSpace"];
+  categories: readonly CategoryItem[];
+  categoryDrafts: readonly VoiceCategoryDraftItem[];
+  drafts: readonly VoiceDraftItem[];
+  onChangeCategoryDraft: (updated: VoiceCategoryDraftItem) => void;
+  onChangeDraft: (updated: VoiceDraftItem) => void;
+  onChangeWalletDraft: (updated: VoiceWalletDraftItem) => void;
+  onRemoveCategoryDraft: (tempId: string) => void;
+  onRemoveDraft: (tempId: string) => void;
+  onRemoveWalletDraft: (tempId: string) => void;
+  summaryText: string;
+  walletDrafts: readonly VoiceWalletDraftItem[];
+  wallets: readonly WalletItem[];
+}
+
+function VoiceApprovalSection({
+  activeCoupleSpace,
+  categories,
+  categoryDrafts,
+  drafts,
+  onChangeCategoryDraft,
+  onChangeDraft,
+  onChangeWalletDraft,
+  onRemoveCategoryDraft,
+  onRemoveDraft,
+  onRemoveWalletDraft,
+  summaryText,
+  walletDrafts,
+  wallets,
+}: VoiceApprovalSectionProps) {
+  const totalDraftCount =
+    walletDrafts.length + categoryDrafts.length + drafts.length;
+
+  return (
+    <div className="space-y-4" data-testid="voice-approval-section">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
+            Cek Draf Catatan
+          </h3>
+          {summaryText ? (
+            <p className="text-xs text-[#C8C3D6]">{summaryText}</p>
+          ) : null}
+        </div>
+        {totalDraftCount > 0 ? (
+          <span className="shrink-0 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-0.5 text-xs font-extrabold whitespace-nowrap text-[#111111]">
+            {totalDraftCount} draf siap dicek
+          </span>
+        ) : null}
+      </div>
+
+      {totalDraftCount === 0 ? (
+        <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
+          <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#FFD54F]">
+            <Mic aria-hidden="true" className="h-5 w-5" />
+          </div>
+          <p className="font-display text-base font-bold text-[#FAF8F4]">
+            Belum ada draf catatan
+          </p>
+          <p className="mx-auto mt-1 max-w-md text-xs text-[#A8A4B3]">
+            Rekam suara atau ketik transaksi, dompet baru, atau kategori baru di
+            atas, lalu tekan Buat Draf Catatan. Kamu masih bisa mengubah semua
+            rincian sebelum disimpan.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {walletDrafts.length > 0 ? (
+            <div
+              className="space-y-3"
+              data-testid="voice-wallet-drafts-section"
+            >
+              <div className="flex items-center gap-2">
+                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                  Dompet Baru
+                </h4>
+                <span className="rounded-full border border-[#111111] bg-[#8AE8A8] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                  {walletDrafts.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {walletDrafts.map((wd, idx) => (
+                  <VoiceWalletDraftCard
+                    draft={wd}
+                    index={idx}
+                    key={wd.tempId}
+                    onChange={onChangeWalletDraft}
+                    onRemove={onRemoveWalletDraft}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {categoryDrafts.length > 0 ? (
+            <div
+              className="space-y-3"
+              data-testid="voice-category-drafts-section"
+            >
+              <div className="flex items-center gap-2">
+                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                  Kategori Baru
+                </h4>
+                <span className="rounded-full border border-[#111111] bg-[#C4B5FD] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                  {categoryDrafts.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {categoryDrafts.map((cd, idx) => (
+                  <VoiceCategoryDraftCard
+                    draft={cd}
+                    index={idx}
+                    key={cd.tempId}
+                    onChange={onChangeCategoryDraft}
+                    onRemove={onRemoveCategoryDraft}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {drafts.length > 0 ? (
+            <div
+              className="space-y-3"
+              data-testid="voice-transaction-drafts-section"
+            >
+              <div className="flex items-center gap-2">
+                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                  Transaksi
+                </h4>
+                <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                  {drafts.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {drafts.map((draft, idx) => (
+                  <VoiceDraftCard
+                    activeCoupleSpace={activeCoupleSpace}
+                    categories={categories}
+                    draft={draft}
+                    index={idx}
+                    key={draft.tempId}
+                    onChange={onChangeDraft}
+                    onRemove={onRemoveDraft}
+                    pendingCategories={categoryDrafts}
+                    pendingWallets={walletDrafts}
+                    wallets={wallets}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function VoiceModal({
   open,
   wallets,
@@ -239,6 +710,10 @@ export function VoiceModal({
   const [phase, setPhase] = useState<ProcessingPhase>("idle");
   const [transcript, setTranscript] = useState("");
   const [summaryText, setSummaryText] = useState("");
+  const [walletDrafts, setWalletDrafts] = useState<VoiceWalletDraftItem[]>([]);
+  const [categoryDrafts, setCategoryDrafts] = useState<
+    VoiceCategoryDraftItem[]
+  >([]);
   const [drafts, setDrafts] = useState<VoiceDraftItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -307,6 +782,8 @@ export function VoiceModal({
         }
       );
 
+      setWalletDrafts(data.walletDrafts ?? []);
+      setCategoryDrafts(data.categoryDrafts ?? []);
       setDrafts(data.drafts);
       setSummaryText(data.summary);
     } catch (err) {
@@ -411,34 +888,84 @@ export function VoiceModal({
   }
 
   async function handleSaveAllDrafts() {
-    if (drafts.length === 0) {
+    const totalCount =
+      walletDrafts.length + categoryDrafts.length + drafts.length;
+    if (totalCount === 0) {
       return;
     }
     setGlobalError(null);
-    const defaultWalletId = wallets.find((w) => !w.isArchived)?.id ?? null;
-    const items = drafts.map((draft) =>
-      mapSingleDraftToItem(draft, defaultWalletId, activeCoupleSpace)
-    );
 
-    const validationError = validateDraftItems(items);
-    if (validationError) {
-      setGlobalError(validationError);
+    const setupError = validateSetupDrafts(walletDrafts, categoryDrafts);
+    if (setupError) {
+      setGlobalError(setupError);
+      return;
+    }
+
+    const defaultWalletId = wallets.find((w) => !w.isArchived)?.id ?? null;
+    const emptyMaps = createEmptySetupMaps();
+    const preflightItems = drafts.map((draft) =>
+      mapSingleDraftToItem(draft, defaultWalletId, activeCoupleSpace, emptyMaps)
+    );
+    const txValidationError = validateDraftItems(preflightItems);
+    if (txValidationError) {
+      setGlobalError(txValidationError);
       return;
     }
 
     setSaving(true);
+    const setupMaps = createEmptySetupMaps();
+    const remainingWallets = new Set(walletDrafts.map((wd) => wd.tempId));
+    const remainingCategories = new Set(categoryDrafts.map((cd) => cd.tempId));
+    let createdAnySetup = false;
+
     try {
-      await apiFetch("/api/transactions", {
-        method: "POST",
-        body: JSON.stringify({ items }),
-      });
+      createdAnySetup = await createSetupDraftsInParallel(
+        walletDrafts,
+        categoryDrafts,
+        setupMaps,
+        remainingWallets,
+        remainingCategories
+      );
+
+      if (drafts.length > 0) {
+        const items = drafts.map((draft) =>
+          mapSingleDraftToItem(
+            draft,
+            defaultWalletId,
+            activeCoupleSpace,
+            setupMaps
+          )
+        );
+        await apiFetch("/api/transactions", {
+          method: "POST",
+          body: JSON.stringify({ items }),
+        });
+      }
+
       dispatchUangkuRefresh();
+      setWalletDrafts([]);
+      setCategoryDrafts([]);
       setDrafts([]);
       setTranscript("");
       setSummaryText("");
       onSaved?.();
       onClose();
     } catch (err) {
+      const didCreate =
+        createdAnySetup ||
+        remainingWallets.size < walletDrafts.length ||
+        remainingCategories.size < categoryDrafts.length;
+      if (didCreate) {
+        setWalletDrafts((prev) =>
+          prev.filter((wd) => remainingWallets.has(wd.tempId))
+        );
+        setCategoryDrafts((prev) =>
+          prev.filter((cd) => remainingCategories.has(cd.tempId))
+        );
+        setDrafts((prev) => patchDraftsWithCreatedRefs(prev, setupMaps));
+        dispatchUangkuRefresh();
+        onSaved?.();
+      }
       setGlobalError(
         err instanceof Error
           ? err.message
@@ -449,11 +976,39 @@ export function VoiceModal({
     }
   }
 
+  function handleRemoveWalletDraft(tempId: string) {
+    setWalletDrafts((prev) => prev.filter((item) => item.tempId !== tempId));
+    setDrafts((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        newWalletTempId:
+          draft.newWalletTempId === tempId ? null : draft.newWalletTempId,
+        newTargetWalletTempId:
+          draft.newTargetWalletTempId === tempId
+            ? null
+            : draft.newTargetWalletTempId,
+      }))
+    );
+  }
+
+  function handleRemoveCategoryDraft(tempId: string) {
+    setCategoryDrafts((prev) => prev.filter((item) => item.tempId !== tempId));
+    setDrafts((prev) =>
+      prev.map((draft) => ({
+        ...draft,
+        newCategoryTempId:
+          draft.newCategoryTempId === tempId ? null : draft.newCategoryTempId,
+      }))
+    );
+  }
+
   if (!open) {
     return null;
   }
 
   const isProcessing = phase !== "idle";
+  const totalDraftCount =
+    walletDrafts.length + categoryDrafts.length + drafts.length;
 
   return (
     <div
@@ -538,7 +1093,7 @@ export function VoiceModal({
               data-testid="voice-transcript-input"
               id="voice-transcript-textarea"
               onChange={(e) => setTranscript(e.target.value)}
-              placeholder="Misal: Jajan berdua masing-masing 50rb pakai GoPay, atau beli kopi susu 25rb"
+              placeholder="Misal: Tambah dompet SeaBank saldo 500rb, atau beli kopi susu 25rb"
               ref={transcriptInputRef}
               rows={3}
               value={transcript}
@@ -608,71 +1163,50 @@ export function VoiceModal({
             </div>
           ) : null}
 
-          {/* Confirmation Cards Section */}
-          <div className="space-y-3" data-testid="voice-approval-section">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
-                  Cek Draf Catatan
-                </h3>
-                {summaryText ? (
-                  <p className="text-xs text-[#C8C3D6]">{summaryText}</p>
-                ) : null}
-              </div>
-              {drafts.length > 0 ? (
-                <span className="rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
-                  {drafts.length} draf siap dicek
-                </span>
-              ) : null}
-            </div>
-
-            {drafts.length === 0 ? (
-              <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
-                <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#FFD54F]">
-                  <Mic aria-hidden="true" className="h-5 w-5" />
-                </div>
-                <p className="font-display text-base font-bold text-[#FAF8F4]">
-                  Belum ada draf catatan
-                </p>
-                <p className="mx-auto mt-1 max-w-md text-xs text-[#A8A4B3]">
-                  Rekam suara atau ketik transaksi kamu di atas, lalu tekan Buat
-                  Draf Catatan. Kamu masih bisa mengubah semua rincian sebelum
-                  disimpan.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {drafts.map((draft, idx) => (
-                  <VoiceDraftCard
-                    activeCoupleSpace={activeCoupleSpace}
-                    categories={categories}
-                    draft={draft}
-                    index={idx}
-                    key={draft.tempId}
-                    onChange={(updated) => {
-                      setDrafts((prev) =>
-                        prev.map((item) =>
-                          item.tempId === updated.tempId ? updated : item
-                        )
-                      );
-                    }}
-                    onRemove={(tempId) => {
-                      setDrafts((prev) =>
-                        prev.filter((item) => item.tempId !== tempId)
-                      );
-                    }}
-                    wallets={wallets}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          <VoiceApprovalSection
+            activeCoupleSpace={activeCoupleSpace}
+            categories={categories}
+            categoryDrafts={categoryDrafts}
+            drafts={drafts}
+            onChangeCategoryDraft={(updated) => {
+              setCategoryDrafts((prev) =>
+                prev.map((item) =>
+                  item.tempId === updated.tempId ? updated : item
+                )
+              );
+            }}
+            onChangeDraft={(updated) => {
+              setDrafts((prev) =>
+                prev.map((item) =>
+                  item.tempId === updated.tempId ? updated : item
+                )
+              );
+            }}
+            onChangeWalletDraft={(updated) => {
+              setWalletDrafts((prev) =>
+                prev.map((item) =>
+                  item.tempId === updated.tempId ? updated : item
+                )
+              );
+            }}
+            onRemoveCategoryDraft={handleRemoveCategoryDraft}
+            onRemoveDraft={(tempId) => {
+              setDrafts((prev) =>
+                prev.filter((item) => item.tempId !== tempId)
+              );
+            }}
+            onRemoveWalletDraft={handleRemoveWalletDraft}
+            summaryText={summaryText}
+            walletDrafts={walletDrafts}
+            wallets={wallets}
+          />
         </div>
 
         {/* Sticky Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] border-[#111111] bg-[#161618] px-5 py-3.5">
           <p className="text-xs font-semibold text-[#FFD54F]">
-            Saldo dompet belum berubah sebelum kamu tekan Simpan Semua.
+            Saldo dan daftar dompet belum berubah sebelum kamu tekan Simpan
+            Semua.
           </p>
           <div className="flex items-center gap-2.5">
             <button
@@ -686,7 +1220,7 @@ export function VoiceModal({
             <button
               className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
               data-testid="voice-save-all-btn"
-              disabled={saving || drafts.length === 0 || isProcessing}
+              disabled={saving || totalDraftCount === 0 || isProcessing}
               onClick={() => void handleSaveAllDrafts()}
               type="button"
             >
@@ -696,8 +1230,8 @@ export function VoiceModal({
                 <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
               )}
               <span>
-                {drafts.length > 0
-                  ? `Simpan Semua (${drafts.length})`
+                {totalDraftCount > 0
+                  ? `Simpan Semua (${totalDraftCount})`
                   : "Simpan Semua"}
               </span>
             </button>

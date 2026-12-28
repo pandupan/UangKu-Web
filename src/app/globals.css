@@ -1009,7 +1009,7 @@ body {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -1028,7 +1028,7 @@ body {
   }
 
   .t-page-enter {
-    animation: t-page-enter var(--duration-fast) var(--ease-out) both;
+    animation: t-page-enter var(--duration-fast) var(--ease-out) backwards;
   }
 }
 

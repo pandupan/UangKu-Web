@@ -13,10 +13,15 @@ import type {
   CategoryItem,
   PartnerWalletBrief,
   SplitModeValue,
+  VoiceCategoryDraftItem,
   VoiceDraftItem,
+  VoiceWalletDraftItem,
   WalletItem,
 } from "./types";
 import { WalletIcon } from "./wallet-icons";
+
+const PENDING_WALLET_PREFIX = "__new_wallet__:";
+const PENDING_CATEGORY_PREFIX = "__new_category__:";
 
 type CoupleShareUiMode = "NONE" | "EACH_PAYS" | "TALANGI";
 
@@ -343,16 +348,24 @@ function DraftConditionalFields({
   index,
   walletOptions,
   categoryOptions,
-  firstWalletId,
-  firstCategoryId,
+  selectedWalletValue,
+  selectedTargetWalletValue,
+  selectedCategoryValue,
+  onWalletSelect,
+  onTargetWalletSelect,
+  onCategorySelect,
   onChange,
 }: {
   categoryOptions: StickerSelectOption[];
   draft: VoiceDraftItem;
-  firstCategoryId: string;
-  firstWalletId: string;
   index: number;
+  onCategorySelect: (value: string) => void;
   onChange: (updated: VoiceDraftItem) => void;
+  onTargetWalletSelect: (value: string) => void;
+  onWalletSelect: (value: string) => void;
+  selectedCategoryValue: string;
+  selectedTargetWalletValue: string;
+  selectedWalletValue: string;
   walletOptions: StickerSelectOption[];
 }) {
   return (
@@ -367,11 +380,11 @@ function DraftConditionalFields({
           </label>
           <StickerSelect
             id={`draft-wallet-${draft.tempId}`}
-            onChange={(val) => onChange({ ...draft, walletId: val || null })}
+            onChange={onWalletSelect}
             options={walletOptions}
             placeholder="Pilih dompet"
             triggerTestId={`voice-draft-wallet-${index}`}
-            value={draft.walletId ?? firstWalletId}
+            value={selectedWalletValue}
           />
         </div>
       )}
@@ -386,13 +399,11 @@ function DraftConditionalFields({
           </label>
           <StickerSelect
             id={`draft-target-${draft.tempId}`}
-            onChange={(val) =>
-              onChange({ ...draft, targetWalletId: val || null })
-            }
+            onChange={onTargetWalletSelect}
             options={walletOptions}
             placeholder="Pilih dompet tujuan"
             triggerTestId={`voice-draft-target-wallet-${index}`}
-            value={draft.targetWalletId ?? ""}
+            value={selectedTargetWalletValue}
           />
         </div>
       ) : null}
@@ -407,11 +418,11 @@ function DraftConditionalFields({
           </label>
           <StickerSelect
             id={`draft-cat-${draft.tempId}`}
-            onChange={(val) => onChange({ ...draft, categoryId: val || null })}
+            onChange={onCategorySelect}
             options={categoryOptions}
             placeholder="Pilih kategori"
             triggerTestId={`voice-draft-category-${index}`}
-            value={draft.categoryId ?? firstCategoryId}
+            value={selectedCategoryValue}
           />
         </div>
       ) : null}
@@ -453,7 +464,123 @@ interface VoiceDraftCardProps {
   index: number;
   onChange: (updated: VoiceDraftItem) => void;
   onRemove: (tempId: string) => void;
+  pendingCategories?: readonly VoiceCategoryDraftItem[];
+  pendingWallets?: readonly VoiceWalletDraftItem[];
   wallets: readonly WalletItem[];
+}
+
+function DraftPendingBadges({
+  draft,
+  index,
+  matchedPendingCategory,
+  matchedPendingTargetWallet,
+  matchedPendingWallet,
+}: {
+  draft: VoiceDraftItem;
+  index: number;
+  matchedPendingCategory: VoiceCategoryDraftItem | null;
+  matchedPendingTargetWallet: VoiceWalletDraftItem | null;
+  matchedPendingWallet: VoiceWalletDraftItem | null;
+}) {
+  const showWalletBadge =
+    draft.type !== "DEBT" && matchedPendingWallet !== null;
+  const showTargetBadge =
+    draft.type === "TRANSFER" && matchedPendingTargetWallet !== null;
+  const showCategoryBadge =
+    (draft.type === "EXPENSE" || draft.type === "INCOME") &&
+    matchedPendingCategory !== null;
+
+  return (
+    <>
+      {showWalletBadge ? (
+        <span
+          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          data-testid={`voice-draft-new-wallet-badge-${index}`}
+        >
+          Dompet baru: {matchedPendingWallet.name.trim() || "Dompet Baru"}
+        </span>
+      ) : null}
+      {showTargetBadge ? (
+        <span
+          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          data-testid={`voice-draft-new-target-wallet-badge-${index}`}
+        >
+          Tujuan baru: {matchedPendingTargetWallet.name.trim() || "Dompet Baru"}
+        </span>
+      ) : null}
+      {showCategoryBadge ? (
+        <span
+          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#C4B5FD] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          data-testid={`voice-draft-new-category-badge-${index}`}
+        >
+          Kategori baru: {matchedPendingCategory.name.trim() || "Kategori Baru"}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function buildNextTypeCategoryFields(
+  draft: VoiceDraftItem,
+  nextType: TransactionTypeValue,
+  categories: readonly CategoryItem[],
+  pendingCategories: readonly VoiceCategoryDraftItem[]
+): { categoryId: string | null; newCategoryTempId: string | null } {
+  if (nextType !== "EXPENSE" && nextType !== "INCOME") {
+    return { categoryId: null, newCategoryTempId: null };
+  }
+  const nextKind = nextType === "INCOME" ? "INCOME" : "EXPENSE";
+  const hasMatchingPending = Boolean(
+    draft.newCategoryTempId &&
+      pendingCategories.some(
+        (pc) => pc.tempId === draft.newCategoryTempId && pc.kind === nextKind
+      )
+  );
+  if (hasMatchingPending) {
+    return {
+      categoryId: null,
+      newCategoryTempId: draft.newCategoryTempId ?? null,
+    };
+  }
+  const nextCats = categories.filter((c) => c.kind === nextKind);
+  return { categoryId: nextCats[0]?.id ?? null, newCategoryTempId: null };
+}
+
+function buildDraftForTypeChange(
+  draft: VoiceDraftItem,
+  nextType: TransactionTypeValue,
+  usableWallets: readonly WalletItem[],
+  categories: readonly CategoryItem[],
+  pendingCategories: readonly VoiceCategoryDraftItem[]
+): VoiceDraftItem {
+  const categoryFields = buildNextTypeCategoryFields(
+    draft,
+    nextType,
+    categories,
+    pendingCategories
+  );
+  const fallbackTarget =
+    usableWallets.find((w) => w.id !== draft.walletId)?.id ?? null;
+  const isExpense = nextType === "EXPENSE";
+
+  return {
+    ...draft,
+    type: nextType,
+    ...categoryFields,
+    walletId:
+      nextType === "DEBT"
+        ? null
+        : (draft.walletId ?? usableWallets[0]?.id ?? null),
+    newWalletTempId:
+      nextType === "DEBT" ? null : (draft.newWalletTempId ?? null),
+    targetWalletId:
+      nextType === "TRANSFER" ? (draft.targetWalletId ?? fallbackTarget) : null,
+    newTargetWalletTempId:
+      nextType === "TRANSFER" ? (draft.newTargetWalletTempId ?? null) : null,
+    splitMode: isExpense ? draft.splitMode : "NONE",
+    isCoupleShared: isExpense ? draft.isCoupleShared : false,
+    partnerWalletId: isExpense ? draft.partnerWalletId : null,
+  };
 }
 
 export function VoiceDraftCard({
@@ -461,42 +588,103 @@ export function VoiceDraftCard({
   index,
   wallets,
   categories,
+  pendingWallets = [],
+  pendingCategories = [],
   activeCoupleSpace,
   onChange,
   onRemove,
 }: VoiceDraftCardProps) {
+  const targetCategoryKind = draft.type === "INCOME" ? "INCOME" : "EXPENSE";
+
   const usableWallets = useMemo(
     () => wallets.filter((w) => !w.isArchived),
     [wallets]
   );
   const matchingCategories = useMemo(
+    () => categories.filter((c) => c.kind === targetCategoryKind),
+    [categories, targetCategoryKind]
+  );
+  const matchingPendingCategories = useMemo(
+    () => pendingCategories.filter((c) => c.kind === targetCategoryKind),
+    [pendingCategories, targetCategoryKind]
+  );
+
+  const matchedPendingWallet = useMemo(
     () =>
-      categories.filter(
-        (c) => c.kind === (draft.type === "INCOME" ? "INCOME" : "EXPENSE")
-      ),
-    [categories, draft.type]
+      draft.newWalletTempId
+        ? (pendingWallets.find((pw) => pw.tempId === draft.newWalletTempId) ??
+          null)
+        : null,
+    [draft.newWalletTempId, pendingWallets]
+  );
+
+  const matchedPendingTargetWallet = useMemo(
+    () =>
+      draft.newTargetWalletTempId
+        ? (pendingWallets.find(
+            (pw) => pw.tempId === draft.newTargetWalletTempId
+          ) ?? null)
+        : null,
+    [draft.newTargetWalletTempId, pendingWallets]
+  );
+
+  const matchedPendingCategory = useMemo(
+    () =>
+      draft.newCategoryTempId
+        ? (matchingPendingCategories.find(
+            (pc) => pc.tempId === draft.newCategoryTempId
+          ) ?? null)
+        : null,
+    [draft.newCategoryTempId, matchingPendingCategories]
   );
 
   const walletOptions = useMemo<StickerSelectOption[]>(
-    () =>
-      usableWallets.map((w) => ({
+    () => [
+      ...pendingWallets.map((pw) => ({
+        value: `${PENDING_WALLET_PREFIX}${pw.tempId}`,
+        label: pw.name.trim() || "Dompet Baru",
+        subtitle: formatIDR(pw.balance),
+        badge: "Baru",
+        icon: <WalletIcon icon={pw.icon} size="xs" type={pw.type} />,
+      })),
+      ...usableWallets.map((w) => ({
         value: w.id,
         label: w.name,
         subtitle: formatIDR(w.balance),
         icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
       })),
-    [usableWallets]
+    ],
+    [pendingWallets, usableWallets]
   );
 
   const categoryOptions = useMemo<StickerSelectOption[]>(
-    () =>
-      matchingCategories.map((c) => ({
+    () => [
+      ...matchingPendingCategories.map((pc) => ({
+        value: `${PENDING_CATEGORY_PREFIX}${pc.tempId}`,
+        label: pc.name.trim() || "Kategori Baru",
+        badge: "Baru",
+        colorDot: pc.color,
+      })),
+      ...matchingCategories.map((c) => ({
         value: c.id,
         label: c.name,
         colorDot: c.color,
       })),
-    [matchingCategories]
+    ],
+    [matchingPendingCategories, matchingCategories]
   );
+
+  const selectedWalletValue = matchedPendingWallet
+    ? `${PENDING_WALLET_PREFIX}${matchedPendingWallet.tempId}`
+    : (draft.walletId ?? usableWallets[0]?.id ?? "");
+
+  const selectedTargetWalletValue = matchedPendingTargetWallet
+    ? `${PENDING_WALLET_PREFIX}${matchedPendingTargetWallet.tempId}`
+    : (draft.targetWalletId ?? "");
+
+  const selectedCategoryValue = matchedPendingCategory
+    ? `${PENDING_CATEGORY_PREFIX}${matchedPendingCategory.tempId}`
+    : (draft.categoryId ?? matchingCategories[0]?.id ?? "");
 
   const canSplit =
     draft.type === "EXPENSE" && Boolean(activeCoupleSpace?.partnerId);
@@ -504,32 +692,73 @@ export function VoiceDraftCard({
   const isPatungan =
     canSplit && (draft.splitMode === "EQUAL" || draft.splitMode === "CUSTOM");
 
-  function handleTypeChange(nextType: TransactionTypeValue) {
-    const nextCats = categories.filter(
-      (c) => c.kind === (nextType === "INCOME" ? "INCOME" : "EXPENSE")
-    );
-    const fallbackTarget =
-      usableWallets.find((w) => w.id !== draft.walletId)?.id ?? null;
-
+  function handleWalletSelect(val: string) {
+    if (val.startsWith(PENDING_WALLET_PREFIX)) {
+      const tempId = val.slice(PENDING_WALLET_PREFIX.length);
+      const pending = pendingWallets.find((pw) => pw.tempId === tempId);
+      onChange({
+        ...draft,
+        walletId: null,
+        walletName: pending?.name ?? draft.walletName,
+        newWalletTempId: tempId,
+      });
+      return;
+    }
     onChange({
       ...draft,
-      type: nextType,
-      categoryId:
-        nextType === "EXPENSE" || nextType === "INCOME"
-          ? (nextCats[0]?.id ?? null)
-          : null,
-      walletId:
-        nextType === "DEBT"
-          ? null
-          : (draft.walletId ?? usableWallets[0]?.id ?? null),
-      targetWalletId:
-        nextType === "TRANSFER"
-          ? (draft.targetWalletId ?? fallbackTarget)
-          : null,
-      splitMode: nextType === "EXPENSE" ? draft.splitMode : "NONE",
-      isCoupleShared: nextType === "EXPENSE" ? draft.isCoupleShared : false,
-      partnerWalletId: nextType === "EXPENSE" ? draft.partnerWalletId : null,
+      walletId: val || null,
+      newWalletTempId: null,
     });
+  }
+
+  function handleTargetWalletSelect(val: string) {
+    if (val.startsWith(PENDING_WALLET_PREFIX)) {
+      const tempId = val.slice(PENDING_WALLET_PREFIX.length);
+      onChange({
+        ...draft,
+        targetWalletId: null,
+        newTargetWalletTempId: tempId,
+      });
+      return;
+    }
+    onChange({
+      ...draft,
+      targetWalletId: val || null,
+      newTargetWalletTempId: null,
+    });
+  }
+
+  function handleCategorySelect(val: string) {
+    if (val.startsWith(PENDING_CATEGORY_PREFIX)) {
+      const tempId = val.slice(PENDING_CATEGORY_PREFIX.length);
+      const pending = matchingPendingCategories.find(
+        (pc) => pc.tempId === tempId
+      );
+      onChange({
+        ...draft,
+        categoryId: null,
+        categoryName: pending?.name ?? draft.categoryName,
+        newCategoryTempId: tempId,
+      });
+      return;
+    }
+    onChange({
+      ...draft,
+      categoryId: val || null,
+      newCategoryTempId: null,
+    });
+  }
+
+  function handleTypeChange(nextType: TransactionTypeValue) {
+    onChange(
+      buildDraftForTypeChange(
+        draft,
+        nextType,
+        usableWallets,
+        categories,
+        pendingCategories
+      )
+    );
   }
 
   function handleAmountChange(raw: string) {
@@ -566,6 +795,13 @@ export function VoiceDraftCard({
               Bayar Masing-Masing
             </span>
           ) : null}
+          <DraftPendingBadges
+            draft={draft}
+            index={index}
+            matchedPendingCategory={matchedPendingCategory}
+            matchedPendingTargetWallet={matchedPendingTargetWallet}
+            matchedPendingWallet={matchedPendingWallet}
+          />
         </div>
         <button
           aria-label={`Hapus catatan ${index + 1}`}
@@ -637,10 +873,14 @@ export function VoiceDraftCard({
         <DraftConditionalFields
           categoryOptions={categoryOptions}
           draft={draft}
-          firstCategoryId={matchingCategories[0]?.id ?? ""}
-          firstWalletId={usableWallets[0]?.id ?? ""}
           index={index}
+          onCategorySelect={handleCategorySelect}
           onChange={onChange}
+          onTargetWalletSelect={handleTargetWalletSelect}
+          onWalletSelect={handleWalletSelect}
+          selectedCategoryValue={selectedCategoryValue}
+          selectedTargetWalletValue={selectedTargetWalletValue}
+          selectedWalletValue={selectedWalletValue}
           walletOptions={walletOptions}
         />
 

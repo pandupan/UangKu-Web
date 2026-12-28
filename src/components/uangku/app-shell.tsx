@@ -572,6 +572,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               activeCoupleSpace={activeCoupleSpace}
               categories={categories}
               onClose={() => setVoiceOpen(false)}
+              onSaved={() => void refreshShellMeta()}
               open={voiceOpen}
               wallets={wallets}
             />

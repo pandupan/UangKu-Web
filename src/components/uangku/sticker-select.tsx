@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 export interface StickerSelectOption {
   badge?: string;
@@ -37,7 +38,58 @@ export interface StickerSelectProps {
 
 type VisualState = "closed" | "open" | "closing";
 
+interface DropdownGeometry {
+  bottom?: number;
+  left: number;
+  listMaxHeight: number;
+  origin: "top-left" | "bottom-left";
+  top?: number;
+  width: number;
+}
+
 const DROPDOWN_CLOSE_MS = 150;
+const VIEWPORT_MARGIN = 12;
+const DROPDOWN_GAP = 8;
+const SEARCH_BAR_HEIGHT = 54;
+
+function computeDropdownGeometry(
+  rect: DOMRect,
+  viewportWidth: number,
+  viewportHeight: number,
+  showSearch: boolean
+): DropdownGeometry {
+  const spaceBelow =
+    viewportHeight - rect.bottom - DROPDOWN_GAP - VIEWPORT_MARGIN;
+  const spaceAbove = rect.top - DROPDOWN_GAP - VIEWPORT_MARGIN;
+  const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+  const width = Math.min(rect.width, viewportWidth - VIEWPORT_MARGIN * 2);
+  const left = Math.max(
+    VIEWPORT_MARGIN,
+    Math.min(rect.left, viewportWidth - width - VIEWPORT_MARGIN)
+  );
+  const availableSpace = openUpward ? spaceAbove : spaceBelow;
+  const listMaxHeight = Math.max(
+    120,
+    Math.min(256, availableSpace - (showSearch ? SEARCH_BAR_HEIGHT : 0))
+  );
+
+  if (openUpward) {
+    return {
+      left,
+      width,
+      bottom: viewportHeight - rect.top + DROPDOWN_GAP,
+      origin: "bottom-left",
+      listMaxHeight,
+    };
+  }
+  return {
+    left,
+    width,
+    top: rect.bottom + DROPDOWN_GAP,
+    origin: "top-left",
+    listMaxHeight,
+  };
+}
 
 function getDropdownStateClass(state: VisualState): string {
   if (state === "open") {
@@ -309,12 +361,15 @@ export function StickerSelect({
 
   const [mounted, setMounted] = useState(false);
   const [visualState, setVisualState] = useState<VisualState>("closed");
-  const [origin, setOrigin] = useState<"top-left" | "bottom-left">("top-left");
+  const [menuGeometry, setMenuGeometry] = useState<DropdownGeometry | null>(
+    null
+  );
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const listboxRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -323,6 +378,21 @@ export function StickerSelect({
 
   const isOpen = visualState === "open";
   const showSearch = searchable || options.length > 8;
+
+  const updateMenuGeometry = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return;
+    }
+    setMenuGeometry(
+      computeDropdownGeometry(
+        rect,
+        window.innerWidth,
+        window.innerHeight,
+        showSearch
+      )
+    );
+  }, [showSearch]);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value) ?? null,
@@ -375,15 +445,7 @@ export function StickerSelect({
       return;
     }
     clearTimers();
-
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const spaceAbove = rect.top;
-      setOrigin(
-        spaceBelow < 260 && spaceAbove > spaceBelow ? "bottom-left" : "top-left"
-      );
-    }
+    updateMenuGeometry();
 
     const initialIdx = options.findIndex(
       (opt) => opt.value === value && !opt.disabled
@@ -398,7 +460,7 @@ export function StickerSelect({
       setVisualState("open");
       openFrameRef.current = null;
     });
-  }, [clearTimers, disabled, options, value]);
+  }, [clearTimers, disabled, options, updateMenuGeometry, value]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -427,10 +489,10 @@ export function StickerSelect({
       return;
     }
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        wrapperRef.current &&
-        !wrapperRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      const insideTrigger = wrapperRef.current?.contains(target) ?? false;
+      const insideMenu = menuRef.current?.contains(target) ?? false;
+      if (!(insideTrigger || insideMenu)) {
         closeMenu(false);
       }
     };
@@ -440,13 +502,30 @@ export function StickerSelect({
         closeMenu(true);
       }
     };
+    const handleScroll = (event: Event) => {
+      if (
+        menuRef.current &&
+        event.target instanceof Node &&
+        menuRef.current.contains(event.target)
+      ) {
+        return;
+      }
+      updateMenuGeometry();
+    };
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleDocKeyDown);
+    window.addEventListener("scroll", handleScroll, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("resize", updateMenuGeometry, { passive: true });
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleDocKeyDown);
+      window.removeEventListener("scroll", handleScroll, { capture: true });
+      window.removeEventListener("resize", updateMenuGeometry);
     };
-  }, [closeMenu, mounted]);
+  }, [closeMenu, mounted, updateMenuGeometry]);
 
   const handleSelectOption = useCallback(
     (opt: StickerSelectOption) => {
@@ -531,10 +610,78 @@ export function StickerSelect({
       ? `${listboxId}-opt-${highlightedIndex}`
       : undefined;
 
-  const popoverPositionClass =
-    origin === "bottom-left" ? "bottom-full mb-2" : "top-full mt-2";
-
   const dropdownStateClass = getDropdownStateClass(visualState);
+  const dropdownOrigin = menuGeometry?.origin ?? "top-left";
+
+  const dropdownContent =
+    mounted && menuGeometry && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            className={`t-dropdown ${dropdownStateClass} fixed z-[90] overflow-hidden rounded-2xl border-[2.5px] border-[#111111] bg-[#1D1D22] shadow-[0_8px_0_#111111]`}
+            data-origin={dropdownOrigin}
+            ref={menuRef}
+            style={{
+              left: menuGeometry.left,
+              width: menuGeometry.width,
+              top: menuGeometry.top,
+              bottom: menuGeometry.bottom,
+            }}
+          >
+            {showSearch ? (
+              <StickerSelectSearchBar
+                activeDescendantId={activeDescendantId}
+                inputRef={searchInputRef}
+                listboxId={listboxId}
+                onClear={() => {
+                  setQuery("");
+                  setHighlightedIndex(0);
+                  searchInputRef.current?.focus();
+                }}
+                onKeyDown={handleMenuKeyDown}
+                onQueryChange={(next) => {
+                  setQuery(next);
+                  setHighlightedIndex(0);
+                }}
+                query={query}
+              />
+            ) : null}
+
+            <div
+              aria-activedescendant={activeDescendantId}
+              aria-label={label ?? placeholder}
+              className="space-y-1 overflow-y-auto overscroll-contain p-1.5 outline-none"
+              id={listboxId}
+              onKeyDown={handleMenuKeyDown}
+              ref={listboxRef}
+              role="listbox"
+              style={{ maxHeight: menuGeometry.listMaxHeight }}
+              tabIndex={showSearch ? -1 : 0}
+            >
+              {filteredOptions.length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs font-semibold text-[#A8A4B3]">
+                  {emptyText}
+                </p>
+              ) : (
+                filteredOptions.map((opt, idx) => (
+                  <StickerSelectOptionRow
+                    index={idx}
+                    isHighlighted={idx === highlightedIndex}
+                    isSelected={opt.value === value}
+                    key={opt.value}
+                    listboxId={listboxId}
+                    onHover={setHighlightedIndex}
+                    onSelect={handleSelectOption}
+                    option={opt}
+                    registerRef={registerOptionRef}
+                    triggerTestId={triggerTestId}
+                  />
+                ))
+              )}
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <div className={`relative ${className}`} ref={wrapperRef}>
@@ -588,63 +735,7 @@ export function StickerSelect({
         </span>
       </button>
 
-      {mounted ? (
-        <div
-          className={`t-dropdown ${dropdownStateClass} ${popoverPositionClass} absolute right-0 left-0 z-[80] overflow-hidden rounded-2xl border-[2.5px] border-[#111111] bg-[#1D1D22] shadow-[0_8px_0_#111111]`}
-          data-origin={origin}
-        >
-          {showSearch ? (
-            <StickerSelectSearchBar
-              activeDescendantId={activeDescendantId}
-              inputRef={searchInputRef}
-              listboxId={listboxId}
-              onClear={() => {
-                setQuery("");
-                setHighlightedIndex(0);
-                searchInputRef.current?.focus();
-              }}
-              onKeyDown={handleMenuKeyDown}
-              onQueryChange={(next) => {
-                setQuery(next);
-                setHighlightedIndex(0);
-              }}
-              query={query}
-            />
-          ) : null}
-
-          <div
-            aria-activedescendant={activeDescendantId}
-            aria-label={label ?? placeholder}
-            className="max-h-64 space-y-1 overflow-y-auto overscroll-contain p-1.5 outline-none"
-            id={listboxId}
-            onKeyDown={handleMenuKeyDown}
-            ref={listboxRef}
-            role="listbox"
-            tabIndex={showSearch ? -1 : 0}
-          >
-            {filteredOptions.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs font-semibold text-[#A8A4B3]">
-                {emptyText}
-              </p>
-            ) : (
-              filteredOptions.map((opt, idx) => (
-                <StickerSelectOptionRow
-                  index={idx}
-                  isHighlighted={idx === highlightedIndex}
-                  isSelected={opt.value === value}
-                  key={opt.value}
-                  listboxId={listboxId}
-                  onHover={setHighlightedIndex}
-                  onSelect={handleSelectOption}
-                  option={opt}
-                  registerRef={registerOptionRef}
-                  triggerTestId={triggerTestId}
-                />
-              ))
-            )}
-          </div>
-        </div>
-      ) : null}
+      {dropdownContent}
     </div>
   );
 }
