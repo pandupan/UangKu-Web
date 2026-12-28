@@ -6,9 +6,11 @@ import {
   ArrowUpRight,
   BellRing,
   CheckCircle2,
+  Download,
   HeartHandshake,
   MailWarning,
   Scale,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -25,6 +27,7 @@ import {
   CategorySpendingDonut,
   DailyCashflowBarChart,
 } from "@/components/uangku/charts";
+import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import {
   DebtStatusBadge,
@@ -303,18 +306,69 @@ function CoupleBottomSection({
   );
 }
 
+function FriendsQuickStrip({
+  friendCount,
+  pendingRequests,
+}: {
+  friendCount: number | undefined;
+  pendingRequests: number;
+}) {
+  if (friendCount === undefined) {
+    return null;
+  }
+  const heading =
+    friendCount > 0
+      ? `${friendCount} Teman Terhubung`
+      : "Belum ada teman terhubung";
+  const subtitle =
+    pendingRequests > 0
+      ? `${pendingRequests} permintaan pertemanan menunggu.`
+      : "Tambah teman lewat kode atau QR untuk catat hutang lebih mudah.";
+
+  return (
+    <section
+      className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#222226] px-4 py-3 text-[#FAF8F4]"
+      data-testid="dashboard-friends-strip"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#8AE8A8] text-[#111111]">
+          <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-extrabold text-[#FAF8F4]">{heading}</p>
+          <p className="text-[11px] text-[#A8A4B3]">{subtitle}</p>
+        </div>
+      </div>
+      <Link
+        className="sticker-btn t-btn t-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#FAF8F4] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+        data-testid="dashboard-open-friends-link"
+        href="/friends"
+      >
+        <span>Buka Teman</span>
+        <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      </Link>
+    </section>
+  );
+}
+
+type DashboardPayload = DashboardResponse & {
+  friendCount?: number;
+  pendingFriendRequestsCount?: number;
+};
+
 function DashboardContent() {
   const { openTransactionModal } = useUangkuShell();
   const [month, setMonth] = useState(getCurrentMonthKey);
-  const [data, setData] = useState<DashboardResponse | null>(null);
+  const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [verifyBannerDismissed, setVerifyBannerDismissed] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setError(null);
     try {
-      const res = await apiFetch<DashboardResponse>(
+      const res = await apiFetch<DashboardPayload>(
         `/api/dashboard?month=${encodeURIComponent(month)}`
       );
       setData(res);
@@ -392,7 +446,18 @@ function DashboardContent() {
           </h1>
         </div>
 
-        <MonthPicker month={month} onChange={setMonth} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#222226] px-3.5 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
+            data-testid="open-export-btn"
+            onClick={() => setExportOpen(true)}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Laporan</span>
+          </button>
+          <MonthPicker month={month} onChange={setMonth} />
+        </div>
       </div>
 
       {error ? (
@@ -580,7 +645,7 @@ function DashboardContent() {
       </div>
 
       {/* Charts Row */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         <section className="sticker-card bg-topo-navy min-w-0 rounded-3xl p-5 lg:col-span-7">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -738,8 +803,21 @@ function DashboardContent() {
         </section>
       </div>
 
+      {/* Teman Quick Strip (shown when friendCount is provided) */}
+      <FriendsQuickStrip
+        friendCount={data?.friendCount}
+        pendingRequests={data?.pendingFriendRequestsCount ?? 0}
+      />
+
       {/* Ruang Pasangan Section at the VERY BOTTOM */}
       <CoupleBottomSection couple={couple} />
+
+      <ExportModal
+        defaultMonth={month}
+        hasActiveCouple={Boolean(couple?.hasActiveSpace)}
+        onClose={() => setExportOpen(false)}
+        open={exportOpen}
+      />
     </div>
   );
 }

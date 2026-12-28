@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftRight,
+  Download,
   Pencil,
   Plus,
   Trash2,
@@ -17,6 +18,7 @@ import {
   useUangkuRefresh,
 } from "@/components/uangku/api";
 import { AppShell, useUangkuShell } from "@/components/uangku/app-shell";
+import { ExportModal } from "@/components/uangku/export-modal";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import { DomainIcon } from "@/components/uangku/stickers";
 import type {
@@ -121,6 +123,7 @@ function WalletsContent() {
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetItem | null>(null);
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -263,6 +266,15 @@ function WalletsContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#222226] px-4 py-2 text-xs font-extrabold text-[#FAF8F4] hover:bg-[#2E2D38]"
+            data-testid="open-export-btn"
+            onClick={() => setExportOpen(true)}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>Laporan</span>
+          </button>
           <button
             className="sticker-btn t-btn inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-4 py-2 text-xs font-extrabold text-[#111111]"
             data-testid="wallets-transfer-btn"
@@ -559,7 +571,7 @@ function WalletsContent() {
 
                   <div className="mt-3.5 h-4 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
+                      className={`h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none ${style.bar}`}
                       style={{ width: `${barPct}%` }}
                     />
                   </div>
@@ -688,6 +700,13 @@ function WalletsContent() {
           void loadAll();
         }}
         open={catModalOpen}
+      />
+
+      <ExportModal
+        defaultMonth={month}
+        hasActiveCouple={Boolean(activeCoupleSpace)}
+        onClose={() => setExportOpen(false)}
+        open={exportOpen}
       />
     </div>
   );

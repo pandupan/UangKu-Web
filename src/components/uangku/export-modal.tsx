@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileJson, FileSpreadsheet, X } from "lucide-react";
+import { Download, FileJson, FileSpreadsheet, FileText, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from "./api";
@@ -8,21 +8,30 @@ import { getTodayWibYmd, StickerDatePicker } from "./sticker-date-picker";
 import type { StickerSelectOption } from "./sticker-select";
 import { StickerSelect } from "./sticker-select";
 
+export type ExportDataScope = "all" | "personal" | "couple";
+type ExportScope = "month" | "range" | "all";
+type ExportFormat = "pdf" | "csv" | "json";
+type ModalVisualState = "closed" | "open" | "closing";
+
 export interface ExportModalProps {
+  defaultDataScope?: ExportDataScope;
   defaultMonth: string;
+  hasActiveCouple?: boolean;
   onClose: () => void;
   open: boolean;
 }
-
-type ExportScope = "month" | "range" | "all";
-type ExportFormat = "csv" | "json";
-type ModalVisualState = "closed" | "open" | "closing";
 
 const MODAL_CLOSE_MS = 150;
 const MONTH_KEY_REGEX = /^\d{4}-\d{2}$/u;
 const TRAILING_QUOTE_REGEX = /"$/u;
 const CONTENT_DISPOSITION_FILENAME_REGEX =
   /filename\*?=(?:UTF-8''|")?(?<filename>[^";\n]+)/iu;
+
+const DATA_SCOPE_HELP: Readonly<Record<ExportDataScope, string>> = {
+  all: "Mencakup transaksi pribadi dan transaksi bersama yang aktif.",
+  personal: "Hanya transaksi pribadi milikmu (di luar transaksi bersama).",
+  couple: "Hanya transaksi bersama dari Ruang Pasangan aktif.",
+};
 
 function getModalStateClass(state: ModalVisualState): string {
   if (state === "open") {
@@ -34,7 +43,31 @@ function getModalStateClass(state: ModalVisualState): string {
   return "";
 }
 
+function getScopePrefix(dataScope: ExportDataScope): string {
+  if (dataScope === "personal") {
+    return "pribadi-";
+  }
+  if (dataScope === "couple") {
+    return "pasangan-";
+  }
+  return "";
+}
+
+function getDownloadButtonLabel(
+  downloading: boolean,
+  format: ExportFormat
+): string {
+  if (downloading) {
+    return "Menyiapkan file...";
+  }
+  if (format === "pdf") {
+    return "Unduh PDF Laporan";
+  }
+  return "Unduh Sekarang";
+}
+
 function buildExportRequest(params: {
+  dataScope: ExportDataScope;
   endDate: string;
   format: ExportFormat;
   month: string;
@@ -60,6 +93,7 @@ function buildExportRequest(params: {
 
   const query = new URLSearchParams();
   query.set("scope", params.scope);
+  query.set("dataScope", params.dataScope);
   query.set("format", params.format);
 
   let label = "semua";
@@ -72,15 +106,19 @@ function buildExportRequest(params: {
     label = `${params.startDate}-sd-${params.endDate}`;
   }
 
+  const scopePrefix = getScopePrefix(params.dataScope);
+  const filePrefix =
+    params.format === "pdf" ? "uangku-laporan-" : "uangku-ekspor-";
+
   return {
     error: null,
-    fallbackFilename: `uangku-ekspor-${label}.${params.format}`,
+    fallbackFilename: `${filePrefix}${scopePrefix}${label}.${params.format}`,
     url: `/api/export?${query.toString()}`,
   };
 }
 
 async function readExportErrorMessage(response: Response): Promise<string> {
-  const fallback = `Gagal mengekspor data (${response.status}).`;
+  const fallback = `Gagal menyiapkan laporan (${response.status}).`;
   try {
     const payload = (await response.json()) as { error?: unknown };
     if (typeof payload.error === "string" && payload.error.trim()) {
@@ -136,7 +174,13 @@ function extractFilenameFromHeader(
   }
 }
 
-export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
+export function ExportModal({
+  open,
+  onClose,
+  defaultMonth,
+  defaultDataScope = "all",
+  hasActiveCouple,
+}: ExportModalProps) {
   const [mounted, setMounted] = useState(open);
   const [visualState, setVisualState] = useState<ModalVisualState>(
     open ? "open" : "closed"
@@ -148,12 +192,16 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
   );
 
   const [scope, setScope] = useState<ExportScope>("month");
+  const [dataScope, setDataScope] = useState<ExportDataScope>(defaultDataScope);
+  const [detectedCouple, setDetectedCouple] = useState<boolean>(
+    hasActiveCouple ?? false
+  );
   const [month, setMonth] = useState(initialMonth);
   const [startDate, setStartDate] = useState(() =>
     getMonthStartDate(initialMonth)
   );
   const [endDate, setEndDate] = useState(() => getTodayWibYmd());
-  const [format, setFormat] = useState<ExportFormat>("csv");
+  const [format, setFormat] = useState<ExportFormat>("pdf");
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -162,6 +210,9 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openFrameRef = useRef<number | null>(null);
+
+  const resolvedHasCouple =
+    hasActiveCouple === undefined ? detectedCouple : hasActiveCouple;
 
   const clearTimers = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -185,6 +236,11 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
       setMonth(nextMonth);
       setStartDate(getMonthStartDate(nextMonth));
       setEndDate(getTodayWibYmd());
+      setDataScope(
+        defaultDataScope === "couple" && hasActiveCouple === false
+          ? "all"
+          : defaultDataScope
+      );
       setError(null);
       setSuccessMessage(null);
 
@@ -205,7 +261,36 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
       previousFocusRef.current?.focus();
       closeTimerRef.current = null;
     }, MODAL_CLOSE_MS);
-  }, [clearTimers, defaultMonth, open]);
+  }, [clearTimers, defaultDataScope, defaultMonth, hasActiveCouple, open]);
+
+  useEffect(() => {
+    if (!open || hasActiveCouple !== undefined) {
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/couple", { credentials: "include" })
+      .then(async (res) => {
+        if (!res.ok || cancelled) {
+          return;
+        }
+        const json = (await res.json()) as { activeSpace?: unknown | null };
+        const hasCouple = Boolean(json.activeSpace);
+        if (!cancelled) {
+          setDetectedCouple(hasCouple);
+          if (!hasCouple) {
+            setDataScope((prev) => (prev === "couple" ? "all" : prev));
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDetectedCouple(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasActiveCouple, open]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -258,8 +343,12 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
     setError(null);
     setSuccessMessage(null);
 
+    const effectiveDataScope: ExportDataScope =
+      dataScope === "couple" && !resolvedHasCouple ? "all" : dataScope;
+
     const request = buildExportRequest({
       scope,
+      dataScope: effectiveDataScope,
       month,
       startDate,
       endDate,
@@ -292,7 +381,7 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
       setError(
         err instanceof Error
           ? err.message
-          : "Terjadi kendala saat menyiapkan file ekspor."
+          : "Terjadi kendala saat menyiapkan file laporan."
       );
     } finally {
       setDownloading(false);
@@ -300,6 +389,46 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
   }
 
   const stateClass = getModalStateClass(visualState);
+
+  const dataScopeOptions: readonly {
+    disabled?: boolean;
+    id: ExportDataScope;
+    label: string;
+  }[] = [
+    { id: "all", label: "Semua" },
+    { id: "personal", label: "Pribadi" },
+    { id: "couple", label: "Pasangan", disabled: !resolvedHasCouple },
+  ];
+
+  const formatOptions: readonly {
+    activeBg: string;
+    desc: string;
+    icon: typeof FileText;
+    id: ExportFormat;
+    title: string;
+  }[] = [
+    {
+      id: "pdf",
+      title: "PDF Laporan",
+      desc: "Ringkasan rapi dengan grafik dan tabel.",
+      icon: FileText,
+      activeBg: "bg-[#FFD54F] text-[#111111]",
+    },
+    {
+      id: "csv",
+      title: "CSV Excel",
+      desc: "Siap dibuka di Excel atau Google Sheets.",
+      icon: FileSpreadsheet,
+      activeBg: "bg-[#8AE8A8] text-[#111111]",
+    },
+    {
+      id: "json",
+      title: "JSON Backup",
+      desc: "Arsip lengkap beserta ringkasan arus kas.",
+      icon: FileJson,
+      activeBg: "bg-[#C4B5FD] text-[#111111]",
+    },
+  ];
 
   return (
     <div
@@ -310,7 +439,7 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
       role="dialog"
     >
       <button
-        aria-label="Tutup modal ekspor data"
+        aria-label="Tutup modal laporan dan ekspor"
         className="fixed inset-0 cursor-default bg-transparent"
         disabled={downloading}
         onClick={onClose}
@@ -318,39 +447,39 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
         type="button"
       />
       <div
-        className={`t-modal ${stateClass} sticker-card-lg relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#222226] text-[#FAF8F4]`}
+        className={`t-modal ${stateClass} sticker-card-lg relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#222226] text-[#FAF8F4]`}
       >
         {/* Header */}
         <div className="bg-plum-dots flex items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
             >
-              <Download className="h-4 w-4" strokeWidth={2.5} />
+              <Download className="h-4 w-4 shrink-0" strokeWidth={2.5} />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2
                 className="font-display text-xl leading-tight font-bold text-white"
                 id="export-modal-title"
               >
-                Ekspor Riwayat Transaksi
+                Laporan & Ekspor Data
               </h2>
               <p className="text-xs font-medium text-[#D8D3E6]">
-                Unduh catatan keuanganmu untuk arsip atau olah di spreadsheet.
+                Unduh laporan keuangan siap cetak atau olah di spreadsheet.
               </p>
             </div>
           </div>
 
           <button
-            aria-label="Tutup modal ekspor data"
+            aria-label="Tutup modal laporan dan ekspor"
             className="sticker-btn t-btn t-btn--icon t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
             disabled={downloading}
             onClick={onClose}
             ref={closeBtnRef}
             type="button"
           >
-            <X aria-hidden="true" className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
           </button>
         </div>
 
@@ -359,10 +488,97 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
           className="space-y-5 overflow-y-auto overscroll-contain p-5"
           onSubmit={handleDownload}
         >
-          {/* Rentang Data */}
+          {/* Format File */}
           <fieldset className="space-y-2.5">
             <legend className="text-xs font-bold text-[#FAF8F4]">
-              Rentang Data
+              Pilih Format
+            </legend>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {formatOptions.map((item) => {
+                const Icon = item.icon;
+                const active = format === item.id;
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={`sticker-btn t-btn t-focus flex flex-col items-start gap-2 rounded-2xl p-3.5 text-left ${
+                      active
+                        ? item.activeBg
+                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                    }`}
+                    data-testid={`export-format-${item.id}`}
+                    key={item.id}
+                    onClick={() => {
+                      setFormat(item.id);
+                      setSuccessMessage(null);
+                    }}
+                    type="button"
+                  >
+                    <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
+                    <span>
+                      <span className="block text-sm font-extrabold">
+                        {item.title}
+                      </span>
+                      <span
+                        className={`mt-0.5 block text-[11px] leading-snug ${
+                          active
+                            ? "font-semibold text-[#111111]/80"
+                            : "text-[#A8A4B3]"
+                        }`}
+                      >
+                        {item.desc}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Cakupan Data */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-bold text-[#FAF8F4]">
+              Cakupan Data
+            </legend>
+            <div className="grid grid-cols-3 gap-2">
+              {dataScopeOptions.map((item) => {
+                const active = dataScope === item.id && !item.disabled;
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={`sticker-btn t-btn t-focus min-h-[42px] rounded-2xl px-3 py-2 text-xs font-extrabold ${
+                      active
+                        ? "bg-[#FFD54F] text-[#111111]"
+                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                    }`}
+                    data-testid={`export-datascope-${item.id}`}
+                    disabled={item.disabled}
+                    key={item.id}
+                    onClick={() => {
+                      setDataScope(item.id);
+                      setError(null);
+                      setSuccessMessage(null);
+                    }}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] leading-snug text-[#B9B4C7]">
+              {DATA_SCOPE_HELP[dataScope]}
+              {resolvedHasCouple ? null : (
+                <span className="ml-1 text-[#FFD54F]">
+                  Pasangan belum terhubung.
+                </span>
+              )}
+            </p>
+          </fieldset>
+
+          {/* Rentang Waktu */}
+          <fieldset className="space-y-2.5">
+            <legend className="text-xs font-bold text-[#FAF8F4]">
+              Rentang Waktu
             </legend>
             <div className="grid grid-cols-3 gap-2">
               {(
@@ -378,7 +594,7 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
                     aria-pressed={active}
                     className={`sticker-btn t-btn t-focus min-h-[42px] rounded-2xl px-3 py-2 text-xs font-extrabold ${
                       active
-                        ? "bg-[#FFD54F] text-[#111111]"
+                        ? "bg-[#8AE8A8] text-[#111111]"
                         : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
                     }`}
                     data-testid={`export-scope-${item.id}`}
@@ -444,86 +660,10 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
 
             {scope === "all" ? (
               <p className="rounded-2xl border-2 border-[#111111] bg-[#161618] px-3.5 py-2.5 text-xs font-medium text-[#D0CCDC]">
-                Mencakup seluruh riwayat transaksi pribadi dan transaksi ruang
-                pasangan yang tersimpan di akunmu.
+                Mengambil seluruh riwayat transaksi sesuai cakupan data yang
+                kamu pilih.
               </p>
             ) : null}
-          </fieldset>
-
-          {/* Format File */}
-          <fieldset className="space-y-2.5">
-            <legend className="text-xs font-bold text-[#FAF8F4]">
-              Format File
-            </legend>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                aria-pressed={format === "csv"}
-                className={`sticker-btn t-btn t-focus flex items-start gap-3 rounded-2xl p-3.5 text-left ${
-                  format === "csv"
-                    ? "bg-[#8AE8A8] text-[#111111]"
-                    : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
-                }`}
-                data-testid="export-format-csv"
-                onClick={() => {
-                  setFormat("csv");
-                  setSuccessMessage(null);
-                }}
-                type="button"
-              >
-                <FileSpreadsheet
-                  aria-hidden="true"
-                  className="mt-0.5 h-5 w-5 shrink-0"
-                />
-                <span>
-                  <span className="block text-sm font-extrabold">
-                    CSV (Excel / Google Sheets)
-                  </span>
-                  <span
-                    className={`mt-0.5 block text-xs leading-snug ${
-                      format === "csv"
-                        ? "font-semibold text-[#111111]/80"
-                        : "text-[#A8A4B3]"
-                    }`}
-                  >
-                    Siap dibuka di Excel, Numbers, atau Google Sheets.
-                  </span>
-                </span>
-              </button>
-
-              <button
-                aria-pressed={format === "json"}
-                className={`sticker-btn t-btn t-focus flex items-start gap-3 rounded-2xl p-3.5 text-left ${
-                  format === "json"
-                    ? "bg-[#C4B5FD] text-[#111111]"
-                    : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
-                }`}
-                data-testid="export-format-json"
-                onClick={() => {
-                  setFormat("json");
-                  setSuccessMessage(null);
-                }}
-                type="button"
-              >
-                <FileJson
-                  aria-hidden="true"
-                  className="mt-0.5 h-5 w-5 shrink-0"
-                />
-                <span>
-                  <span className="block text-sm font-extrabold">
-                    JSON (Backup Lengkap)
-                  </span>
-                  <span
-                    className={`mt-0.5 block text-xs leading-snug ${
-                      format === "json"
-                        ? "font-semibold text-[#111111]/80"
-                        : "text-[#A8A4B3]"
-                    }`}
-                  >
-                    Cadangan data lengkap beserta ringkasan arus kas.
-                  </span>
-                </span>
-              </button>
-            </div>
           </fieldset>
 
           {/* Error alert */}
@@ -536,7 +676,7 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
             </div>
           ) : null}
 
-          {/* Polite live status region (always mounted for reliable screen-reader announcements) */}
+          {/* Polite live status region */}
           <div aria-live="polite" role="status">
             {successMessage ? (
               <div className="flex items-center gap-3 rounded-2xl border-2 border-[#111111] bg-[#8AE8A8] px-3.5 py-2.5 text-xs font-extrabold text-[#111111]">
@@ -578,18 +718,16 @@ export function ExportModal({ open, onClose, defaultMonth }: ExportModalProps) {
 
             <button
               className="sticker-btn t-btn t-focus inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
-              data-testid="export-submit-btn"
+              data-testid="export-download-btn"
               disabled={downloading}
               type="submit"
             >
               {downloading ? (
                 <Spinner size={15} />
               ) : (
-                <Download aria-hidden="true" className="h-4 w-4" />
+                <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
               )}
-              <span>
-                {downloading ? "Menyiapkan file..." : "Unduh Sekarang"}
-              </span>
+              <span>{getDownloadButtonLabel(downloading, format)}</span>
             </button>
           </div>
         </form>
