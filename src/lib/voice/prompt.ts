@@ -263,6 +263,66 @@ export const GEMINI_RESPONSE_SCHEMA: Schema = {
         required: ["tempId", "name", "kind", "icon", "color", "reasoning"],
       },
     },
+    settlementDrafts: {
+      type: Type.ARRAY,
+      description:
+        "Daftar pelunasan hutang atau piutang yang sudah ada. WAJIB gunakan array ini (JANGAN pernah masukkan ke drafts sebagai DEBT baru) saat pengguna mengatakan sudah bayar hutang, bayar utang, lunasin hutang, atau teman sudah membayar hutang.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          tempId: {
+            type: Type.STRING,
+            description: "ID sementara unik, misal 'settle-1'.",
+          },
+          direction: {
+            type: Type.STRING,
+            enum: ["PAY_DEBT", "RECEIVE_REPAYMENT"],
+            description:
+              "PAY_DEBT jika pengguna membayar hutangnya ke pihak lain; RECEIVE_REPAYMENT jika pihak lain membayar hutangnya ke pengguna.",
+          },
+          transactionId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "ID transaksi hutang/piutang aktif persis dari Daftar Hutang & Piutang Aktif pengguna jika cocok, atau null jika tidak ditemukan.",
+          },
+          amount: {
+            type: Type.INTEGER,
+            nullable: true,
+            description: "Nominal pelunasan dalam bilangan bulat positif IDR.",
+          },
+          counterpartyName: {
+            type: Type.STRING,
+            nullable: true,
+            description: "Nama teman atau kontak terkait.",
+          },
+          walletId: {
+            type: Type.STRING,
+            nullable: true,
+            description:
+              "ID Dompet yang dipakai membayar atau menerima pelunasan dari daftar Dompet pengguna.",
+          },
+          walletName: {
+            type: Type.STRING,
+            nullable: true,
+            description: "Nama Dompet yang dipakai membayar atau menerima.",
+          },
+          reasoning: {
+            type: Type.STRING,
+            description:
+              "Penjelasan singkat 1 kalimat Bahasa Indonesia sehari-hari tanpa istilah teknis dan tanpa tanda pisah panjang.",
+          },
+        },
+        required: [
+          "tempId",
+          "direction",
+          "transactionId",
+          "counterpartyName",
+          "walletName",
+          "reasoning",
+        ],
+      },
+    },
   },
   required: [
     "isOutOfContext",
@@ -270,6 +330,7 @@ export const GEMINI_RESPONSE_SCHEMA: Schema = {
     "drafts",
     "walletDrafts",
     "categoryDrafts",
+    "settlementDrafts",
   ],
 };
 
@@ -347,6 +408,17 @@ function formatPromptContextBlock(
     ? `Pengguna memiliki Ruang Pasangan aktif (coupleSpaceId: "${context.partner.coupleSpaceId}", nama ruang: "${context.partner.spaceName ?? "Ruang Pasangan"}", nama pasangan: "${context.partner.partnerName ?? "Pasangan"}").`
     : options.noPartnerLabel;
 
+  const openDebtLines =
+    context.openDebts && context.openDebts.length > 0
+      ? [
+          "Daftar Hutang & Piutang Aktif pengguna (untuk pencocokan pelunasan):",
+          ...context.openDebts.map(
+            (d) =>
+              `- id: "${d.id}", jenis: ${d.type}, nominal: ${d.amount}, pihak: "${d.counterpartyName ?? "-"}", deskripsi: "${d.description}", status: ${d.debtStatus}, terhubung: ${d.isPaired ? "ya" : "tidak"}`
+          ),
+        ].join("\n")
+      : "";
+
   const yesterdayDate = shiftIsoDate(referenceDate, -1);
   const twoDaysAgoDate = shiftIsoDate(referenceDate, -2);
 
@@ -362,6 +434,7 @@ function formatPromptContextBlock(
     "",
     partnerLine,
     ...(partnerWalletLines ? ["", partnerWalletLines] : []),
+    ...(openDebtLines ? ["", openDebtLines] : []),
   ].join("\n");
 }
 
@@ -384,6 +457,7 @@ export function buildVoiceCategorizationPrompt(
     "",
     "1. KAMUS NOMINAL RUPIAH, SLANG & ANGKA DAERAH (wajib bilangan bulat positif IDR tanpa desimal):",
     "   - Singkatan & satuan: 'rb'/'ribu'/'rebu'/'rebi'/'rewu'/'ewu'/'k' = x1.000; 'jt'/'juta'/'juto'/'yuto' = x1.000.000; 'ratus' = x100.",
+    "   - ATURAN ANGKA TANPA SATUAN (SANGAT PENTING): Di percakapan Indonesia, angka bulat 1 sampai 999 tanpa satuan (contoh: 'saya punya uang di seabank 370', 'beli kopi 25', 'makan 50', 'roti 12,5') hampir selalu berarti RIBUAN (x1.000), yaitu 370000, 25000, 50000, 12500. Kecualikan hanya jika pengguna eksplisit menyebut 'perak'/'rupiah'/'Rp 370', slang receh ('gopek'=500, 'cepek'=100), jumlah barang ('2 kopi 50rb'), tanggal ('tgl 15'), jam ('jam 10'), atau rasio patungan ('50 50').",
     "   - Pecahan & kombinasi:",
     "     * 'setengah juta'/'stengah jt' = 500000; 'satu setengah juta'/'1,5jt' = 1500000; 'lima setengah juta' = 5500000.",
     "     * 'dua setengah' (konteks-sensitif): parkir/gorengan = 2500; makan/kopi/bensin = 25000; gaji/sewa/HP = 2500000.",
@@ -414,16 +488,18 @@ export function buildVoiceCategorizationPrompt(
     "   - Bali / Makassar / Manado: 'numbas'/'beli'=EXPENSE, 'ngidih'=dikasih/minta (INCOME jika menerima uang), 'koko'/'cece'/'mas'/'mbak'/'daeng'=panggilan pihak lawan.",
     "",
     "3. PEMETAAN ALIAS DOMPET & SALAH TRANSKRIPSI SUARA (STT):",
-    "   - 'besea'/'m-bca'/'m bca'/'mbca'/'bca mobile'/'mybca' -> BCA",
-    "   - 'livin'/'living'/'mandiri mobile' -> Mandiri",
-    "   - 'brimo'/'bri mobile' -> BRI",
-    "   - 'wondr'/'wonder'/'bni mobile' -> BNI",
+    "   - 'besea'/'becea'/'be ce a'/'m-bca'/'m bca'/'mbca'/'bca mobile'/'mybca' -> BCA",
+    "   - 'livin'/'living'/'lifin'/'liwin'/'mandiri mobile' -> Mandiri",
+    "   - 'brimo'/'bri mobile'/'berei' -> BRI",
+    "   - 'wondr'/'wonder'/'bni mobile'/'benei' -> BNI",
     "   - 'bsi mobile'/'byond'/'beyond' -> BSI",
-    "   - 'jago'/'kantong jago' -> Jago; 'seabank'/'sbank' -> SeaBank; 'blu'/'blu bca' -> blu",
-    "   - 'spay'/'sopei'/'shopeepay' -> ShopeePay; 'gopay'/'gopei'/'go pay' -> GoPay; 'ovo'/'opo' -> OVO; 'dana' -> DANA (bedakan dari kata 'dana' berarti uang); 'linkaja' -> LinkAja",
+    "   - 'cimb'/'octo'/'okto'/'simb' -> CIMB Niaga",
+    "   - 'jago'/'kantong jago' -> Bank Jago; 'seabank'/'sea bank'/'see bank'/'sbank'/'sibank'/'sebank'/'sibeng'/'si beng'/'sibenk'/'cibeng'/'sibang' -> SeaBank; 'blu'/'blu bca'/'blue bca' -> blu; 'jenius' -> Jenius",
+    "   - 'spay'/'sopei'/'sopipei'/'sopi pei'/'shopi pay'/'shopeepay' -> ShopeePay; 'gopay'/'gopei'/'go pei'/'go pay'/'gopai' -> GoPay; 'ovo'/'opo' -> OVO; 'dana' -> DANA (bedakan dari kata 'dana' berarti uang); 'linkaja'/'ling aja'/'lingaja' -> LinkAja",
+    "   - 'bibit' -> Bibit; 'stockbit'/'stokbit' -> Stockbit; 'ajaib' -> Ajaib; 'bareksa' -> Bareksa; 'pluang' -> Pluang; 'ipot' -> IPOT",
     "   - 'qris'/'kris'/'keris' -> cocokkan ke e-wallet/bank utama atau dompet default",
     "   - 'tunai'/'cash'/'kontan'/'receh'/'dompet fisik'/'duit laci' -> Tunai (tipe CASH)",
-    "   - WAJIB pakai `walletId` persis dari daftar Dompet pengguna; JANGAN pernah mengarang ID.",
+    "   - WAJIB pakai `walletId` persis dari daftar Dompet pengguna; JANGAN pernah mengarang ID. Untuk nama dompet baru, rapikan ejaan resmi merek (misal 'bank sibeng' -> 'SeaBank').",
     "",
     "4. INFERENSI CERDAS MERCHANT & KONTEKS -> KATEGORI (cocokkan `categoryId` & `kind` persis dari daftar pengguna):",
     "   - Makan & Minum: warteg, warung, angkringan, padang, mie ayam, bakso, seblak, pecel lele, sego pecel, kopken, janji jiwa, fore, starbucks, mixue, es teh, gofood, grabfood, shopeefood, mangan, dahar, madang, sarapan, makan siang, dinner, ngopi, jajan.",
@@ -442,7 +518,8 @@ export function buildVoiceCategorizationPrompt(
     "     * Set type='EXPENSE', isCoupleShared=true, splitMode='EACH_PAYS', dan isi partnerWalletId dengan dompet pasangan pertama jika tersedia.",
     "   - EQUAL / CUSTOM (Patungan talangan): 'patungan 100rb 50 50', 'bayarin makan berdua 120rb aku 70rb dia 50rb', 'aku talangin nonton berdua 100rb', 'urusan patungan/urunan sama pasangan' -> type='EXPENSE', isCoupleShared=true, splitMode='EQUAL' atau 'CUSTOM', payerShareAmount + partnerShareAmount == amount.",
     "   - RECEIVABLE (Piutang): 'Budi pinjem 50rb', 'Budi nyilih seket ewu', 'ngutangi/nyilihi/nambutkeun Budi 50rb', 'talangin Budi', 'Budi kasbon', 'dipinjem kawan 20rb' -> type='RECEIVABLE', counterpartyName='Budi', categoryId=null, categoryName=null, walletId = dompet pemberi pinjaman (default Tunai).",
-    "   - DEBT (Hutang): 'aku pinjem/ngutang/nyelang Budi 50rb', 'kasbon warung 30rb', 'kasbon rokok ceban', 'beli sepatu pakai paylater/spaylater/kredivo 300rb', 'ditalangin Budi 40rb' -> type='DEBT', walletId=null, walletName=null, categoryId=null, categoryName=null, counterpartyName='Warung'/'Budi'/'Paylater' (default 'Toko'/'Teman' jika tidak disebut).",
+    "   - PELUNASAN HUTANG / PIUTANG (KRITIS!): 'aku sudah bayar hutang ke Andi 50rb', 'bayar utang Budi 50', 'lunasin hutang ke Sari', 'balikin uang Budi', 'Budi sudah bayar hutang ke aku 50rb', 'terima pelunasan dari Budi' -> WAJIB masukkan ke `settlementDrafts` (direction='PAY_DEBT' jika saya membayar hutang, 'RECEIVE_REPAYMENT' jika orang lain membayar hutang ke saya) dan cocokkan `transactionId` ke Daftar Hutang & Piutang Aktif pengguna. JANGAN PERNAH memasukkan pelunasan hutang ke `drafts` sebagai `type='DEBT'` baru karena itu akan menambah hutang! (Pengecualian: 'bayar paylater 120rb' tetap DEBT jika tidak merujuk hutang lama).",
+    "   - DEBT (Hutang baru): 'aku pinjem/ngutang/nyelang Budi 50rb', 'kasbon warung 30rb', 'kasbon rokok ceban', 'beli sepatu pakai paylater/spaylater/kredivo 300rb', 'ditalangin Budi 40rb' -> type='DEBT', walletId=null, walletName=null, categoryId=null, categoryName=null, counterpartyName='Warung'/'Budi'/'Paylater' (default 'Toko'/'Teman' jika tidak disebut).",
     "   - TRANSFER: 'top up GoPay 100rb dari BCA', 'tarik tunai 200rb', 'setor tunai ke Mandiri 500rb', 'tf dari BCA ke Dana 50rb', 'pindahin ke Bibit 500rb' -> type='TRANSFER', categoryId=null, categoryName=null, isi walletId (asal) dan targetWalletId (tujuan).",
     "   - INCOME: gaji/gajian/bonus/dikasih/reimburse/refund/cashback/omzet -> type='INCOME', walletId=dompet penerima (default Tunai).",
     "   - EXPENSE: selain di atas -> type='EXPENSE', walletId=dompet pembayar (default Tunai).",
@@ -454,13 +531,14 @@ export function buildVoiceCategorizationPrompt(
     "   - 'N hari lalu' = tanggal referensi dikurangi N hari.",
     "   - 'tgl X'/'tanggal X' = hari X di bulan tanggal referensi (atau bulan sebelumnya jika X > hari tanggal referensi).",
     "",
-    "7. PENAMBAHAN DOMPET & KATEGORI BARU (HANYA JIKA DIMINTA EKSPLISIT):",
-    "   - Emit item di `walletDrafts` HANYA jika pengguna secara eksplisit meminta menambah/bikin/buat/daftarin/buka dompet, rekening, e-wallet, atau akun saham/investasi baru (misal: 'tambah dompet SeaBank saldo awal 2jt', 'daftarin e-wallet ShopeePay saldo 150rb', 'tambah akun saham Bibit 1jt').",
+    "7. PENAMBAHAN DOMPET & KATEGORI BARU (EKSPLISIT & PERNYATAAN SALDO):",
+    "   - Emit item di `walletDrafts` jika pengguna secara eksplisit meminta menambah/bikin/buat/daftarin/buka dompet/rekening/e-wallet/akun investasi baru (misal: 'tambah dompet SeaBank saldo awal 2jt', 'daftarin e-wallet ShopeePay saldo 150rb') ATAU menyatakan kepemilikan saldo di dompet yang BELUM ada di daftar Dompet pengguna (misal: 'saya memiliki uang di seabank 370' atau 'ada duit di sibeng 370' -> buat dompet baru bernama 'SeaBank' bertipe BANK dengan saldo 370000 dan JANGAN buat transaksi EXPENSE/INCOME!).",
     "   - Emit item di `categoryDrafts` HANYA jika pengguna secara eksplisit meminta menambah/bikin/buat/daftarin kategori baru (misal: 'tambah kategori Skincare warna ungu', 'bikin kategori pemasukan Freelance').",
-    "   - JANGAN mengarang `walletDrafts` atau `categoryDrafts` jika pengguna hanya menyebut transaksi biasa tanpa meminta membuat dompet atau kategori baru. Jika tidak ada permintaan buat baru, wajib kembalikan `walletDrafts: []` dan `categoryDrafts: []`.",
+    "   - Jika pengguna menyebut memiliki saldo di dompet yang SUDAH ada di daftar Dompet pengguna (misal BCA sudah ada), JANGAN buat dompet duplikat dan JANGAN buat transaksi palsu; jelaskan singkat di `summary` bahwa dompet sudah terdaftar dan saldonya bisa diperbarui di halaman Dompet.",
+    "   - JANGAN mengarang `walletDrafts` atau `categoryDrafts` untuk transaksi belanja biasa. Jika tidak ada permintaan buat baru atau pernyataan kepemilikan dompet baru, kembalikan `walletDrafts: []` dan `categoryDrafts: []`.",
     "   - JANGAN membuat draf duplikat untuk dompet atau kategori yang sudah ada di daftar pengguna.",
     "   - Ucapan gabungan: jika pengguna sekaligus mencatat transaksi memakai dompet/kategori baru (contoh: 'beli serum 150rb pake SeaBank, tambahin juga dompet SeaBank sama kategori Skincare'), keluarkan item di `walletDrafts`, `categoryDrafts`, DAN `drafts`, lalu tautkan lewat `newWalletTempId` (atau `newTargetWalletTempId` untuk TRANSFER) dan `newCategoryTempId` yang persis sama dengan `tempId` terkait (biarkan `walletId`/`categoryId` null untuk item baru tersebut, namun tetap isi `walletName`/`categoryName`).",
-    "   - Pilihan ikon dompet (`icon`): `bca`, `mandiri`, `bri`, `bni`, `bsi`, `cimb`, `jago`, `seabank`, `blu`, `jenius`, `permata`, `gopay`, `ovo`, `dana`, `shopeepay`, `linkaja`, `bibit`, `stockbit`, `ajaib`, `cash`, `bank`, `ewallet`, atau `investment`.",
+    "   - Pilihan ikon dompet (`icon`): `bca`, `mandiri`, `bri`, `bni`, `bsi`, `cimb`, `jago`, `seabank`, `blu`, `jenius`, `permata`, `gopay`, `ovo`, `dana`, `shopeepay`, `linkaja`, `bibit`, `stockbit`, `ajaib`, `bareksa`, `pluang`, `ipot`, `cash`, `bank`, `ewallet`, atau `investment`.",
     "   - Pilihan warna hex (`color`): `#FFD54F` (kuning), `#8AE8A8` (hijau), `#C4B5FD` (ungu), `#E85D26` (oranye/merah), `#38BDF8` (biru), `#F472B6` (pink).",
     "   - Saldo awal dompet (`balance`) = 0 jika tidak disebutkan.",
     "",
@@ -477,6 +555,10 @@ export function buildVoiceCategorizationPrompt(
     '     Output: {"isOutOfContext":false,"summary":"Pengeluaran makan siang patungan kustom lewat BCA sudah siap.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":150000,"description":"Makan siang bareng pasangan","date":"2026-12-26","walletName":"BCA","categoryName":"Makan & Minum","isCoupleShared":true,"splitMode":"CUSTOM","payerShareAmount":100000,"partnerShareAmount":50000,"confidence":0.97,"reasoning":"Patungan porsi kustom: kamu Rp 100.000 dan pasangan Rp 50.000 lewat BCA."}]}',
     '   - Input: "parkir gopek, terus beli es teh goceng bayar gopay"',
     '     Output: {"isOutOfContext":false,"summary":"Parkir Rp 500 dan es teh Rp 5.000 lewat GoPay sudah dirapikan.","walletDrafts":[],"categoryDrafts":[],"drafts":[{"type":"EXPENSE","amount":500,"description":"Parkir","date":"2026-12-26","walletName":"Tunai","categoryName":"Transportasi","isCoupleShared":false,"splitMode":"NONE","confidence":0.94,"reasoning":"Parkir gopek (Rp 500) lewat Tunai."},{"type":"EXPENSE","amount":5000,"description":"Beli es teh","date":"2026-12-26","walletName":"GoPay","categoryName":"Makan & Minum","isCoupleShared":false,"splitMode":"NONE","confidence":0.97,"reasoning":"Es teh goceng (Rp 5.000) dibayar lewat dompet GoPay."}]}',
+    '   - Input: "saya memiliki uang di sibeng 370"',
+    '     Output: {"isOutOfContext":false,"summary":"Siap, dompet SeaBank baru dengan saldo Rp 370.000 sudah disiapkan.","walletDrafts":[{"tempId":"new-wallet-1","name":"SeaBank","type":"BANK","balance":370000,"icon":"seabank","color":"#E85D26","reasoning":"Dompet bank SeaBank baru disiapkan dengan saldo awal Rp 370.000."}],"categoryDrafts":[],"settlementDrafts":[],"drafts":[]}',
+    '   - Input: "aku sudah bayar hutang ke Budi 50rb pakai BCA"',
+    '     Output: {"isOutOfContext":false,"summary":"Pelunasan hutang Rp 50.000 ke Budi siap diajukan lewat BCA.","walletDrafts":[],"categoryDrafts":[],"settlementDrafts":[{"tempId":"settle-1","direction":"PAY_DEBT","transactionId":null,"amount":50000,"counterpartyName":"Budi","walletName":"BCA","reasoning":"Pelunasan hutang ke Budi lewat BCA tanpa menambah hutang baru."}],"drafts":[]}',
     '   - Input: "beli serum 150rb pake SeaBank, tambahin juga dompet SeaBank saldo awal 2jt sama kategori Skincare warna ungu"',
     '     Output: {"isOutOfContext":false,"summary":"Siap, dompet SeaBank, kategori Skincare, dan pembelian serum Rp 150.000 sudah terhubung.","walletDrafts":[{"tempId":"new-wallet-1","name":"SeaBank","type":"BANK","balance":2000000,"icon":"seabank","color":"#E85D26","reasoning":"Dompet bank SeaBank baru dengan saldo awal Rp 2.000.000."}],"categoryDrafts":[{"tempId":"new-cat-1","name":"Skincare","kind":"EXPENSE","icon":"sparkles","color":"#C4B5FD","reasoning":"Kategori pengeluaran Skincare baru berwarna ungu."}],"drafts":[{"type":"EXPENSE","amount":150000,"description":"Beli serum","date":"2026-12-26","walletId":null,"walletName":"SeaBank","newWalletTempId":"new-wallet-1","categoryId":null,"categoryName":"Skincare","newCategoryTempId":"new-cat-1","isCoupleShared":false,"splitMode":"NONE","confidence":0.96,"reasoning":"Pembelian serum Rp 150.000 memakai dompet SeaBank baru dan kategori Skincare baru."}]}',
     "",
@@ -534,7 +616,7 @@ export function buildReceiptScanPrompt(context: VoiceCategorizationContext): {
     "3. Pengenalan Dompet & Tanggal:",
     "   - Petakan metode bayar yang tampak di struk/bukti transfer ke `walletId` yang PERSIS ada di daftar Dompet pengguna (contoh: TUNAI/CASH -> Tunai, QRIS/BCA -> BCA, GoPay -> GoPay, Livin -> Mandiri, BRImo -> BRI, ShopeePay -> ShopeePay).",
     "   - Jika metode bayar tidak terlihat jelas, pilih Dompet 'Tunai' atau Dompet pertama pengguna.",
-    "   - Jika tanggal transaksi tertulis di struk (format DD/MM/YY, DD-MM-YYYY, dll.), ubah ke YYYY-MM-DD. Jika tidak terbaca atau terpotong, gunakan tanggal referensi.",
+    "   - Format tanggal di struk Indonesia SELALU DD/MM/YYYY, DD/MM/YY, atau DD.MM.YY (tanggal dulu, lalu bulan, lalu tahun), JANGAN pernah dibalik ke format Amerika MM/DD/YY. Contoh: '04/12/26' atau '04.12.26' berarti 2026-12-04 (4 Desember 2026), '05/04/26' berarti 2026-04-05 (5 April 2026). Tahun 2 digit seperti '26' berarti 2026 sesuai abad tanggal referensi. Jika tanggal tidak terbaca, terpotong, atau meragukan, WAJIB gunakan tanggal referensi hari ini.",
     "4. Jenis & Kategori:",
     "   - Pengeluaran belanja/makan/QRIS bayar merchant/transfer keluar ke orang lain -> type='EXPENSE' dengan `categoryId` yang cocok (contoh: Indomaret/Alfamart -> Belanja, kafe/warung/restoran -> Makan & Minum, SPBU/tol/parkir -> Transportasi, apotek/klinik -> Kesehatan, PLN/PDAM/WiFi -> Tagihan).",
     "   - Bukti uang masuk/transfer diterima yang jelas milik pengguna -> type='INCOME' dengan `categoryId` INCOME yang sesuai.",

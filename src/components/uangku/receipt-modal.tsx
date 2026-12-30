@@ -15,6 +15,8 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   apiFetch,
   dispatchUangkuRefresh,
+  formatMonthLabel,
+  getCurrentMonthKey,
   getTodayDateInput,
   splitEqualIDR,
   useModalEntered,
@@ -111,7 +113,10 @@ function mapDraftToTransactionItem(
     receiptKey: null,
     ...coupleFields,
     counterpartyName,
-    counterpartyUserId: null,
+    counterpartyUserId:
+      draft.type === "DEBT" || draft.type === "RECEIVABLE"
+        ? (draft.counterpartyUserId ?? null)
+        : null,
   };
 }
 
@@ -300,6 +305,7 @@ function ReceiptDraftsSection({
   onChangeDraft,
   onRemoveDraft,
   onRetake,
+  onSetOutOfMonthToToday,
 }: {
   activeCoupleSpace: ReceiptModalProps["activeCoupleSpace"];
   categories: readonly CategoryItem[];
@@ -308,9 +314,19 @@ function ReceiptDraftsSection({
   onChangeDraft: (updated: VoiceDraftItem) => void;
   onRemoveDraft: (tempId: string) => void;
   onRetake: () => void;
+  onSetOutOfMonthToToday: () => void;
   summaryText: string;
   wallets: readonly WalletItem[];
 }) {
+  const currentMonthKey = getCurrentMonthKey();
+  const otherMonthKeys = Array.from(
+    new Set(
+      drafts
+        .map((draft) => draft.date.slice(0, 7))
+        .filter((m) => m.length === 7 && m !== currentMonthKey)
+    )
+  );
+
   let bodyContent = (
     <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
       <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#C4B5FD]">
@@ -327,8 +343,34 @@ function ReceiptDraftsSection({
   );
 
   if (drafts.length > 0) {
+    const otherMonthLabel =
+      otherMonthKeys.length === 1
+        ? formatMonthLabel(otherMonthKeys[0] ?? "")
+        : otherMonthKeys.map((m) => formatMonthLabel(m)).join(", ");
+
     bodyContent = (
       <div className="space-y-3">
+        {otherMonthKeys.length > 0 ? (
+          <div
+            className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFD54F] p-3.5 text-xs text-[#111111]"
+            data-testid="receipt-other-month-notice"
+            role="status"
+          >
+            <p className="min-w-0 flex-1 leading-relaxed font-bold">
+              Tanggal di struk terbaca di bulan {otherMonthLabel} (bukan bulan
+              ini). Catatan akan tersimpan di bulan tersebut, atau ubah ke hari
+              ini agar langsung muncul di ringkasan bulan ini.
+            </p>
+            <button
+              className="sticker-btn t-btn t-focus min-h-9 shrink-0 cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+              data-testid="receipt-set-today-btn"
+              onClick={onSetOutOfMonthToToday}
+              type="button"
+            >
+              Ubah ke Hari Ini
+            </button>
+          </div>
+        ) : null}
         {drafts.map((draft, idx) => (
           <VoiceDraftCard
             activeCoupleSpace={activeCoupleSpace}
@@ -643,7 +685,11 @@ export function ReceiptModal({
         method: "POST",
         body: JSON.stringify({ items }),
       });
-      dispatchUangkuRefresh();
+      dispatchUangkuRefresh({
+        savedDates: items.map((item) => item.date),
+        savedCount: items.length,
+        source: "receipt",
+      });
       resetCaptureState();
       onSaved?.();
       onClose();
@@ -789,6 +835,17 @@ export function ReceiptModal({
               );
             }}
             onRetake={resetCaptureState}
+            onSetOutOfMonthToToday={() => {
+              const today = getTodayDateInput();
+              const currentMonth = getCurrentMonthKey();
+              setDrafts((prev) =>
+                prev.map((item) =>
+                  item.date && item.date.slice(0, 7) !== currentMonth
+                    ? { ...item, date: today }
+                    : item
+                )
+              );
+            }}
             summaryText={summaryText}
             wallets={wallets}
           />

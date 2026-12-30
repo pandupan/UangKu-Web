@@ -1,13 +1,17 @@
 "use client";
 
-import { Check, Trash2 } from "lucide-react";
+import { Check, CheckCircle2, ShieldCheck, Trash2 } from "lucide-react";
+import { useMemo } from "react";
+import { formatIDR } from "@/lib/accounting";
 import { parseIntegerIDR } from "./api";
 import type { StickerSelectOption } from "./sticker-select";
 import { StickerSelect } from "./sticker-select";
 import type {
   VoiceCategoryDraftItem,
+  VoiceSettlementDraftItem,
   VoiceWalletDraftItem,
   VoiceWalletDraftType,
+  WalletItem,
 } from "./types";
 import { WalletIcon } from "./wallet-icons";
 
@@ -325,6 +329,177 @@ export function VoiceCategoryDraftCard({
 
       {draft.reasoning ? (
         <p className="rounded-xl border border-white/15 bg-[#1E1C36] px-3 py-2 text-[11px] leading-relaxed text-[#D8D3E8]">
+          {draft.reasoning}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function getSettlementDraftBadge(action: VoiceSettlementDraftItem["action"]): {
+  className: string;
+  label: string;
+} {
+  switch (action) {
+    case "MARK_PAID":
+      return {
+        label: "Pelunasan Hutang",
+        className: "bg-[#8AE8A8] text-[#111111]",
+      };
+    case "CONFIRM":
+      return {
+        label: "Konfirmasi Terima",
+        className: "bg-[#8AE8A8] text-[#111111]",
+      };
+    case "SETTLE_EXTERNAL":
+      return {
+        label: "Tandai Lunas",
+        className: "bg-[#8AE8A8] text-[#111111]",
+      };
+    case "WAIT_DEBTOR":
+      return {
+        label: "Menunggu Pengirim",
+        className: "bg-[#FFD54F] text-[#111111]",
+      };
+    default:
+      return {
+        label: "Belum Cocok",
+        className: "bg-[#FFD54F] text-[#111111]",
+      };
+  }
+}
+
+interface VoiceSettlementDraftCardProps {
+  draft: VoiceSettlementDraftItem;
+  index: number;
+  onChange: (updated: VoiceSettlementDraftItem) => void;
+  onRemove: (tempId: string) => void;
+  wallets: readonly WalletItem[];
+}
+
+export function VoiceSettlementDraftCard({
+  draft,
+  index,
+  wallets,
+  onChange,
+  onRemove,
+}: VoiceSettlementDraftCardProps) {
+  const usableWallets = useMemo(
+    () => wallets.filter((w) => !w.isArchived),
+    [wallets]
+  );
+  const walletOptions = useMemo<StickerSelectOption[]>(
+    () =>
+      usableWallets.map((w) => ({
+        value: w.id,
+        label: w.name,
+        subtitle: formatIDR(w.balance),
+        icon: <WalletIcon icon={w.icon} size="xs" type={w.type} />,
+      })),
+    [usableWallets]
+  );
+
+  const isActionable =
+    draft.action === "MARK_PAID" ||
+    draft.action === "SETTLE_EXTERNAL" ||
+    draft.action === "CONFIRM";
+  const badge = getSettlementDraftBadge(draft.action);
+  const selectedWalletId = draft.walletId ?? usableWallets[0]?.id ?? "";
+  const counterpartyLabel = draft.counterpartyName ?? "Teman / Kontak";
+
+  return (
+    <div
+      className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
+      data-testid={`voice-settlement-draft-card-${index}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+            Pelunasan #{index + 1}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
+          >
+            {draft.action === "CONFIRM" ? (
+              <ShieldCheck
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0"
+              />
+            ) : (
+              <CheckCircle2
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0"
+              />
+            )}
+            <span>{badge.label}</span>
+          </span>
+        </div>
+        <button
+          aria-label={`Hapus pelunasan ${index + 1}`}
+          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          data-testid={`voice-settlement-draft-remove-${index}`}
+          onClick={() => onRemove(draft.tempId)}
+          type="button"
+        >
+          <Trash2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+        </button>
+      </div>
+
+      <div className="rounded-xl border-2 border-[#111111] bg-[#222226] p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate font-extrabold text-[#FAF8F4]">
+              {draft.matchedDescription ?? `Pelunasan ke ${counterpartyLabel}`}
+            </p>
+            <p className="mt-0.5 text-[#C8C3D6]">
+              {draft.direction === "RECEIVE_REPAYMENT" ? "Dari" : "Kepada"}{" "}
+              <strong className="text-[#FAF8F4]">{counterpartyLabel}</strong>
+            </p>
+          </div>
+          {draft.amount > 0 ? (
+            <span className="font-display shrink-0 text-lg font-bold text-[#8AE8A8] tabular-nums">
+              {formatIDR(draft.amount)}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {isActionable ? (
+        <div>
+          <label
+            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            htmlFor={`settlement-draft-wallet-${draft.tempId}`}
+          >
+            {draft.action === "CONFIRM"
+              ? "Dompet Penerima Dana"
+              : "Dompet Pembayaran"}
+          </label>
+          <StickerSelect
+            id={`settlement-draft-wallet-${draft.tempId}`}
+            onChange={(val) => {
+              const found = usableWallets.find((w) => w.id === val);
+              onChange({
+                ...draft,
+                walletId: val || null,
+                walletName: found?.name ?? draft.walletName,
+              });
+            }}
+            options={walletOptions}
+            placeholder="Pilih dompet"
+            triggerTestId={`voice-settlement-draft-wallet-${index}`}
+            value={selectedWalletId}
+          />
+        </div>
+      ) : null}
+
+      {draft.reasoning ? (
+        <p
+          className={`rounded-xl border px-3 py-2 text-[11px] leading-relaxed font-semibold ${
+            isActionable
+              ? "border-[#111111] bg-[#1E1C36] text-[#8AE8A8]"
+              : "border-[#111111] bg-[#FFD54F] text-[#111111]"
+          }`}
+        >
           {draft.reasoning}
         </p>
       ) : null}

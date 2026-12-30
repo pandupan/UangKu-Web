@@ -30,7 +30,7 @@ export default {
     if (shouldEdgeLimit) {
       const rate = await checkRateLimit({
         key: `edge:${getClientIp(request)}`,
-        limit: 120,
+        limit: 600,
         windowMs: 60_000,
         binding: env.API_RATE_LIMITER,
       });

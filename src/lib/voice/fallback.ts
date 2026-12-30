@@ -3,16 +3,18 @@ import { calculatePatunganSplit } from "../accounting";
 import {
   extractAmountFromClause,
   INDONESIAN_NUMBER_WORDS,
-  parseIndonesianAmount,
+  parseShorthandOrExplicitAmount,
 } from "./amounts";
 import { OUT_OF_CONTEXT_SUMMARY } from "./constants";
 import { resolveReferenceDate, shiftIsoDate } from "./dates";
 import {
   buildSetupFallbackSummary,
   DARI_PHRASE_REGEX,
+  isOwnershipWalletClause,
   isSetupClause,
   KE_PHRASE_REGEX,
   linkFallbackDraftToSetupDrafts,
+  parseOwnershipWalletClause,
   parseSetupCategoryClause,
   parseSetupWalletClause,
   TOPUP_TARGET_REGEX,
@@ -24,13 +26,17 @@ import {
   normalizeKey,
 } from "./matching";
 import { normalizeVoiceSetupDrafts } from "./normalize";
+import { isDebtRepaymentClause, parseRepaymentClause } from "./settlements";
+import { normalizeIndonesianFinanceTranscript } from "./stt";
 import type {
   RawVoiceCategoryDraft,
   RawVoiceDraft,
+  RawVoiceSettlementDraft,
   RawVoiceWalletDraft,
   VoiceCategorizationContext,
   VoiceCategoryDraft,
   VoiceDraftTransaction,
+  VoiceSettlementDraft,
   VoiceWalletContext,
   VoiceWalletDraft,
 } from "./types";
@@ -47,9 +53,9 @@ const PATUNGAN_KEYWORD_REGEX =
 const EACH_PAYS_KEYWORD_REGEX =
   /\b(?:masing[\s-]*masing|bayar\s+sendiri[\s-]*sendiri|sendiri[\s-]*sendiri|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|potong\s+dompet\s+berdua|potong\s+berdua|dompet\s+masing[\s-]*masing)\b/iu;
 const EACH_PAYS_PER_PERSON_AFTER_REGEX =
-  /\b(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|per\s+orang|tiap\s+orang)\s+(?:bayar\s+|keluar\s+)?(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)/iu;
+  /\b(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|per\s+orang|tiap\s+orang)\s+(?:bayar\s+|keluar\s+)?(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|\d{1,3}(?:[.,]\d{1,2})?(?=\s*(?:$|[,.;!?)]|\b(?:pakai|pake|nggo|make|lewat|via|di|ke|dari|buat|untuk|sama|dan|terus|trus|lalu)\b))|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)/iu;
 const EACH_PAYS_PER_PERSON_BEFORE_REGEX =
-  /(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)\s+(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan)\b/iu;
+  /(?<eachAmount>(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rebu|ewu|rb|k)\b|(?:rp\.?\s*)?\d{1,3}(?:\.\d{3})+\b|\d{1,3}(?:[.,]\d{1,2})?|(?:ceban|goceng|goban|gocap|noban|jigo|selawe|seket|lima\s+puluh\s+ribu|seket\s+ewu)\b)\s+(?:masing[\s-]*masing|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan)\b/iu;
 const COUPLE_KEYWORD_REGEX =
   /\b(?:pasangan|pacar|istri|suami|berdua|bareng pasangan|jeung pasangan|karo pasangan|ruang pasangan|dompet bersama)\b/iu;
 const PERCENT_SPLIT_REGEX =
@@ -358,8 +364,8 @@ function detectSplitIntent(
 
   const namedCustom = CUSTOM_NAMED_SPLIT_REGEX.exec(clause);
   if (namedCustom?.groups?.payer && namedCustom.groups.partner) {
-    const payer = parseIndonesianAmount(namedCustom.groups.payer);
-    const partner = parseIndonesianAmount(namedCustom.groups.partner);
+    const payer = parseShorthandOrExplicitAmount(namedCustom.groups.payer);
+    const partner = parseShorthandOrExplicitAmount(namedCustom.groups.partner);
     if (payer !== null && partner !== null && payer + partner === amount) {
       return {
         isCoupleShared: true,
@@ -474,8 +480,8 @@ function detectEachPaysInClause(clause: string): {
 
   const namedCustom = CUSTOM_NAMED_SPLIT_REGEX.exec(clause);
   if (namedCustom?.groups?.payer && namedCustom.groups.partner) {
-    const payer = parseIndonesianAmount(namedCustom.groups.payer);
-    const partner = parseIndonesianAmount(namedCustom.groups.partner);
+    const payer = parseShorthandOrExplicitAmount(namedCustom.groups.payer);
+    const partner = parseShorthandOrExplicitAmount(namedCustom.groups.partner);
     if (payer !== null && partner !== null) {
       return {
         amount: payer + partner,
@@ -486,7 +492,9 @@ function detectEachPaysInClause(clause: string): {
   }
 
   if (perPersonMatch?.groups?.eachAmount) {
-    const eachVal = parseIndonesianAmount(perPersonMatch.groups.eachAmount);
+    const eachVal = parseShorthandOrExplicitAmount(
+      perPersonMatch.groups.eachAmount
+    );
     if (eachVal !== null && eachVal > 0) {
       const withoutPerPerson = clause.replace(perPersonMatch[0], " ");
       const separateTotal = extractAmountFromClause(
@@ -632,6 +640,109 @@ function buildFallbackRawDraftFromClause(
   };
 }
 
+function recordOwnershipResult(params: {
+  cleanClause: string;
+  context: VoiceCategorizationContext;
+  existingWalletNotices: string[];
+  prevWasOwnership: boolean;
+  rawWalletDrafts: RawVoiceWalletDraft[];
+}): boolean {
+  const {
+    cleanClause,
+    context,
+    existingWalletNotices,
+    prevWasOwnership,
+    rawWalletDrafts,
+  } = params;
+  const shouldCheck = isOwnershipWalletClause(cleanClause) || prevWasOwnership;
+  const ownership = shouldCheck
+    ? parseOwnershipWalletClause(cleanClause, context.wallets, {
+        allowBareLocation: prevWasOwnership,
+      })
+    : null;
+  if (!ownership) {
+    return false;
+  }
+  if (ownership.rawWalletDraft) {
+    rawWalletDrafts.push({
+      ...ownership.rawWalletDraft,
+      tempId: `new-wallet-${rawWalletDrafts.length + 1}`,
+    });
+  } else if (ownership.existingWallet) {
+    const balText = ownership.requestedBalance
+      ? ` Rp ${ownership.requestedBalance.toLocaleString("id-ID")}`
+      : "";
+    existingWalletNotices.push(
+      `Dompet ${ownership.existingWallet.name} sudah terdaftar. Ubah saldonya${balText ? ` ke${balText}` : ""} langsung di halaman Dompet.`
+    );
+  }
+  return true;
+}
+
+function classifyFallbackClause(params: {
+  cleanClause: string;
+  context: VoiceCategorizationContext;
+  prevWasOwnership: boolean;
+  rawCategoryDrafts: RawVoiceCategoryDraft[];
+  rawSettlementDrafts: RawVoiceSettlementDraft[];
+  rawWalletDrafts: RawVoiceWalletDraft[];
+  existingWalletNotices: string[];
+}): { handled: boolean; isOwnership: boolean } {
+  const {
+    cleanClause,
+    context,
+    prevWasOwnership,
+    rawCategoryDrafts,
+    rawSettlementDrafts,
+    rawWalletDrafts,
+    existingWalletNotices,
+  } = params;
+
+  if (isDebtRepaymentClause(cleanClause)) {
+    const settlement = parseRepaymentClause(cleanClause, context);
+    if (settlement) {
+      rawSettlementDrafts.push({
+        ...settlement,
+        tempId: `settle-${rawSettlementDrafts.length + 1}`,
+      });
+      return { handled: true, isOwnership: false };
+    }
+  }
+
+  if (isSetupClause(cleanClause)) {
+    const catDraft = parseSetupCategoryClause(cleanClause);
+    if (catDraft) {
+      rawCategoryDrafts.push({
+        ...catDraft,
+        tempId: `new-cat-${rawCategoryDrafts.length + 1}`,
+      });
+      return { handled: true, isOwnership: false };
+    }
+    const walletDraft = parseSetupWalletClause(cleanClause);
+    if (walletDraft) {
+      rawWalletDrafts.push({
+        ...walletDraft,
+        tempId: `new-wallet-${rawWalletDrafts.length + 1}`,
+      });
+      return { handled: true, isOwnership: false };
+    }
+  }
+
+  if (
+    recordOwnershipResult({
+      cleanClause,
+      context,
+      prevWasOwnership,
+      rawWalletDrafts,
+      existingWalletNotices,
+    })
+  ) {
+    return { handled: true, isOwnership: true };
+  }
+
+  return { handled: false, isOwnership: false };
+}
+
 /**
  * Deterministic Indonesian rule-based fallback parser used when Gemini
  * is unavailable, rate-limited, or unconfigured during offline testing.
@@ -643,6 +754,7 @@ export function parseTranscriptFallback(
   categoryDrafts: VoiceCategoryDraft[];
   drafts: VoiceDraftTransaction[];
   isOutOfContext?: boolean;
+  settlementDrafts: VoiceSettlementDraft[];
   summary: string;
   walletDrafts: VoiceWalletDraft[];
 } {
@@ -652,6 +764,7 @@ export function parseTranscriptFallback(
       drafts: [],
       walletDrafts: [],
       categoryDrafts: [],
+      settlementDrafts: [],
       summary: "Catatan masih kosong. Ucapkan atau ketik transaksi kamu dulu.",
     };
   }
@@ -661,41 +774,39 @@ export function parseTranscriptFallback(
       drafts: [],
       walletDrafts: [],
       categoryDrafts: [],
+      settlementDrafts: [],
       summary: OUT_OF_CONTEXT_SUMMARY,
       isOutOfContext: true,
     };
   }
 
+  const normalizedTranscript = normalizeIndonesianFinanceTranscript(trimmed);
   const referenceDate = resolveReferenceDate(context.clientDate);
-  const clauses = splitTranscriptIntoClauses(trimmed);
+  const clauses = splitTranscriptIntoClauses(normalizedTranscript);
   const txClauses: string[] = [];
   const rawWalletDrafts: RawVoiceWalletDraft[] = [];
   const rawCategoryDrafts: RawVoiceCategoryDraft[] = [];
+  const rawSettlementDrafts: RawVoiceSettlementDraft[] = [];
+  const existingWalletNotices: string[] = [];
+  let prevWasOwnership = false;
 
   for (const clause of clauses) {
     const cleanClause = clause
       .replace(STRIP_LEADING_CONNECTORS_REGEX, "")
       .trim();
-    if (isSetupClause(cleanClause)) {
-      const catDraft = parseSetupCategoryClause(cleanClause);
-      if (catDraft) {
-        rawCategoryDrafts.push({
-          ...catDraft,
-          tempId: `new-cat-${rawCategoryDrafts.length + 1}`,
-        });
-        continue;
-      }
-      const walletDraft = parseSetupWalletClause(cleanClause);
-      if (walletDraft) {
-        rawWalletDrafts.push({
-          ...walletDraft,
-          tempId: `new-wallet-${rawWalletDrafts.length + 1}`,
-        });
-        continue;
-      }
+    const result = classifyFallbackClause({
+      cleanClause,
+      context,
+      prevWasOwnership,
+      rawCategoryDrafts,
+      rawSettlementDrafts,
+      rawWalletDrafts,
+      existingWalletNotices,
+    });
+    prevWasOwnership = result.isOwnership;
+    if (!result.handled) {
+      txClauses.push(clause);
     }
-
-    txClauses.push(clause);
   }
 
   const rawDrafts: RawVoiceDraft[] = [];
@@ -716,18 +827,22 @@ export function parseTranscriptFallback(
     }
   }
 
-  const { drafts, walletDrafts, categoryDrafts } = normalizeVoiceSetupDrafts({
-    context,
-    rawDrafts,
-    rawWalletDrafts,
-    rawCategoryDrafts,
-  });
+  const { drafts, walletDrafts, categoryDrafts, settlementDrafts } =
+    normalizeVoiceSetupDrafts({
+      context,
+      rawDrafts,
+      rawWalletDrafts,
+      rawCategoryDrafts,
+      rawSettlementDrafts,
+    });
 
   const summary = buildSetupFallbackSummary({
     walletCount: walletDrafts.length,
     categoryCount: categoryDrafts.length,
+    settlementCount: settlementDrafts.length,
     txCount: drafts.length,
+    existingWalletNotices,
   });
 
-  return { drafts, walletDrafts, categoryDrafts, summary };
+  return { drafts, walletDrafts, categoryDrafts, settlementDrafts, summary };
 }

@@ -26,6 +26,7 @@ import {
   apiFetch,
   dispatchUangkuRefresh,
   formatDateID,
+  formatMonthLabel,
   getCurrentMonthKey,
   useUangkuRefresh,
 } from "@/components/uangku/api";
@@ -296,7 +297,10 @@ function TransactionRowActions({
         </button>
       ) : null}
 
-      {isOwner && !tx.linkedTransactionId ? (
+      {isOwner &&
+      !tx.linkedTransactionId &&
+      tx.debtStatus !== "SETTLED" &&
+      tx.debtStatus !== "PENDING_CONFIRMATION" ? (
         <button
           aria-label={`Edit ${tx.description}`}
           className="sticker-btn t-btn t-focus flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
@@ -566,6 +570,7 @@ function TransactionsContent() {
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [autoMonthNotice, setAutoMonthNotice] = useState<string | null>(null);
 
   const [settleTx, setSettleTx] = useState<TransactionItem | null>(null);
   const [settleMode, setSettleMode] =
@@ -690,6 +695,9 @@ function TransactionsContent() {
 
   const handleMonthChange = useCallback(
     (nextMonth: string) => {
+      if (nextMonth !== month) {
+        setTransactions([]);
+      }
       setMonth(nextMonth);
       syncUrlFilters({
         activeFilter,
@@ -699,7 +707,14 @@ function TransactionsContent() {
         search,
       });
     },
-    [activeFilter, debtStatusFilter, friendIdFilter, search, syncUrlFilters]
+    [
+      activeFilter,
+      debtStatusFilter,
+      friendIdFilter,
+      month,
+      search,
+      syncUrlFilters,
+    ]
   );
 
   const handleClearDebtStatus = useCallback(() => {
@@ -732,6 +747,7 @@ function TransactionsContent() {
       const res = await apiFetch<{ transactions: TransactionItem[] }>(queryUrl);
       setTransactions(res.transactions);
     } catch (err) {
+      setTransactions([]);
       setError(
         err instanceof Error ? err.message : "Gagal memuat daftar transaksi."
       );
@@ -746,9 +762,37 @@ function TransactionsContent() {
   }, [loadTransactions]);
 
   useUangkuRefresh(
-    useCallback(() => {
-      void loadTransactions();
-    }, [loadTransactions])
+    useCallback(
+      (detail) => {
+        if (
+          detail?.savedDates &&
+          detail.savedDates.length > 0 &&
+          month !== "ALL"
+        ) {
+          const savedMonths = Array.from(
+            new Set(
+              detail.savedDates
+                .map((d) => d.slice(0, 7))
+                .filter((m) => MONTH_KEY_RE.test(m))
+            )
+          );
+          if (savedMonths.length > 0 && !savedMonths.includes(month)) {
+            const nextMonth = savedMonths.length === 1 ? savedMonths[0] : "ALL";
+            if (nextMonth) {
+              setAutoMonthNotice(
+                nextMonth === "ALL"
+                  ? "Menampilkan semua bulan agar catatan yang baru disimpan langsung terlihat."
+                  : `Menampilkan transaksi di ${formatMonthLabel(nextMonth)} sesuai tanggal catatan yang baru disimpan.`
+              );
+              handleMonthChange(nextMonth);
+              return;
+            }
+          }
+        }
+        void loadTransactions();
+      },
+      [handleMonthChange, loadTransactions, month]
+    )
   );
 
   async function handleDelete(tx: TransactionItem) {
@@ -1027,6 +1071,24 @@ function TransactionsContent() {
             </div>
           </div>
         </div>
+
+        {autoMonthNotice ? (
+          <div
+            className="sticker-card-sm flex items-center justify-between gap-3 rounded-2xl bg-[#FFD54F] px-4 py-3 text-xs font-extrabold text-[#111111]"
+            data-testid="transactions-auto-month-notice"
+            role="status"
+          >
+            <span>{autoMonthNotice}</span>
+            <button
+              aria-label="Tutup pemberitahuan perpindahan bulan"
+              className="t-btn t-focus flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-[#111111] bg-white text-[#111111]"
+              onClick={() => setAutoMonthNotice(null)}
+              type="button"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            </button>
+          </div>
+        ) : null}
 
         {error ? (
           <div

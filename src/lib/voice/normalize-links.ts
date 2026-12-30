@@ -16,7 +16,11 @@ import type {
   VoiceWalletContext,
   VoiceWalletDraft,
 } from "./types";
-import { inferCategoryDraftVisuals, inferWalletDraftVisuals } from "./visuals";
+import {
+  canonicalizeWalletBrandName,
+  inferCategoryDraftVisuals,
+  inferWalletDraftVisuals,
+} from "./visuals";
 
 const EM_DASH_REGEX = /\s*[—–]\s*/gu;
 
@@ -304,7 +308,8 @@ export function registerWalletDraft(params: {
   walletDrafts: VoiceWalletDraft[];
 }): void {
   const { contextWallets, links, raw, walletDrafts } = params;
-  const name = raw.name?.trim().slice(0, 60) ?? "";
+  const rawName = raw.name?.trim().slice(0, 60) ?? "";
+  const name = canonicalizeWalletBrandName(rawName).slice(0, 60);
   if (!name) {
     return;
   }
@@ -323,6 +328,16 @@ export function registerWalletDraft(params: {
       compact,
       value: existing,
     });
+    if (rawName && rawName !== name) {
+      recordWalletMapEntry({
+        byTempId: links.existingWalletByTempId,
+        byKey: links.existingWalletByKey,
+        byCompact: links.existingWalletByCompact,
+        nameKey: normalizeKey(rawName),
+        compact: compactKey(rawName),
+        value: existing,
+      });
+    }
     return;
   }
 
@@ -373,6 +388,16 @@ export function registerWalletDraft(params: {
     compact,
     value: draft,
   });
+  if (rawName && rawName !== name) {
+    recordWalletMapEntry({
+      byTempId: links.newWalletByTempId,
+      byKey: links.newWalletByKey,
+      byCompact: links.newWalletByCompact,
+      nameKey: normalizeKey(rawName),
+      compact: compactKey(rawName),
+      value: draft,
+    });
+  }
 }
 
 export function registerCategoryDraft(params: {

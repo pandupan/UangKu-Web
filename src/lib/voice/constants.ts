@@ -36,6 +36,9 @@ export const PRIMARY_WHISPER_MODEL =
   "@cf/openai/whisper-large-v3-turbo" as const;
 export const FALLBACK_WHISPER_MODEL = "@cf/openai/whisper" as const;
 
+export const WHISPER_FINANCE_INITIAL_PROMPT =
+  "SeaBank, BCA, Mandiri, Livin, BRI, BRImo, BNI, Wondr, BSI, Byond, CIMB Niaga, Bank Jago, blu, Jenius, Permata, GoPay, OVO, DANA, ShopeePay, LinkAja, Bibit, Stockbit, Ajaib, Bareksa, Pluang, IPOT, QRIS, Tunai, Rupiah, ribu, juta, hutang, piutang, patungan.";
+
 /**
  * Free-tier Gemini model fallback chain ordered from highest verified
  * capability to fastest high-quota fallback. Only models that passed live

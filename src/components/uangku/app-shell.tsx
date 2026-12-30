@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  CheckCircle2,
   HeartHandshake,
   Home,
   ReceiptText,
   Settings,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -28,6 +30,8 @@ import { useSession } from "@/lib/auth-client";
 import {
   apiFetch,
   dispatchUangkuRefresh,
+  formatMonthLabel,
+  getCurrentMonthKey,
   getFileUrlFromKey,
   useUangkuRefresh,
 } from "./api";
@@ -111,6 +115,108 @@ function getNavBadgeCount(
   return 0;
 }
 
+function buildActiveCoupleSpaceInfo(
+  space: CoupleResponse["activeSpace"],
+  sessionUserId: string
+): ActiveCoupleContextInfo | null {
+  if (!space) {
+    return null;
+  }
+  const partner = space.members.find((m) => m.userId !== sessionUserId);
+  const incomingPending = space.pendingConfirmations.filter(
+    (tx) => tx.type === "RECEIVABLE" && tx.userId === sessionUserId
+  ).length;
+  const fallbackPartnerWallets: PartnerWalletBrief[] = space.wallets
+    .filter((w) => w.userId !== sessionUserId && !w.isArchived)
+    .map((w) => ({
+      id: w.id,
+      name: w.name,
+      icon: w.icon,
+      type: w.type,
+      isSharedWithPartner: w.isSharedWithPartner,
+    }));
+  return {
+    id: space.id,
+    name: space.name,
+    partnerId: partner?.userId ?? null,
+    partnerName: partner?.user.name ?? null,
+    partnerWallets:
+      space.partnerWallets && space.partnerWallets.length > 0
+        ? space.partnerWallets
+        : fallbackPartnerWallets,
+    pendingCount: incomingPending,
+  };
+}
+
+async function fetchShellMetaSnapshot() {
+  const [walletsRes, categoriesRes, profileRes, coupleRes, friendsRes] =
+    await Promise.all([
+      apiFetch<{ wallets: WalletItem[] }>("/api/wallets"),
+      apiFetch<{ categories: CategoryItem[] }>("/api/categories"),
+      apiFetch<ProfileResponse>("/api/profile"),
+      apiFetch<CoupleResponse>("/api/couple").catch(() => ({
+        activeSpace: null,
+      })),
+      apiFetch<FriendsResponse>("/api/friends").catch(() => null),
+    ]);
+  return { walletsRes, categoriesRes, profileRes, coupleRes, friendsRes };
+}
+
+function buildShellProfile(profileRes: ProfileResponse): UserSummary | null {
+  if (!profileRes.user) {
+    return null;
+  }
+  return {
+    ...profileRes.user,
+    friendCode: profileRes.friendCode ?? profileRes.user.friendCode ?? null,
+  };
+}
+
+function buildSaveStatusToast(
+  detail: { savedDates?: string[]; source?: string } | undefined,
+  pathname: string
+): {
+  href?: string;
+  id: string;
+  linkLabel?: string;
+  message: string;
+  testId: string;
+} | null {
+  if (!detail?.savedDates || detail.savedDates.length === 0) {
+    return null;
+  }
+  const currentMonth = getCurrentMonthKey();
+  const savedMonths = Array.from(
+    new Set(
+      detail.savedDates.map((d) => d.slice(0, 7)).filter((m) => m.length === 7)
+    )
+  );
+  const otherMonth = savedMonths.find((m) => m !== currentMonth);
+  const isOnTransactions = pathname === "/transactions";
+
+  if (otherMonth) {
+    return {
+      id: `save-month-${Date.now()}`,
+      testId: "save-month-toast",
+      message: `Catatan tersimpan di ${formatMonthLabel(otherMonth)}.`,
+      href: isOnTransactions
+        ? undefined
+        : `/transactions?month=${encodeURIComponent(otherMonth)}`,
+      linkLabel: isOnTransactions ? undefined : "Lihat Transaksi",
+    };
+  }
+  if (detail.source === "receipt") {
+    return {
+      id: `save-receipt-${Date.now()}`,
+      testId: "save-success-toast",
+      message: "Struk berhasil disimpan ke Riwayat Transaksi.",
+      href: isOnTransactions ? undefined : "/transactions",
+      linkLabel: isOnTransactions ? undefined : "Lihat",
+    };
+  }
+  return null;
+}
+
 const DESKTOP_NAV_ITEMS = [
   { href: "/dashboard", label: "Beranda", icon: Home, testId: "nav-dashboard" },
   { href: "/friends", label: "Teman", icon: Users, testId: "nav-friends" },
@@ -179,7 +285,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [statusToast, setStatusToast] = useState<{
+    href?: string;
+    id: string;
+    linkLabel?: string;
+    message: string;
+    testId: string;
+  } | null>(null);
   const toastSeqRef = useRef(0);
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shellFetchStateRef = useRef<{
+    inFlight: Promise<void> | null;
+    queued: boolean;
+    userId: string | null;
+  }>({ inFlight: null, queued: false, userId: null });
 
   const sessionUserId = session?.user?.id ?? null;
 
@@ -189,70 +308,58 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [isPending, sessionUserId, router]);
 
-  const refreshShellMeta = useCallback(async () => {
+  const refreshShellMeta = useCallback((): Promise<void> => {
     if (!sessionUserId) {
-      return;
+      return Promise.resolve();
     }
-    try {
-      const [walletsRes, categoriesRes, profileRes, coupleRes, friendsRes] =
-        await Promise.all([
-          apiFetch<{ wallets: WalletItem[] }>("/api/wallets"),
-          apiFetch<{ categories: CategoryItem[] }>("/api/categories"),
-          apiFetch<ProfileResponse>("/api/profile"),
-          apiFetch<CoupleResponse>("/api/couple").catch(() => ({
-            activeSpace: null,
-          })),
-          apiFetch<FriendsResponse>("/api/friends").catch(() => null),
-        ]);
+    const state = shellFetchStateRef.current;
+    if (state.userId !== sessionUserId) {
+      state.inFlight = null;
+      state.queued = false;
+      state.userId = sessionUserId;
+    }
+    if (state.inFlight) {
+      state.queued = true;
+      return state.inFlight;
+    }
 
-      setWallets(walletsRes.wallets ?? []);
-      setCategories(categoriesRes.categories ?? []);
-      setProfile(
-        profileRes.user
-          ? {
-              ...profileRes.user,
-              friendCode:
-                profileRes.friendCode ?? profileRes.user.friendCode ?? null,
-            }
-          : null
-      );
-      setLinkedProviders(profileRes.linkedProviders ?? []);
-      setPendingFriendRequestsCount(friendsRes?.incomingRequests?.length ?? 0);
+    const request = (async () => {
+      try {
+        const { walletsRes, categoriesRes, profileRes, coupleRes, friendsRes } =
+          await fetchShellMetaSnapshot();
 
-      const space = coupleRes.activeSpace;
-      setHasActiveCoupleSpace(Boolean(space));
+        if (shellFetchStateRef.current.userId !== sessionUserId) {
+          return;
+        }
 
-      if (space) {
-        const partner = space.members.find((m) => m.userId !== sessionUserId);
-        const incomingPending = space.pendingConfirmations.filter(
-          (tx) => tx.type === "RECEIVABLE" && tx.userId === sessionUserId
-        ).length;
-        const fallbackPartnerWallets: PartnerWalletBrief[] = space.wallets
-          .filter((w) => w.userId !== sessionUserId && !w.isArchived)
-          .map((w) => ({
-            id: w.id,
-            name: w.name,
-            icon: w.icon,
-            type: w.type,
-            isSharedWithPartner: w.isSharedWithPartner,
-          }));
-        setActiveCoupleSpace({
-          id: space.id,
-          name: space.name,
-          partnerId: partner?.userId ?? null,
-          partnerName: partner?.user.name ?? null,
-          partnerWallets:
-            space.partnerWallets && space.partnerWallets.length > 0
-              ? space.partnerWallets
-              : fallbackPartnerWallets,
-          pendingCount: incomingPending,
-        });
-      } else {
-        setActiveCoupleSpace(null);
+        setWallets(walletsRes.wallets ?? []);
+        setCategories(categoriesRes.categories ?? []);
+        setProfile(buildShellProfile(profileRes));
+        setLinkedProviders(profileRes.linkedProviders ?? []);
+        setPendingFriendRequestsCount(
+          friendsRes?.incomingRequests?.length ?? 0
+        );
+
+        const space = coupleRes.activeSpace;
+        setHasActiveCoupleSpace(Boolean(space));
+        setActiveCoupleSpace(buildActiveCoupleSpaceInfo(space, sessionUserId));
+      } catch {
+        // Page-level fetches surface detailed errors
+      } finally {
+        const activeState = shellFetchStateRef.current;
+        if (activeState.userId === sessionUserId) {
+          const shouldRefetch = activeState.queued;
+          activeState.inFlight = null;
+          activeState.queued = false;
+          if (shouldRefetch) {
+            void refreshShellMeta();
+          }
+        }
       }
-    } catch {
-      // Page-level fetches surface detailed errors
-    }
+    })();
+
+    state.inFlight = request;
+    return request;
   }, [sessionUserId]);
 
   useEffect(() => {
@@ -260,9 +367,34 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [refreshShellMeta]);
 
   useUangkuRefresh(
-    useCallback(() => {
-      void refreshShellMeta();
-    }, [refreshShellMeta])
+    useCallback(
+      (detail) => {
+        void refreshShellMeta();
+        const nextToast = buildSaveStatusToast(detail, pathname);
+        if (!nextToast) {
+          return;
+        }
+        if (statusTimerRef.current !== null) {
+          clearTimeout(statusTimerRef.current);
+        }
+        setStatusToast(nextToast);
+        statusTimerRef.current = setTimeout(() => {
+          setStatusToast(null);
+          statusTimerRef.current = null;
+        }, 6000);
+      },
+      [pathname, refreshShellMeta]
+    )
+  );
+
+  useEffect(
+    () => () => {
+      if (statusTimerRef.current !== null) {
+        clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = null;
+      }
+    },
+    []
   );
 
   const openVoiceModal = useCallback(() => {
@@ -565,6 +697,46 @@ export function AppShell({ children }: { children: ReactNode }) {
           toast={undoToast}
         />
 
+        {/* Global Save Status Toast */}
+        {statusToast && !undoToast ? (
+          <div
+            aria-live="polite"
+            className="pointer-events-none fixed right-4 bottom-[156px] left-4 z-[69] mx-auto max-w-[400px] md:right-auto md:bottom-7 md:left-7 md:mx-0 md:w-[400px]"
+            role="status"
+          >
+            <div
+              className="sticker-card pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl bg-[#8AE8A8] px-4 py-3 text-[#111111]"
+              data-testid={statusToast.testId}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span className="text-xs leading-snug font-extrabold">
+                  {statusToast.message}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {statusToast.href && statusToast.linkLabel ? (
+                  <Link
+                    className="sticker-btn t-btn t-focus rounded-full bg-white px-3 py-1 text-[11px] font-extrabold text-[#111111]"
+                    href={statusToast.href}
+                    onClick={() => setStatusToast(null)}
+                  >
+                    {statusToast.linkLabel}
+                  </Link>
+                ) : null}
+                <button
+                  aria-label="Tutup pemberitahuan simpan"
+                  className="t-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white text-[#111111]"
+                  onClick={() => setStatusToast(null)}
+                  type="button"
+                >
+                  <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* Global Lazy-Loaded Modals */}
         {voiceLoaded ? (
           <Suspense fallback={null}>
@@ -572,7 +744,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               activeCoupleSpace={activeCoupleSpace}
               categories={categories}
               onClose={() => setVoiceOpen(false)}
-              onSaved={() => void refreshShellMeta()}
               open={voiceOpen}
               wallets={wallets}
             />

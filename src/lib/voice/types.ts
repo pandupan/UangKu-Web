@@ -30,10 +30,54 @@ export interface VoiceFriendContext {
   name: string;
 }
 
+export interface VoiceOpenDebtContext {
+  amount: number;
+  counterpartyName: string | null;
+  counterpartyUserId: string | null;
+  date: string;
+  debtStatus: "UNPAID" | "PENDING_CONFIRMATION";
+  description: string;
+  id: string;
+  isPaired: boolean;
+  type: "DEBT" | "RECEIVABLE";
+}
+
+export type VoiceSettlementAction =
+  "MARK_PAID" | "SETTLE_EXTERNAL" | "CONFIRM" | "WAIT_DEBTOR" | "UNMATCHED";
+
+export interface RawVoiceSettlementDraft {
+  action?: string | null;
+  amount?: number | string | null;
+  counterpartyName?: string | null;
+  direction?: string | null;
+  reasoning?: string | null;
+  tempId?: string | null;
+  transactionId?: string | null;
+  walletId?: string | null;
+  walletName?: string | null;
+}
+
+export interface VoiceSettlementDraft {
+  action: VoiceSettlementAction;
+  amount: number;
+  counterpartyName: string | null;
+  counterpartyUserId: string | null;
+  direction: "PAY_DEBT" | "RECEIVE_REPAYMENT";
+  isPaired: boolean;
+  matchedAmount: number | null;
+  matchedDescription: string | null;
+  reasoning: string;
+  tempId: string;
+  transactionId: string | null;
+  walletId: string | null;
+  walletName: string | null;
+}
+
 export interface VoiceCategorizationContext {
   categories: readonly VoiceCategoryContext[];
   clientDate?: string;
   friends?: readonly VoiceFriendContext[];
+  openDebts?: readonly VoiceOpenDebtContext[];
   partner?: VoicePartnerContext | null;
   wallets: readonly VoiceWalletContext[];
 }
@@ -94,6 +138,7 @@ export interface VoiceCategorizeResult {
   isOutOfContext?: boolean;
   latencyMs: number;
   model: string;
+  settlementDrafts?: VoiceSettlementDraft[];
   summary: string;
   transcript: string;
   walletDrafts?: VoiceWalletDraft[];
@@ -155,7 +200,12 @@ export interface WhisperAiBinding {
   run: {
     (
       model: "@cf/openai/whisper-large-v3-turbo",
-      inputs: { audio: string; language?: string; task?: string }
+      inputs: {
+        audio: string;
+        initial_prompt?: string;
+        language?: string;
+        task?: string;
+      }
     ): Promise<{ text?: string }>;
     (
       model: "@cf/openai/whisper",

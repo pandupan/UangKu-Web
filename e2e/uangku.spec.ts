@@ -4358,7 +4358,7 @@ test.describe
               status: res.status(),
               wallMs: Number((performance.now() - t0).toFixed(1)),
               serverTimingMs: parseServerTimingTotalMs(
-                res.headers()["server-timing"] ?? null
+                res.headers()["server-timing"]
               ),
             };
           })
@@ -4374,7 +4374,7 @@ test.describe
               status: res.status(),
               wallMs: Number((performance.now() - t0).toFixed(1)),
               serverTimingMs: parseServerTimingTotalMs(
-                res.headers()["server-timing"] ?? null
+                res.headers()["server-timing"]
               ),
             };
           })
@@ -4570,6 +4570,327 @@ test.describe
       } finally {
         await anonCtx.close();
         await strangerCtx.close();
+      }
+    });
+
+    test("Journey 13: Real-User Bug Fixes — Sibeng/SeaBank Implicit Ribu, Friend Debt Repayment & Receipt Month Sync", async ({
+      browser,
+    }) => {
+      const ctx1 = await browser.newContext();
+      const ctx2 = await browser.newContext();
+      const page1 = await ctx1.newPage();
+      const page2 = await ctx2.newPage();
+      const tracker13: PageErrorTracker = { pageErrors: [], serverErrors: [] };
+      attachErrorTrackers(page1, "BugFixUser1", tracker13);
+      attachErrorTrackers(page2, "BugFixUser2", tracker13);
+
+      try {
+        const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const user1Name = `Raka Bugfix ${suffix.slice(-4)}`;
+        const user2Name = `Dina Bugfix ${suffix.slice(-4)}`;
+        const user1Email = `raka-bf-${suffix}@uangku.test`;
+        const user2Email = `dina-bf-${suffix}@uangku.test`;
+        const password = "PasswordAman123!";
+        const bfTodayWib = getTodayWibYmd();
+        const bfCurrentMonth = bfTodayWib.slice(0, 7);
+        const [curY, curM] = bfCurrentMonth.split("-").map(Number);
+        const prevMonthDateObj = new Date(Date.UTC(curY, curM - 2, 15, 12));
+        const prevMonthYmd = prevMonthDateObj.toISOString().slice(0, 10);
+
+        await registerUser(page1, {
+          name: user1Name,
+          email: user1Email,
+          password,
+        });
+        await registerUser(page2, {
+          name: user2Name,
+          email: user2Email,
+          password,
+        });
+
+        // --- Bug #1 & #2: "saya memiliki uang di sibeng 370" -> creates SeaBank Rp 370.000 ---
+        await openFabAction(page1, "voice");
+        await expect(page1.getByTestId("voice-modal")).toBeVisible();
+        await page1
+          .getByTestId("voice-transcript-input")
+          .fill("saya memiliki uang di sibeng 370");
+        await page1.getByTestId("voice-categorize-btn").click();
+        await expect(
+          page1.getByTestId("voice-wallet-drafts-section")
+        ).toBeVisible({ timeout: 20_000 });
+        await expect(
+          page1.getByTestId("voice-wallet-draft-name-0")
+        ).toHaveValue("SeaBank");
+        await expect(
+          page1.getByTestId("voice-wallet-draft-balance-0")
+        ).toHaveValue("370000");
+        await expect(
+          page1.getByTestId("voice-transaction-drafts-section")
+        ).toHaveCount(0);
+        await page1.getByTestId("voice-save-all-btn").click();
+        await expect(page1.getByTestId("voice-modal")).toHaveCount(0);
+
+        const seaBank = await findWalletByName(page1, "SeaBank");
+        expect(seaBank.type).toBe("BANK");
+        expect(seaBank.balance).toBe(370_000);
+
+        await page1.goto("/wallets", { waitUntil: "networkidle" });
+        await expect(page1.getByText("SeaBank").first()).toBeVisible();
+        await expect(page1.getByText("Rp 370.000").first()).toBeVisible();
+
+        // Give User 2 Tunai balance of Rp 100.000 for repayment checks
+        const tunaiUser2 = await findWalletByName(page2, "Tunai");
+        const topupRes = await page2.request.post("/api/transactions", {
+          data: {
+            type: "INCOME",
+            amount: 100_000,
+            description: "Saldo awal uji pelunasan",
+            date: bfTodayWib,
+            walletId: tunaiUser2.id,
+          },
+        });
+        expect(topupRes.status()).toBe(201);
+
+        // --- Bug #3: Friend debt repayment via Voice Note NEVER increases debt ---
+        const friendsRes1 = await page1.request.get("/api/friends");
+        const friendsRes2 = await page2.request.get("/api/friends");
+        const f1Json = (await friendsRes1.json()) as { myFriendCode: string };
+        const f2Json = (await friendsRes2.json()) as { myFriendCode: string };
+        const reqRes = await page1.request.post("/api/friends/request", {
+          data: { friendCode: f2Json.myFriendCode },
+        });
+        expect(reqRes.status()).toBe(201);
+        const reqJson = (await reqRes.json()) as {
+          friendship: { id: string };
+        };
+        const acceptRes = await page2.request.patch(
+          `/api/friends/${encodeURIComponent(reqJson.friendship.id)}`,
+          { data: { action: "ACCEPT" } }
+        );
+        expect(acceptRes.status()).toBe(200);
+
+        // Fetch User 2 id from profile
+        const prof2 = (await (
+          await page2.request.get("/api/profile")
+        ).json()) as { user: { id: string } };
+
+        // User 1 lends Rp 50.000 to User 2 from SeaBank
+        const lendRes = await page1.request.post("/api/transactions", {
+          data: {
+            type: "RECEIVABLE",
+            amount: 50_000,
+            description: "Pinjam makan bareng",
+            date: bfTodayWib,
+            walletId: seaBank.id,
+            counterpartyUserId: prof2.user.id,
+            counterpartyName: user2Name,
+          },
+        });
+        expect(lendRes.status()).toBe(201);
+        expect((await findWalletByName(page1, "SeaBank")).balance).toBe(
+          320_000
+        );
+
+        // User 2 records "aku sudah bayar hutang ke <user1Name> 50rb pakai Tunai" via Voice Note
+        await page2.goto("/friends", { waitUntil: "networkidle" });
+        await openFabAction(page2, "voice");
+        await expect(page2.getByTestId("voice-modal")).toBeVisible();
+        await page2
+          .getByTestId("voice-transcript-input")
+          .fill(`aku sudah bayar hutang ke ${user1Name} 50rb pakai Tunai`);
+        await page2.getByTestId("voice-categorize-btn").click();
+        await expect(
+          page2.getByTestId("voice-settlement-drafts-section")
+        ).toBeVisible({ timeout: 20_000 });
+        await expect(
+          page2.getByTestId("voice-transaction-drafts-section")
+        ).toHaveCount(0);
+        await page2.getByTestId("voice-save-all-btn").click();
+        await expect(page2.getByTestId("voice-modal")).toHaveCount(0);
+
+        // Verify User 2 still has EXACTLY 1 DEBT row (PENDING_CONFIRMATION), NOT 2 rows!
+        const debtCheckJson = (await (
+          await page2.request.get("/api/transactions?type=DEBT")
+        ).json()) as {
+          transactions: Array<{ amount: number; debtStatus: string }>;
+        };
+        expect(debtCheckJson.transactions).toHaveLength(1);
+        expect(debtCheckJson.transactions[0]?.amount).toBe(50_000);
+        expect(debtCheckJson.transactions[0]?.debtStatus).toBe(
+          "PENDING_CONFIRMATION"
+        );
+
+        // User 1 confirms receipt via /friends pending confirmation banner
+        await page1.goto("/friends", { waitUntil: "networkidle" });
+        await expect(
+          page1.getByTestId("friends-pending-confirmations-banner")
+        ).toBeVisible();
+        const pendingJson = (await (
+          await page1.request.get("/api/friends")
+        ).json()) as {
+          pendingConfirmations: Array<{ id: string; type: string }>;
+        };
+        const incoming = pendingJson.pendingConfirmations.find(
+          (tx) => tx.type === "RECEIVABLE"
+        );
+        expect(incoming).toBeDefined();
+        await selectStickerOption(
+          page1,
+          `friends-confirm-wallet-${incoming?.id}`,
+          seaBank.id
+        );
+        await page1
+          .getByTestId(`friends-confirm-receive-btn-${incoming?.id}`)
+          .click();
+        await expect(
+          page1.getByTestId("friends-pending-confirmations-banner")
+        ).toHaveCount(0);
+
+        expect((await findWalletByName(page1, "SeaBank")).balance).toBe(
+          370_000
+        );
+        expect((await findWalletByName(page2, "Tunai")).balance).toBe(50_000);
+        expect(f1Json.myFriendCode.length).toBeGreaterThanOrEqual(6);
+
+        // Second debt: verify FriendCard "Bayar Hutang" button + TransactionModal warning
+        const lendRes2 = await page1.request.post("/api/transactions", {
+          data: {
+            type: "RECEIVABLE",
+            amount: 20_000,
+            description: "Beli teh bareng",
+            date: bfTodayWib,
+            walletId: seaBank.id,
+            counterpartyUserId: prof2.user.id,
+            counterpartyName: user2Name,
+          },
+        });
+        expect(lendRes2.status()).toBe(201);
+
+        await page2.goto("/friends", { waitUntil: "networkidle" });
+        await expect(
+          page2.getByTestId("friends-card-pay-debt-btn")
+        ).toBeVisible();
+
+        await openFabAction(page2, "manual");
+        await page2.getByTestId("tx-type-DEBT").click();
+        await page2
+          .getByTestId("tx-description-input")
+          .fill(`Bayar hutang ke ${user1Name}`);
+        await expect(
+          page2.getByTestId("tx-debt-repayment-warning")
+        ).toBeVisible();
+        await page2.keyboard.press("Escape");
+        await expect(page2.getByTestId("transaction-modal")).toHaveCount(0);
+
+        await page2.getByTestId("friends-card-pay-debt-btn").click();
+        await expect(page2.getByTestId("settle-modal")).toBeVisible();
+        await page2.keyboard.press("Escape");
+
+        // --- Bug #4: Foto Struk save visibility (previous month + current month) ---
+        await page1.goto("/transactions", { waitUntil: "networkidle" });
+        let scanCall = 0;
+        await page1.route("**/api/receipt/scan", async (route) => {
+          scanCall += 1;
+          const isPrev = scanCall === 1;
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              transcript: isPrev ? "Indomaret 25.000" : "Alfamart 15.000",
+              summary: "Struk berhasil dibaca.",
+              model: "mock-receipt",
+              latencyMs: 50,
+              walletDrafts: [],
+              categoryDrafts: [],
+              settlementDrafts: [],
+              drafts: [
+                {
+                  tempId: `rec-${scanCall}`,
+                  type: "EXPENSE",
+                  amount: isPrev ? 25_000 : 15_000,
+                  description: isPrev
+                    ? "Struk Bulan Lalu Indomaret"
+                    : "Struk Bulan Ini Alfa",
+                  date: isPrev ? prevMonthYmd : bfTodayWib,
+                  walletId: seaBank.id,
+                  walletName: "SeaBank",
+                  targetWalletId: null,
+                  categoryId: null,
+                  categoryName: "Belanja",
+                  isCoupleShared: false,
+                  splitMode: "NONE",
+                  payerShareAmount: null,
+                  partnerShareAmount: null,
+                  counterpartyName: null,
+                  partnerWalletId: null,
+                  partnerWalletName: null,
+                  confidence: 0.95,
+                  reasoning: "Total belanja terbaca dari struk.",
+                },
+              ],
+            }),
+          });
+        });
+
+        // 1) Previous-month receipt shows warning & auto-switches month filter on /transactions
+        await page1.getByTestId("floating-fab-btn").click();
+        await page1.getByTestId("fab-receipt-btn").click();
+        await expect(page1.getByTestId("receipt-modal")).toBeVisible();
+        await page1.getByTestId("receipt-file-input").setInputFiles({
+          name: "struk-lalu.png",
+          mimeType: "image/png",
+          buffer: SAMPLE_PNG_BUFFER,
+        });
+        await page1.getByTestId("receipt-scan-btn").click();
+        await expect(
+          page1.getByTestId("receipt-other-month-notice")
+        ).toBeVisible();
+        await expect(page1.getByTestId("receipt-set-today-btn")).toBeVisible();
+        await page1.getByTestId("receipt-save-all-btn").click();
+        await expect(page1.getByTestId("receipt-modal")).toHaveCount(0);
+
+        await expect(
+          page1.getByTestId("transactions-auto-month-notice")
+        ).toBeVisible();
+        await expect(
+          page1.getByText("Struk Bulan Lalu Indomaret")
+        ).toBeVisible();
+        expect((await findWalletByName(page1, "SeaBank")).balance).toBe(
+          325_000
+        );
+
+        // 2) Current-month receipt saves & immediately appears in /transactions
+        await page1.getByTestId("floating-fab-btn").click();
+        await page1.getByTestId("fab-receipt-btn").click();
+        await expect(page1.getByTestId("receipt-modal")).toBeVisible();
+        await page1.getByTestId("receipt-file-input").setInputFiles({
+          name: "struk-kini.png",
+          mimeType: "image/png",
+          buffer: SAMPLE_PNG_BUFFER,
+        });
+        await page1.getByTestId("receipt-scan-btn").click();
+        await expect(
+          page1.getByTestId("receipt-other-month-notice")
+        ).toHaveCount(0);
+        await page1.getByTestId("receipt-save-all-btn").click();
+        await expect(page1.getByTestId("receipt-modal")).toHaveCount(0);
+        await expect(page1.getByText("Struk Bulan Ini Alfa")).toBeVisible();
+        expect((await findWalletByName(page1, "SeaBank")).balance).toBe(
+          310_000
+        );
+
+        await page1.unroute("**/api/receipt/scan");
+
+        expect(tracker13.pageErrors, "Uncaught page errors detected").toEqual(
+          []
+        );
+        expect(
+          tracker13.serverErrors,
+          "Unexpected HTTP 5xx responses detected"
+        ).toEqual([]);
+      } finally {
+        await ctx1.close();
+        await ctx2.close();
       }
     });
   });

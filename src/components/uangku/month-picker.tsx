@@ -1,7 +1,7 @@
 "use client";
 
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
-import { formatMonthLabel, shiftMonthKey } from "./api";
+import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from "./api";
 
 export function MonthPicker({
   month,
@@ -58,10 +58,7 @@ export function MonthPicker({
           data-testid="month-toggle-all-btn"
           onClick={() => {
             if (isAll) {
-              const now = new Date();
-              onChange(
-                `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-              );
+              onChange(getCurrentMonthKey());
             } else {
               onChange("ALL");
             }

@@ -2,7 +2,7 @@
 
 import { ArrowLeft, CheckCircle2, Mail } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { UangkuMascotSticker } from "@/components/uangku/stickers";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -10,7 +10,12 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -126,7 +131,12 @@ export default function ForgotPasswordPage() {
                 </div>
               </div>
             ) : (
-              <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+              <form
+                className="space-y-4"
+                method="post"
+                noValidate
+                onSubmit={handleSubmit}
+              >
                 <div>
                   <label
                     className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
@@ -170,7 +180,7 @@ export default function ForgotPasswordPage() {
                 <button
                   className="sticker-btn t-btn t-focus flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#FFD54F] px-6 py-3 text-sm font-extrabold text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                   data-testid="forgot-submit"
-                  disabled={submitting}
+                  disabled={submitting || !hydrated}
                   type="submit"
                 >
                   {submitting ? (

@@ -17,7 +17,22 @@ const SETENGAH_JUTA_REGEX =
 const FORMATTED_IDR_REGEX =
   /(?:rp\.?\s*)(?<amount>\d{1,3}(?:[.,]\d{3})+|\d+)(?:,-)?/giu;
 const PLAIN_THOUSAND_REGEX = /\b(?<amount>\d{1,3}(?:\.\d{3})+)\b/gu;
-const LARGE_INTEGER_REGEX = /\b(?<amount>\d{3,})\b/gu;
+const EXPLICIT_EXACT_RUPIAH_REGEX =
+  /\b(?<amount>\d+(?:[.,]\d+)?)\s*(?:perak|rupiah)\b/iu;
+const FULL_INTEGER_REGEX = /\b(?<amount>\d{4,})\b/gu;
+const IMPLICIT_THOUSAND_CANDIDATE_REGEX =
+  /\b(?<amount>\d{1,3}(?:[.,]\d{1,2})?)(?=\s*(?:$|[,.;!?)]|\b(?:pakai|pake|nggo|make|lewat|via|di|ke|dari|buat|untuk|sama|dan|terus|trus|lalu|kemarin|wingi|kamari|tadi|barusan|hari|aja|saja|doang|ya|nih|dong|masing)\b))/giu;
+const NON_MONETARY_ISO_DATE_REGEX = /\b\d{4}-\d{2}-\d{2}\b/gu;
+const NON_MONETARY_SLASH_DATE_REGEX =
+  /\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/gu;
+const NON_MONETARY_TGL_REGEX = /\b(?:tgl|tanggal)\s+\d{1,2}\b/giu;
+const NON_MONETARY_RELATIVE_DAYS_REGEX =
+  /\b\d+\s+(?:hari|minggu|bulan|tahun)\s+(?:lalu|yang\s+lalu)\b/giu;
+const NON_MONETARY_TIME_REGEX =
+  /\b(?:jam|pukul)\s+\d{1,2}(?:[.:]\d{2})?\b|\b\d{1,2}:\d{2}\b/giu;
+const NON_MONETARY_PERCENT_REGEX = /\b\d{1,3}%/gu;
+const NON_MONETARY_RATIO_REGEX = /\b\d{1,2}\s*[/-]\s*\d{1,2}\b/gu;
+const IMPLICIT_SHORTHAND_TOKEN_REGEX = /^\d{1,3}(?:[.,]\d{1,2})?$/u;
 const WORD_AMOUNT_REGEX =
   /\b(?<words>(?:se(?:ratus|ribu|wu|juta|puluh|belas)|sa(?:rebu|juta)|sak\s+yut[oa]|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|limolas|rolas|telulas|patbelas|sewelas|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh|sebelas|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?:belas|welas|puluh|puluah|pulo|ratus|ratuih|ribu|rebu|rebi|rewu|ewu|juta|juto|yuto|yuta|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|se(?:ratus|ribu|wu|juta|puluh|belas)))*)\b/giu;
 
@@ -350,18 +365,87 @@ export function parseIndonesianAmount(
   );
 }
 
+function stripNonMonetaryNumbers(clause: string): string {
+  return clause
+    .replace(NON_MONETARY_ISO_DATE_REGEX, " ")
+    .replace(NON_MONETARY_SLASH_DATE_REGEX, " ")
+    .replace(NON_MONETARY_TGL_REGEX, " ")
+    .replace(NON_MONETARY_RELATIVE_DAYS_REGEX, " ")
+    .replace(NON_MONETARY_TIME_REGEX, " ")
+    .replace(NON_MONETARY_PERCENT_REGEX, " ")
+    .replace(NON_MONETARY_RATIO_REGEX, " ");
+}
+
+function extractImplicitThousandAmount(sanitized: string): number | null {
+  IMPLICIT_THOUSAND_CANDIDATE_REGEX.lastIndex = 0;
+  let lastRaw: string | null = null;
+  let match = IMPLICIT_THOUSAND_CANDIDATE_REGEX.exec(sanitized);
+  while (match !== null) {
+    if (match.groups?.amount) {
+      lastRaw = match.groups.amount;
+    }
+    match = IMPLICIT_THOUSAND_CANDIDATE_REGEX.exec(sanitized);
+  }
+  if (!lastRaw) {
+    return null;
+  }
+  const value = parseDecimalNumber(lastRaw);
+  if (value === null || value <= 0 || value >= 1000) {
+    return null;
+  }
+  return toPositiveSafeInt(Math.round(value * 1000));
+}
+
+/**
+ * Parses a split-bill or per-person amount token where bare 1-999 integers
+ * follow Indonesian casual shorthand ("50" -> 50.000, "60" -> 60.000) while
+ * explicit units ("50rb", "50.000", "Rp 500", "gopek") stay exact.
+ */
+export function parseShorthandOrExplicitAmount(
+  raw: string | null | undefined
+): number | null {
+  if (!raw) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (IMPLICIT_SHORTHAND_TOKEN_REGEX.test(trimmed)) {
+    const val = parseDecimalNumber(trimmed);
+    if (val !== null && val > 0 && val < 1000) {
+      return toPositiveSafeInt(Math.round(val * 1000));
+    }
+  }
+  return parseIndonesianAmount(trimmed);
+}
+
 /**
  * Extracts the primary monetary amount embedded in a free-form Indonesian clause.
+ * Handles explicit units ("25rb", "1,5jt"), slang ("gopek", "goceng"), formatted
+ * Rupiah ("Rp 500", "25.000"), explicit small units ("370 perak"), full integers
+ * (>= 1000), and casual Indonesian implicit-thousands shorthand ("370" -> 370.000,
+ * "25" -> 25.000, "12,5" -> 12.500) while ignoring dates, times, and quantities.
  */
 export function extractAmountFromClause(clause: string): number | null {
+  const sanitized = stripNonMonetaryNumbers(clause);
+
+  const exactSmallMatch = EXPLICIT_EXACT_RUPIAH_REGEX.exec(sanitized);
+  if (exactSmallMatch?.groups?.amount) {
+    const parsed = parseDecimalNumber(exactSmallMatch.groups.amount);
+    if (parsed !== null && parsed > 0) {
+      return toPositiveSafeInt(parsed);
+    }
+  }
+
   const directStructured =
-    parseSlangAmountText(clause) ?? parseCompoundNumericAmount(clause);
+    parseSlangAmountText(sanitized) ?? parseCompoundNumericAmount(sanitized);
   if (directStructured !== null && directStructured > 0) {
     return directStructured;
   }
 
   FORMATTED_IDR_REGEX.lastIndex = 0;
-  const formattedMatch = FORMATTED_IDR_REGEX.exec(clause);
+  const formattedMatch = FORMATTED_IDR_REGEX.exec(sanitized);
   if (formattedMatch?.groups?.amount) {
     const parsed = parseIndonesianAmount(formattedMatch.groups.amount);
     if (parsed !== null) {
@@ -370,7 +454,7 @@ export function extractAmountFromClause(clause: string): number | null {
   }
 
   PLAIN_THOUSAND_REGEX.lastIndex = 0;
-  const plainThousand = PLAIN_THOUSAND_REGEX.exec(clause);
+  const plainThousand = PLAIN_THOUSAND_REGEX.exec(sanitized);
   if (plainThousand?.groups?.amount) {
     const parsed = parseIndonesianAmount(plainThousand.groups.amount);
     if (parsed !== null) {
@@ -379,22 +463,22 @@ export function extractAmountFromClause(clause: string): number | null {
   }
 
   WORD_AMOUNT_REGEX.lastIndex = 0;
-  let wordMatch = WORD_AMOUNT_REGEX.exec(clause);
+  let wordMatch = WORD_AMOUNT_REGEX.exec(sanitized);
   while (wordMatch !== null) {
     const parsed = parseIndonesianNumberWords(wordMatch.groups?.words ?? "");
     if (parsed !== null && parsed >= 500) {
       return parsed;
     }
-    wordMatch = WORD_AMOUNT_REGEX.exec(clause);
+    wordMatch = WORD_AMOUNT_REGEX.exec(sanitized);
   }
 
-  LARGE_INTEGER_REGEX.lastIndex = 0;
-  const integerMatch = LARGE_INTEGER_REGEX.exec(clause);
-  if (integerMatch?.groups?.amount) {
-    return toPositiveSafeInt(Number(integerMatch.groups.amount));
+  FULL_INTEGER_REGEX.lastIndex = 0;
+  const fullIntegerMatch = FULL_INTEGER_REGEX.exec(sanitized);
+  if (fullIntegerMatch?.groups?.amount) {
+    return toPositiveSafeInt(Number(fullIntegerMatch.groups.amount));
   }
 
-  return null;
+  return extractImplicitThousandAmount(sanitized);
 }
 
 /**

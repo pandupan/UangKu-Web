@@ -479,7 +479,7 @@ export function parseMonthRange(monthInput?: string | null): {
  */
 export function parseTransactionDate(input?: string | null): Date {
   if (!input) {
-    return new Date();
+    return new Date(`${toWibDateKey(new Date())}T12:00:00.000Z`);
   }
   const trimmed = input.trim();
   if (DATE_ONLY_REGEX.test(trimmed)) {

@@ -209,9 +209,11 @@ describe("API Helper Functions", () => {
     expect(getCurrentMonthWIB(utcEvening)).toBe("2027-01");
   });
 
-  test("parses YYYY-MM-DD dates at noon UTC to prevent timezone day shifts", () => {
+  test("parses YYYY-MM-DD dates at noon UTC to prevent timezone day shifts and defaults empty input to WIB noon", () => {
     const parsed = parseTransactionDate("2026-12-26");
     expect(parsed.toISOString()).toBe("2026-12-26T12:00:00.000Z");
+    const defaultParsed = parseTransactionDate(undefined);
+    expect(defaultParsed.toISOString().endsWith("T12:00:00.000Z")).toBe(true);
     expect(() => parseTransactionDate("not-a-date")).toThrow(ApiError);
   });
 

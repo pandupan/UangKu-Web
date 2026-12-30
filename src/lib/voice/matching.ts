@@ -94,7 +94,11 @@ export function matchWalletByIdOrName(
     );
   });
 
-  return partialMatch ?? null;
+  if (partialMatch) {
+    return partialMatch;
+  }
+
+  return findWalletByAliasInText(` ${targetNorm} `, candidates);
 }
 
 const WALLET_ALIAS_RULES: readonly {
@@ -103,52 +107,105 @@ const WALLET_ALIAS_RULES: readonly {
   walletType?: VoiceWalletContext["type"];
 }[] = [
   {
-    aliases: ["m bca", "mbca", "besea", "becea", "bca mobile", "mybca"],
+    aliases: [
+      "m bca",
+      "mbca",
+      "besea",
+      "becea",
+      "be ce a",
+      "em bca",
+      "bca mobile",
+      "mybca",
+      "bank bca",
+    ],
     matchNames: ["bca"],
     walletType: "BANK",
   },
   {
-    aliases: ["livin", "living", "livin mandiri", "mandiri mobile"],
+    aliases: [
+      "livin",
+      "living",
+      "lifin",
+      "liwin",
+      "livin mandiri",
+      "mandiri mobile",
+      "bank mandiri",
+    ],
     matchNames: ["mandiri"],
     walletType: "BANK",
   },
   {
-    aliases: ["brimo", "bri mobile"],
+    aliases: ["brimo", "bri mobile", "berei", "bank bri"],
     matchNames: ["bri"],
     walletType: "BANK",
   },
   {
-    aliases: ["wondr", "wonder", "bni mobile"],
+    aliases: ["wondr", "wonder", "bni mobile", "benei", "bank bni"],
     matchNames: ["bni"],
     walletType: "BANK",
   },
   {
-    aliases: ["byond", "beyond", "bsi mobile"],
+    aliases: ["byond", "beyond", "bsi mobile", "bank bsi"],
     matchNames: ["bsi"],
     walletType: "BANK",
   },
   {
-    aliases: ["kantong jago", "bank jago"],
+    aliases: ["octo", "okto", "cimb niaga", "simb", "sim niaga"],
+    matchNames: ["cimb"],
+    walletType: "BANK",
+  },
+  {
+    aliases: ["kantong jago", "bank jago", "jago syariah"],
     matchNames: ["jago"],
     walletType: "BANK",
   },
   {
-    aliases: ["sbank", "sea bank", "sibank"],
+    aliases: [
+      "sbank",
+      "sea bank",
+      "see bank",
+      "sibank",
+      "si bank",
+      "sebank",
+      "sibeng",
+      "si beng",
+      "sibenk",
+      "si benk",
+      "cibeng",
+      "sibang",
+      "si bang",
+      "sea bang",
+    ],
     matchNames: ["seabank"],
     walletType: "BANK",
   },
   {
-    aliases: ["blu bca"],
+    aliases: ["blu bca", "blue bca", "blu by bca"],
     matchNames: ["blu"],
     walletType: "BANK",
   },
   {
-    aliases: ["spay", "sopei", "shopepay", "shopee pay"],
+    aliases: ["bank jenius", "btpn jenius"],
+    matchNames: ["jenius"],
+    walletType: "BANK",
+  },
+  {
+    aliases: [
+      "spay",
+      "sopei",
+      "shopepay",
+      "shopee pay",
+      "sopipei",
+      "sopi pei",
+      "shopi pay",
+      "shopi pei",
+      "syopipei",
+    ],
     matchNames: ["shopeepay"],
     walletType: "EWALLET",
   },
   {
-    aliases: ["gopei", "go pay", "gopai"],
+    aliases: ["gopei", "go pei", "go pay", "gopai", "go pai"],
     matchNames: ["gopay"],
     walletType: "EWALLET",
   },
@@ -158,9 +215,39 @@ const WALLET_ALIAS_RULES: readonly {
     walletType: "EWALLET",
   },
   {
-    aliases: ["link aja"],
+    aliases: ["link aja", "ling aja", "lingaja"],
     matchNames: ["linkaja"],
     walletType: "EWALLET",
+  },
+  {
+    aliases: ["bibit reksadana", "reksadana bibit"],
+    matchNames: ["bibit"],
+    walletType: "INVESTMENT",
+  },
+  {
+    aliases: ["stokbit", "stok bit", "stock bit"],
+    matchNames: ["stockbit"],
+    walletType: "INVESTMENT",
+  },
+  {
+    aliases: ["ajaib sekuritas", "ajaib saham"],
+    matchNames: ["ajaib"],
+    walletType: "INVESTMENT",
+  },
+  {
+    aliases: ["bareksa reksadana"],
+    matchNames: ["bareksa"],
+    walletType: "INVESTMENT",
+  },
+  {
+    aliases: ["pluang"],
+    matchNames: ["pluang"],
+    walletType: "INVESTMENT",
+  },
+  {
+    aliases: ["ipot"],
+    matchNames: ["ipot"],
+    walletType: "INVESTMENT",
   },
   {
     aliases: [
@@ -527,13 +614,27 @@ export function findExistingWalletByName(
   if (!norm) {
     return null;
   }
-  return (
+  const direct =
     wallets.find(
       (w) =>
         w.name.trim().toLowerCase() === name.trim().toLowerCase() ||
         normalizeKey(w.name) === norm ||
         (compact.length >= 3 && compactKey(w.name) === compact)
-    ) ?? null
+    ) ?? null;
+  if (direct) {
+    return direct;
+  }
+  const exactAliasRule = WALLET_ALIAS_RULES.find((rule) =>
+    rule.aliases.includes(norm)
+  );
+  if (!exactAliasRule) {
+    return null;
+  }
+  return (
+    wallets.find((w) => {
+      const wNorm = normalizeKey(w.name);
+      return exactAliasRule.matchNames.some((mn) => wNorm === mn);
+    }) ?? null
   );
 }
 

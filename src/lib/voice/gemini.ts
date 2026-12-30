@@ -27,6 +27,7 @@ import { uint8ArrayToBase64 } from "./stt";
 import type {
   RawVoiceCategoryDraft,
   RawVoiceDraft,
+  RawVoiceSettlementDraft,
   RawVoiceWalletDraft,
   VoiceCategorizationContext,
   VoiceCategorizeResult,
@@ -41,6 +42,7 @@ interface RawGeminiPayload {
   drafts?: RawVoiceDraft[];
   extractedText?: string;
   isOutOfContext?: boolean;
+  settlementDrafts?: RawVoiceSettlementDraft[];
   summary?: string;
   walletDrafts?: RawVoiceWalletDraft[];
 }
@@ -71,6 +73,9 @@ function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
     const categoryDrafts = Array.isArray(record.categoryDrafts)
       ? (record.categoryDrafts as RawVoiceCategoryDraft[])
       : [];
+    const settlementDrafts = Array.isArray(record.settlementDrafts)
+      ? (record.settlementDrafts as RawVoiceSettlementDraft[])
+      : [];
     const summary =
       typeof record.summary === "string" ? record.summary.trim() : undefined;
     const extractedText =
@@ -83,6 +88,7 @@ function parseGeminiJsonPayload(rawText: string): RawGeminiPayload | null {
       drafts,
       walletDrafts,
       categoryDrafts,
+      settlementDrafts,
       summary,
       extractedText,
     };
@@ -162,15 +168,18 @@ async function requestGeminiStructuredDrafts(params: {
       });
     }
 
-    const { drafts, walletDrafts, categoryDrafts } = normalizeVoiceSetupDrafts({
-      context,
-      rawDrafts: payload.drafts ?? [],
-      rawWalletDrafts: payload.walletDrafts ?? [],
-      rawCategoryDrafts: payload.categoryDrafts ?? [],
-    });
+    const { drafts, walletDrafts, categoryDrafts, settlementDrafts } =
+      normalizeVoiceSetupDrafts({
+        context,
+        rawDrafts: payload.drafts ?? [],
+        rawWalletDrafts: payload.walletDrafts ?? [],
+        rawCategoryDrafts: payload.categoryDrafts ?? [],
+        rawSettlementDrafts: payload.settlementDrafts ?? [],
+      });
     const defaultSummary = buildSetupFallbackSummary({
       walletCount: walletDrafts.length,
       categoryCount: categoryDrafts.length,
+      settlementCount: settlementDrafts.length,
       txCount: drafts.length,
     });
     const summary = payload.summary
@@ -185,6 +194,7 @@ async function requestGeminiStructuredDrafts(params: {
       drafts,
       walletDrafts,
       categoryDrafts,
+      settlementDrafts,
     };
   } catch {
     return null;
@@ -268,6 +278,7 @@ export async function categorizeTranscript(params: {
     drafts: fallback.drafts,
     walletDrafts: fallback.walletDrafts,
     categoryDrafts: fallback.categoryDrafts,
+    settlementDrafts: fallback.settlementDrafts,
     ...(fallback.isOutOfContext ? { isOutOfContext: true } : {}),
   };
 }
@@ -328,7 +339,9 @@ async function requestGeminiReceiptDrafts(params: {
       return null;
     }
 
-    const drafts = normalizeVoiceDrafts(payload.drafts ?? [], context);
+    const drafts = normalizeVoiceDrafts(payload.drafts ?? [], context, {
+      isReceipt: true,
+    });
     const defaultSummary =
       drafts.length > 0
         ? `Berhasil membaca ${drafts.length} transaksi dari foto. Periksa detailnya sebelum disimpan, ya.`
@@ -346,6 +359,7 @@ async function requestGeminiReceiptDrafts(params: {
       drafts,
       walletDrafts: [],
       categoryDrafts: [],
+      settlementDrafts: [],
     };
   } catch {
     return null;

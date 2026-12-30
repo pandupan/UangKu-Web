@@ -3,7 +3,7 @@
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { UangkuMascotSticker } from "@/components/uangku/stickers";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -19,7 +19,12 @@ function ResetPasswordContent() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -138,7 +143,12 @@ function ResetPasswordContent() {
   }
 
   return (
-    <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+    <form
+      className="space-y-4"
+      method="post"
+      noValidate
+      onSubmit={handleSubmit}
+    >
       <div>
         <label
           className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
@@ -252,7 +262,7 @@ function ResetPasswordContent() {
       <button
         className="sticker-btn t-btn t-focus flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#8AE8A8] px-6 py-3 text-sm font-extrabold text-[#111111] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         data-testid="reset-submit"
-        disabled={submitting}
+        disabled={submitting || !hydrated}
         type="submit"
       >
         {submitting ? (

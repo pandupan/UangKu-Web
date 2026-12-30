@@ -26,6 +26,7 @@ import type {
   VoiceCategorizeResponse,
   VoiceCategoryDraftItem,
   VoiceDraftItem,
+  VoiceSettlementDraftItem,
   VoiceTranscribeResponse,
   VoiceWalletDraftItem,
   WalletItem,
@@ -33,6 +34,7 @@ import type {
 import { VoiceDraftCard } from "./voice-draft-card";
 import {
   VoiceCategoryDraftCard,
+  VoiceSettlementDraftCard,
   VoiceWalletDraftCard,
 } from "./voice-setup-draft-cards";
 
@@ -528,6 +530,80 @@ async function createCategoryDraftsBatch(
   return createdAny;
 }
 
+function validateActionableSettlements(
+  actionableSettlements: readonly VoiceSettlementDraftItem[],
+  defaultWalletId: string | null
+): string | null {
+  for (const sd of actionableSettlements) {
+    if (!sd.transactionId) {
+      return "Catatan hutang yang akan dilunasi belum ditemukan.";
+    }
+    if (!(sd.walletId ?? defaultWalletId)) {
+      return "Pilih dompet untuk memproses pelunasan terlebih dulu.";
+    }
+  }
+  return null;
+}
+
+async function applyVoiceSettlementsBatch(
+  actionableSettlements: readonly VoiceSettlementDraftItem[],
+  defaultWalletId: string | null,
+  settledTempIds: Set<string>
+): Promise<void> {
+  for (const sd of actionableSettlements) {
+    const walletId = sd.walletId ?? defaultWalletId;
+    if (!(sd.transactionId && walletId)) {
+      continue;
+    }
+    // biome-ignore lint/performance/noAwaitInLoops: sequential settlements preserve deterministic wallet order and partial-retry tracking
+    await apiFetch(
+      `/api/transactions/${encodeURIComponent(sd.transactionId)}/settle`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          action: sd.action,
+          walletId,
+        }),
+      }
+    );
+    settledTempIds.add(sd.tempId);
+  }
+}
+
+function buildVoicePreflightError(params: {
+  actionableSettlements: readonly VoiceSettlementDraftItem[];
+  activeCoupleSpace: VoiceModalProps["activeCoupleSpace"];
+  categoryDrafts: readonly VoiceCategoryDraftItem[];
+  defaultWalletId: string | null;
+  drafts: readonly VoiceDraftItem[];
+  walletDrafts: readonly VoiceWalletDraftItem[];
+}): string | null {
+  const {
+    actionableSettlements,
+    activeCoupleSpace,
+    categoryDrafts,
+    defaultWalletId,
+    drafts,
+    walletDrafts,
+  } = params;
+  const setupError = validateSetupDrafts(walletDrafts, categoryDrafts);
+  if (setupError) {
+    return setupError;
+  }
+  const settlementError = validateActionableSettlements(
+    actionableSettlements,
+    defaultWalletId
+  );
+  if (settlementError) {
+    return settlementError;
+  }
+  const emptyMaps = createEmptySetupMaps();
+  const preflightItems = drafts.map((draft) =>
+    mapSingleDraftToItem(draft, defaultWalletId, activeCoupleSpace, emptyMaps)
+  );
+  return validateDraftItems(preflightItems);
+}
+
 async function createSetupDraftsInParallel(
   walletDrafts: readonly VoiceWalletDraftItem[],
   categoryDrafts: readonly VoiceCategoryDraftItem[],
@@ -601,6 +677,14 @@ function VoiceOutOfContextBanner({
   );
 }
 
+function isSettlementActionable(sd: VoiceSettlementDraftItem): boolean {
+  return (
+    sd.action === "MARK_PAID" ||
+    sd.action === "SETTLE_EXTERNAL" ||
+    sd.action === "CONFIRM"
+  );
+}
+
 interface VoiceApprovalSectionProps {
   activeCoupleSpace: VoiceModalProps["activeCoupleSpace"];
   categories: readonly CategoryItem[];
@@ -608,10 +692,13 @@ interface VoiceApprovalSectionProps {
   drafts: readonly VoiceDraftItem[];
   onChangeCategoryDraft: (updated: VoiceCategoryDraftItem) => void;
   onChangeDraft: (updated: VoiceDraftItem) => void;
+  onChangeSettlementDraft: (updated: VoiceSettlementDraftItem) => void;
   onChangeWalletDraft: (updated: VoiceWalletDraftItem) => void;
   onRemoveCategoryDraft: (tempId: string) => void;
   onRemoveDraft: (tempId: string) => void;
+  onRemoveSettlementDraft: (tempId: string) => void;
   onRemoveWalletDraft: (tempId: string) => void;
+  settlementDrafts: readonly VoiceSettlementDraftItem[];
   summaryText: string;
   walletDrafts: readonly VoiceWalletDraftItem[];
   wallets: readonly WalletItem[];
@@ -624,16 +711,22 @@ function VoiceApprovalSection({
   drafts,
   onChangeCategoryDraft,
   onChangeDraft,
+  onChangeSettlementDraft,
   onChangeWalletDraft,
   onRemoveCategoryDraft,
   onRemoveDraft,
+  onRemoveSettlementDraft,
   onRemoveWalletDraft,
+  settlementDrafts,
   summaryText,
   walletDrafts,
   wallets,
 }: VoiceApprovalSectionProps) {
   const totalDraftCount =
-    walletDrafts.length + categoryDrafts.length + drafts.length;
+    walletDrafts.length +
+    categoryDrafts.length +
+    settlementDrafts.length +
+    drafts.length;
 
   return (
     <div className="space-y-4" data-testid="voice-approval-section">
@@ -723,6 +816,34 @@ function VoiceApprovalSection({
             </div>
           ) : null}
 
+          {settlementDrafts.length > 0 ? (
+            <div
+              className="space-y-3"
+              data-testid="voice-settlement-drafts-section"
+            >
+              <div className="flex items-center gap-2">
+                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                  Pelunasan Hutang / Piutang
+                </h4>
+                <span className="rounded-full border border-[#111111] bg-[#8AE8A8] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                  {settlementDrafts.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {settlementDrafts.map((sd, idx) => (
+                  <VoiceSettlementDraftCard
+                    draft={sd}
+                    index={idx}
+                    key={sd.tempId}
+                    onChange={onChangeSettlementDraft}
+                    onRemove={onRemoveSettlementDraft}
+                    wallets={wallets}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {drafts.length > 0 ? (
             <div
               className="space-y-3"
@@ -777,6 +898,9 @@ export function VoiceModal({
   const [walletDrafts, setWalletDrafts] = useState<VoiceWalletDraftItem[]>([]);
   const [categoryDrafts, setCategoryDrafts] = useState<
     VoiceCategoryDraftItem[]
+  >([]);
+  const [settlementDrafts, setSettlementDrafts] = useState<
+    VoiceSettlementDraftItem[]
   >([]);
   const [drafts, setDrafts] = useState<VoiceDraftItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -852,12 +976,14 @@ export function VoiceModal({
         setIsOutOfContext(true);
         setWalletDrafts([]);
         setCategoryDrafts([]);
+        setSettlementDrafts([]);
         setDrafts([]);
         setSummaryText(data.summary);
       } else {
         setIsOutOfContext(false);
         setWalletDrafts(data.walletDrafts ?? []);
         setCategoryDrafts(data.categoryDrafts ?? []);
+        setSettlementDrafts(data.settlementDrafts ?? []);
         setDrafts(data.drafts);
         setSummaryText(data.summary);
       }
@@ -964,8 +1090,14 @@ export function VoiceModal({
   }
 
   async function handleSaveAllDrafts() {
+    const actionableSettlements = settlementDrafts.filter(
+      isSettlementActionable
+    );
     const totalCount =
-      walletDrafts.length + categoryDrafts.length + drafts.length;
+      walletDrafts.length +
+      categoryDrafts.length +
+      actionableSettlements.length +
+      drafts.length;
     if (totalCount === 0) {
       return;
     }
@@ -978,13 +1110,16 @@ export function VoiceModal({
     }
 
     const defaultWalletId = wallets.find((w) => !w.isArchived)?.id ?? null;
-    const emptyMaps = createEmptySetupMaps();
-    const preflightItems = drafts.map((draft) =>
-      mapSingleDraftToItem(draft, defaultWalletId, activeCoupleSpace, emptyMaps)
-    );
-    const txValidationError = validateDraftItems(preflightItems);
-    if (txValidationError) {
-      setGlobalError(txValidationError);
+    const preflightError = buildVoicePreflightError({
+      walletDrafts,
+      categoryDrafts,
+      actionableSettlements,
+      drafts,
+      defaultWalletId,
+      activeCoupleSpace,
+    });
+    if (preflightError) {
+      setGlobalError(preflightError);
       return;
     }
 
@@ -992,7 +1127,39 @@ export function VoiceModal({
     const setupMaps = createEmptySetupMaps();
     const remainingWallets = new Set(walletDrafts.map((wd) => wd.tempId));
     const remainingCategories = new Set(categoryDrafts.map((cd) => cd.tempId));
+    const settledTempIds = new Set<string>();
     let createdAnySetup = false;
+
+    const flushPartialProgress = () => {
+      setWalletDrafts((prev) =>
+        prev.filter((wd) => remainingWallets.has(wd.tempId))
+      );
+      setCategoryDrafts((prev) =>
+        prev.filter((cd) => remainingCategories.has(cd.tempId))
+      );
+      setSettlementDrafts((prev) =>
+        prev.filter((sd) => !settledTempIds.has(sd.tempId))
+      );
+      setDrafts((prev) => patchDraftsWithCreatedRefs(prev, setupMaps));
+      dispatchUangkuRefresh();
+      onSaved?.();
+    };
+
+    const hasPartialProgress = () =>
+      createdAnySetup ||
+      settledTempIds.size > 0 ||
+      remainingWallets.size < walletDrafts.length ||
+      remainingCategories.size < categoryDrafts.length;
+
+    const resetVoiceState = () => {
+      setWalletDrafts([]);
+      setCategoryDrafts([]);
+      setSettlementDrafts([]);
+      setDrafts([]);
+      setTranscript("");
+      setSummaryText("");
+      setIsOutOfContext(false);
+    };
 
     try {
       createdAnySetup = await createSetupDraftsInParallel(
@@ -1003,45 +1170,39 @@ export function VoiceModal({
         remainingCategories
       );
 
-      if (drafts.length > 0) {
-        const items = drafts.map((draft) =>
-          mapSingleDraftToItem(
-            draft,
-            defaultWalletId,
-            activeCoupleSpace,
-            setupMaps
-          )
-        );
+      await applyVoiceSettlementsBatch(
+        actionableSettlements,
+        defaultWalletId,
+        settledTempIds
+      );
+
+      const items = drafts.map((draft) =>
+        mapSingleDraftToItem(
+          draft,
+          defaultWalletId,
+          activeCoupleSpace,
+          setupMaps
+        )
+      );
+      if (items.length > 0) {
         await apiFetch("/api/transactions", {
           method: "POST",
           body: JSON.stringify({ items }),
         });
       }
 
-      dispatchUangkuRefresh();
-      setWalletDrafts([]);
-      setCategoryDrafts([]);
-      setDrafts([]);
-      setTranscript("");
-      setSummaryText("");
-      setIsOutOfContext(false);
+      dispatchUangkuRefresh({
+        savedDates:
+          items.length > 0 ? items.map((item) => item.date) : undefined,
+        savedCount: items.length,
+        source: "voice",
+      });
+      resetVoiceState();
       onSaved?.();
       onClose();
     } catch (err) {
-      const didCreate =
-        createdAnySetup ||
-        remainingWallets.size < walletDrafts.length ||
-        remainingCategories.size < categoryDrafts.length;
-      if (didCreate) {
-        setWalletDrafts((prev) =>
-          prev.filter((wd) => remainingWallets.has(wd.tempId))
-        );
-        setCategoryDrafts((prev) =>
-          prev.filter((cd) => remainingCategories.has(cd.tempId))
-        );
-        setDrafts((prev) => patchDraftsWithCreatedRefs(prev, setupMaps));
-        dispatchUangkuRefresh();
-        onSaved?.();
+      if (hasPartialProgress()) {
+        flushPartialProgress();
       }
       setGlobalError(
         err instanceof Error
@@ -1084,8 +1245,14 @@ export function VoiceModal({
   }
 
   const isProcessing = phase !== "idle";
+  const actionableSettlementCount = settlementDrafts.filter(
+    isSettlementActionable
+  ).length;
   const totalDraftCount =
-    walletDrafts.length + categoryDrafts.length + drafts.length;
+    walletDrafts.length +
+    categoryDrafts.length +
+    actionableSettlementCount +
+    drafts.length;
 
   return (
     <div
@@ -1278,6 +1445,13 @@ export function VoiceModal({
                   )
                 );
               }}
+              onChangeSettlementDraft={(updated) => {
+                setSettlementDrafts((prev) =>
+                  prev.map((item) =>
+                    item.tempId === updated.tempId ? updated : item
+                  )
+                );
+              }}
               onChangeWalletDraft={(updated) => {
                 setWalletDrafts((prev) =>
                   prev.map((item) =>
@@ -1291,7 +1465,13 @@ export function VoiceModal({
                   prev.filter((item) => item.tempId !== tempId)
                 );
               }}
+              onRemoveSettlementDraft={(tempId) => {
+                setSettlementDrafts((prev) =>
+                  prev.filter((item) => item.tempId !== tempId)
+                );
+              }}
               onRemoveWalletDraft={handleRemoveWalletDraft}
+              settlementDrafts={settlementDrafts}
               summaryText={summaryText}
               walletDrafts={walletDrafts}
               wallets={wallets}

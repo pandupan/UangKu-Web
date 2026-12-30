@@ -25,6 +25,7 @@ export {
   PRIMARY_WHISPER_MODEL,
   STT_UNAVAILABLE_CODE,
   STT_UNAVAILABLE_MESSAGE,
+  WHISPER_FINANCE_INITIAL_PROMPT,
 } from "./voice/constants";
 export {
   isValidIsoDate,
@@ -47,6 +48,13 @@ export {
   buildVoiceCategorizationPrompt,
 } from "./voice/prompt";
 export {
+  isDebtRepaymentClause,
+  normalizeVoiceSettlementDrafts,
+  parseRepaymentClause,
+  rescueMisclassifiedRepaymentDrafts,
+} from "./voice/settlements";
+export {
+  normalizeIndonesianFinanceTranscript,
   transcribeAudioWithWorkersAI,
   uint8ArrayToBase64,
   validateAudioUpload,
@@ -55,6 +63,7 @@ export {
 export type {
   RawVoiceCategoryDraft,
   RawVoiceDraft,
+  RawVoiceSettlementDraft,
   RawVoiceWalletDraft,
   VoiceCategorizationContext,
   VoiceCategorizeResult,
@@ -63,7 +72,10 @@ export type {
   VoiceDraftTransaction,
   VoiceErrorCode,
   VoiceFriendContext,
+  VoiceOpenDebtContext,
   VoicePartnerContext,
+  VoiceSettlementAction,
+  VoiceSettlementDraft,
   VoiceTranscribeResult,
   VoiceWalletContext,
   VoiceWalletDraft,
@@ -71,3 +83,7 @@ export type {
   WhisperAiBinding,
 } from "./voice/types";
 export { VoicePipelineError } from "./voice/types";
+export {
+  canonicalizeWalletBrandName,
+  findWalletBrandRule,
+} from "./voice/visuals";

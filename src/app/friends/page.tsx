@@ -852,15 +852,39 @@ function FriendRequestsSection({
 }
 
 function FriendCard({
+  confirmableReceivables,
   friend,
+  payableDebts,
   onRecordDebt,
   onRemove,
+  onSettle,
 }: {
+  confirmableReceivables: TransactionItem[];
   friend: FriendItem;
   onRecordDebt: (friend: FriendItem) => void;
   onRemove: (friend: FriendItem) => void;
+  onSettle: (tx: TransactionItem, mode: SettleModalMode) => void;
+  payableDebts: TransactionItem[];
 }) {
   const badge = getNetBalanceBadge(friend.netBalance);
+  const [firstPayable] = payableDebts;
+  const [firstConfirmable] = confirmableReceivables;
+
+  function handlePayDebtClick() {
+    if (!firstPayable) {
+      return;
+    }
+    if (payableDebts.length === 1) {
+      const isPaired = Boolean(
+        firstPayable.counterpartyUserId && firstPayable.linkedTransactionId
+      );
+      onSettle(firstPayable, isPaired ? "MARK_PAID" : "SETTLE_EXTERNAL");
+      return;
+    }
+    document
+      .querySelector("#friends-unsettled-title")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   return (
     <article
@@ -901,29 +925,65 @@ function FriendCard({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          className="sticker-btn t-btn inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-2 text-xs font-extrabold text-[#111111]"
-          data-friend-id={friend.user.id}
-          data-testid="friends-record-debt-btn"
-          onClick={() => onRecordDebt(friend)}
-          type="button"
-        >
-          <HandCoins aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>Catat Hutang/Piutang</span>
-        </button>
+      <div className="space-y-2">
+        {firstPayable ? (
+          <button
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-2 text-xs font-extrabold text-[#111111]"
+            data-friend-id={friend.user.id}
+            data-testid="friends-card-pay-debt-btn"
+            onClick={handlePayDebtClick}
+            type="button"
+          >
+            <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {payableDebts.length > 1
+                ? `Bayar Hutang (${payableDebts.length})`
+                : "Bayar Hutang"}
+            </span>
+          </button>
+        ) : null}
 
-        <button
-          aria-label={`Hapus ${friend.user.name} dari daftar teman`}
-          className="sticker-btn t-btn t-btn--icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4] hover:bg-[#E85D26] hover:text-[#111111]"
-          data-friendship-id={friend.friendshipId}
-          data-testid="friends-remove-btn"
-          onClick={() => onRemove(friend)}
-          title="Hapus Teman"
-          type="button"
-        >
-          <Trash2 aria-hidden="true" className="h-4 w-4" />
-        </button>
+        {!firstPayable && firstConfirmable ? (
+          <button
+            className="sticker-btn t-btn t-focus inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#8AE8A8] px-3.5 py-2 text-xs font-extrabold text-[#111111]"
+            data-friend-id={friend.user.id}
+            data-testid="friends-card-confirm-btn"
+            onClick={() => onSettle(firstConfirmable, "CONFIRM")}
+            type="button"
+          >
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Konfirmasi Terima</span>
+          </button>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={`sticker-btn t-btn t-focus inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold ${
+              firstPayable || firstConfirmable
+                ? "bg-[#2E2D38] text-[#FAF8F4]"
+                : "bg-[#FFD54F] text-[#111111]"
+            }`}
+            data-friend-id={friend.user.id}
+            data-testid="friends-record-debt-btn"
+            onClick={() => onRecordDebt(friend)}
+            type="button"
+          >
+            <HandCoins aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Catat Hutang/Piutang</span>
+          </button>
+
+          <button
+            aria-label={`Hapus ${friend.user.name} dari daftar teman`}
+            className="sticker-btn t-btn t-btn--icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4] hover:bg-[#E85D26] hover:text-[#111111]"
+            data-friendship-id={friend.friendshipId}
+            data-testid="friends-remove-btn"
+            onClick={() => onRemove(friend)}
+            title="Hapus Teman"
+            type="button"
+          >
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -1384,20 +1444,42 @@ function FriendsPageContent() {
             className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
             data-testid="friends-list"
           >
-            {friends.map((friend) => (
-              <FriendCard
-                friend={friend}
-                key={friend.friendshipId}
-                onRecordDebt={(target) =>
-                  openTransactionModal({
-                    type: "RECEIVABLE",
-                    counterpartyName: target.user.name,
-                    counterpartyUserId: target.user.id,
-                  })
-                }
-                onRemove={(target) => setRemoveTarget(target)}
-              />
-            ))}
+            {friends.map((friend) => {
+              const payableDebts = unsettledDebts.filter(
+                (tx) =>
+                  tx.userId === currentUserId &&
+                  tx.counterpartyUserId === friend.user.id &&
+                  tx.type === "DEBT" &&
+                  tx.debtStatus === "UNPAID"
+              );
+              const confirmableReceivables = unsettledDebts.filter(
+                (tx) =>
+                  tx.userId === currentUserId &&
+                  tx.counterpartyUserId === friend.user.id &&
+                  tx.type === "RECEIVABLE" &&
+                  tx.debtStatus === "PENDING_CONFIRMATION"
+              );
+              return (
+                <FriendCard
+                  confirmableReceivables={confirmableReceivables}
+                  friend={friend}
+                  key={friend.friendshipId}
+                  onRecordDebt={(target) =>
+                    openTransactionModal({
+                      type: "RECEIVABLE",
+                      counterpartyName: target.user.name,
+                      counterpartyUserId: target.user.id,
+                    })
+                  }
+                  onRemove={(target) => setRemoveTarget(target)}
+                  onSettle={(tx, mode) => {
+                    setSettleMode(mode);
+                    setSettleTx(tx);
+                  }}
+                  payableDebts={payableDebts}
+                />
+              );
+            })}
           </div>
         )}
       </section>

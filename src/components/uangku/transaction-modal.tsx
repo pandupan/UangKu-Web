@@ -60,6 +60,9 @@ interface TransactionModalProps {
   wallets: readonly WalletItem[];
 }
 
+const REPAYMENT_DESCRIPTION_REGEX =
+  /\b(?:bayar|bayarin|lunas|lunasi|lunasin|melunasi|balikin|kembalikan|ngembaliin|cicil|nyicil)\b.*\b(?:hutang|utang|pinjaman)\b|\b(?:hutang|utang|pinjaman)\b.*\b(?:lunas|dibayar|sudah\s+bayar|udah\s+bayar)\b/iu;
+
 const TX_TYPE_OPTIONS: readonly {
   label: string;
   value: TransactionTypeValue;
@@ -883,9 +886,10 @@ function WalletSelectSection({
   if (type === "DEBT") {
     return (
       <div className="rounded-2xl border-2 border-[#111111] bg-[#2D2640] px-3.5 py-2.5 text-xs font-medium text-[#E5DFFF]">
-        Catat <strong>Hutang</strong> tidak langsung mengubah saldo dompet saat
-        ini. Saldo dompet baru berkurang ketika kamu menandainya{" "}
-        <strong>Lunas</strong>.
+        Catat <strong>Hutang</strong> hanya saat kamu baru meminjam uang (belum
+        mengubah saldo dompet). Untuk melunasi hutang yang sudah ada, gunakan
+        tombol <strong>Tandai Sudah Bayar</strong> di halaman Transaksi atau
+        Teman.
       </div>
     );
   }
@@ -1333,7 +1337,11 @@ export function TransactionModal({
         method: editingTransaction ? "PATCH" : "POST",
         body: JSON.stringify(payload),
       });
-      dispatchUangkuRefresh();
+      dispatchUangkuRefresh({
+        savedDates: [payload.date],
+        savedCount: 1,
+        source: "manual",
+      });
       onSaved?.();
       onClose();
     } catch (err) {
@@ -1467,6 +1475,20 @@ export function TransactionModal({
               type="text"
               value={form.description}
             />
+            {!editingTransaction &&
+            form.type === "DEBT" &&
+            REPAYMENT_DESCRIPTION_REGEX.test(form.description) ? (
+              <div
+                className="mt-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3.5 py-2.5 text-xs leading-relaxed font-bold text-[#111111]"
+                data-testid="tx-debt-repayment-warning"
+                role="alert"
+              >
+                Perhatian: Menyimpan ini sebagai Hutang baru justru akan
+                menambah hutangmu. Jika kamu ingin membayar hutang yang sudah
+                tercatat, tutup jendela ini lalu tekan Tandai Sudah Bayar di
+                halaman Transaksi atau Teman.
+              </div>
+            ) : null}
           </div>
 
           <WalletSelectSection

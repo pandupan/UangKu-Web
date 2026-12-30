@@ -11,12 +11,82 @@ import {
   RECEIPT_EXTENSION_TO_MIME,
   STT_UNAVAILABLE_CODE,
   STT_UNAVAILABLE_MESSAGE,
+  WHISPER_FINANCE_INITIAL_PROMPT,
 } from "./constants";
 import type { VoiceTranscribeResult, WhisperAiBinding } from "./types";
 import { VoicePipelineError } from "./types";
 
 const STT_UNAVAILABLE_ERROR_REGEX =
   /remote|local|offline|not available|unavailable|not enabled|unauthenticated|authentication|fetch failed|network|econnrefused|binding|stub|proxy|503|401|403/iu;
+
+const WHISPER_PROMPT_ECHO_PREFIX = "SeaBank, BCA, Mandiri, Livin";
+
+const CONTEXT_SIBANG_REGEX =
+  /\b(?<prefix>bank|di|ke|dari|pakai|pake|nggo|make|dompet|rekening|saldo|uang|duit|transfer|tf)\s+(?:si\s*bang|sibang|sea\s*bang)\b/giu;
+
+const TRANSCRIPT_PHONETIC_RULES: readonly {
+  pattern: RegExp;
+  replacement: string;
+}[] = [
+  {
+    pattern:
+      /\b(?:si\s*beng|sibeng|si\s*benk|sibenk|cibeng|si\s*bank|sibank|sebank|see\s*bank|sea\s*bank|sbank)\b/giu,
+    replacement: "SeaBank",
+  },
+  {
+    pattern:
+      /\b(?:sopi\s*pei|sopipei|shopi\s*pei|shopi\s*pay|shopepay|syopi\s*pei|syopipei|sopei)\b/giu,
+    replacement: "ShopeePay",
+  },
+  {
+    pattern: /\b(?:go\s*pei|gopei|gopai|go\s*pai)\b/giu,
+    replacement: "GoPay",
+  },
+  {
+    pattern: /\b(?:besea|becea|be\s+ce\s+a)\b/giu,
+    replacement: "BCA",
+  },
+  {
+    pattern: /\b(?:lifin|liwin)\b/giu,
+    replacement: "Livin",
+  },
+  {
+    pattern: /\b(?:ling\s*aja|lingaja)\b/giu,
+    replacement: "LinkAja",
+  },
+  {
+    pattern: /\b(?:stok\s*bit|stokbit|stock\s*bit)\b/giu,
+    replacement: "Stockbit",
+  },
+  {
+    pattern: /\bblue\s+bca\b/giu,
+    replacement: "blu BCA",
+  },
+  {
+    pattern: /\b(?:speileter|s\s*pay\s*later)\b/giu,
+    replacement: "SPayLater",
+  },
+  {
+    pattern: /\bpeileter\b/giu,
+    replacement: "Paylater",
+  },
+];
+
+/**
+ * Conservatively normalizes unambiguous Indonesian Whisper phonetic mishearings
+ * for bank, e-wallet, investment, and paylater brands without altering slang
+ * numerals such as "gopek" (500) or ordinary greetings such as "si bang Budi".
+ */
+export function normalizeIndonesianFinanceTranscript(
+  transcript: string
+): string {
+  let result = transcript;
+  for (const rule of TRANSCRIPT_PHONETIC_RULES) {
+    result = result.replace(rule.pattern, rule.replacement);
+  }
+  result = result.replace(CONTEXT_SIBANG_REGEX, "$<prefix> SeaBank");
+  return result;
+}
 
 /**
  * Encodes a byte buffer into a base64 string using fixed-size chunks
@@ -169,6 +239,7 @@ export async function transcribeAudioWithWorkersAI(params: {
       audio: base64Audio,
       language,
       task: "transcribe",
+      initial_prompt: WHISPER_FINANCE_INITIAL_PROMPT,
     });
     transcript = turboResult.text?.trim() ?? "";
   } catch (turboError) {
@@ -195,6 +266,13 @@ export async function transcribeAudioWithWorkersAI(params: {
     }
   }
 
+  if (
+    transcript === WHISPER_FINANCE_INITIAL_PROMPT ||
+    transcript.startsWith(WHISPER_PROMPT_ECHO_PREFIX)
+  ) {
+    transcript = "";
+  }
+
   if (!transcript) {
     throw new VoicePipelineError(
       "Suara tidak terdeteksi atau terlalu pelan. Coba rekam ulang atau ketik catatan secara langsung.",
@@ -203,7 +281,7 @@ export async function transcribeAudioWithWorkersAI(params: {
   }
 
   return {
-    transcript,
+    transcript: normalizeIndonesianFinanceTranscript(transcript),
     provider: "cloudflare-whisper",
     model: usedModel,
     latencyMs: Math.max(0, Math.round(performance.now() - startTime)),

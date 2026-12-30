@@ -347,12 +347,32 @@ export interface VoiceTranscribeResponse {
   transcript: string;
 }
 
+export type VoiceSettlementAction =
+  "MARK_PAID" | "SETTLE_EXTERNAL" | "CONFIRM" | "WAIT_DEBTOR" | "UNMATCHED";
+
+export interface VoiceSettlementDraftItem {
+  action: VoiceSettlementAction;
+  amount: number;
+  counterpartyName: string | null;
+  counterpartyUserId: string | null;
+  direction: "PAY_DEBT" | "RECEIVE_REPAYMENT";
+  isPaired: boolean;
+  matchedAmount: number | null;
+  matchedDescription: string | null;
+  reasoning?: string;
+  tempId: string;
+  transactionId: string | null;
+  walletId: string | null;
+  walletName: string | null;
+}
+
 export interface VoiceCategorizeResponse {
   categoryDrafts?: VoiceCategoryDraftItem[];
   drafts: VoiceDraftItem[];
   isOutOfContext?: boolean;
   latencyMs: number;
   model: string;
+  settlementDrafts?: VoiceSettlementDraftItem[];
   summary: string;
   transcript: string;
   walletDrafts?: VoiceWalletDraftItem[];

@@ -2,7 +2,7 @@ import type { SplitModeValue, TransactionTypeValue } from "../accounting";
 import { calculatePatunganSplit } from "../accounting";
 import { parseIndonesianAmount } from "./amounts";
 import { VALID_SPLIT_MODES, VALID_TRANSACTION_TYPES } from "./constants";
-import { isValidIsoDate, resolveReferenceDate } from "./dates";
+import { isValidIsoDate, resolveReferenceDate, shiftIsoDate } from "./dates";
 import { resolveFriendMatch } from "./friends";
 import {
   getDefaultWallet,
@@ -18,14 +18,20 @@ import {
   resolveWalletLink,
   sanitizeFriendlyCopy,
 } from "./normalize-links";
+import {
+  normalizeVoiceSettlementDrafts,
+  rescueMisclassifiedRepaymentDrafts,
+} from "./settlements";
 import type {
   RawVoiceCategoryDraft,
   RawVoiceDraft,
+  RawVoiceSettlementDraft,
   RawVoiceWalletDraft,
   VoiceCategorizationContext,
   VoiceCategoryDraft,
   VoiceDraftTransaction,
   VoicePartnerContext,
+  VoiceSettlementDraft,
   VoiceWalletContext,
   VoiceWalletDraft,
 } from "./types";
@@ -63,11 +69,18 @@ function normalizeSplitMode(rawMode?: string | null): SplitModeValue {
 
 function normalizeDraftDate(
   rawDate: string | null | undefined,
-  referenceDate: string
+  referenceDate: string,
+  options?: { isReceipt?: boolean }
 ): string {
   if (rawDate) {
     const candidate = rawDate.trim().slice(0, 10);
     if (isValidIsoDate(candidate)) {
+      if (options?.isReceipt) {
+        const maxAllowed = shiftIsoDate(referenceDate, 1);
+        if (candidate < "2000-01-01" || candidate > maxAllowed) {
+          return referenceDate;
+        }
+      }
       return candidate;
     }
   }
@@ -461,7 +474,8 @@ function normalizeSingleDraft(
   index: number,
   context: VoiceCategorizationContext,
   referenceDate: string,
-  links?: ResolvedSetupLinks
+  links?: ResolvedSetupLinks,
+  options?: { isReceipt?: boolean }
 ): VoiceDraftTransaction | null {
   const amount = parseIndonesianAmount(raw.amount);
   if (amount === null || amount <= 0) {
@@ -469,7 +483,7 @@ function normalizeSingleDraft(
   }
 
   const type = normalizeDraftType(raw.type);
-  const date = normalizeDraftDate(raw.date, referenceDate);
+  const date = normalizeDraftDate(raw.date, referenceDate, options);
   const rawDescription = raw.description?.trim().slice(0, 160) ?? "";
   const rawCounterparty = raw.counterpartyName?.trim().slice(0, 80) || null;
 
@@ -598,7 +612,8 @@ function normalizeSingleDraft(
  */
 export function normalizeVoiceDrafts(
   rawDrafts: readonly RawVoiceDraft[],
-  context: VoiceCategorizationContext
+  context: VoiceCategorizationContext,
+  options?: { isReceipt?: boolean }
 ): VoiceDraftTransaction[] {
   const referenceDate = resolveReferenceDate(context.clientDate);
   const normalized: VoiceDraftTransaction[] = [];
@@ -608,7 +623,9 @@ export function normalizeVoiceDrafts(
       raw,
       normalized.length,
       context,
-      referenceDate
+      referenceDate,
+      undefined,
+      options
     );
     if (draft) {
       normalized.push(draft);
@@ -619,19 +636,21 @@ export function normalizeVoiceDrafts(
 }
 
 /**
- * Normalizes wallet creation drafts, category creation drafts, and transaction
- * drafts together. Deduplicates against existing user wallets and categories
- * (remapping referencing transaction drafts to the real DB IDs) and links new
- * setup drafts via tempId.
+ * Normalizes wallet creation drafts, category creation drafts, transaction
+ * drafts, and debt settlement drafts together. Deduplicates against existing
+ * user wallets and categories (remapping referencing transaction drafts to the
+ * real DB IDs) and ensures debt repayment drafts never turn into new DEBT rows.
  */
 export function normalizeVoiceSetupDrafts(params: {
   context: VoiceCategorizationContext;
   rawCategoryDrafts?: readonly RawVoiceCategoryDraft[];
   rawDrafts?: readonly RawVoiceDraft[];
+  rawSettlementDrafts?: readonly RawVoiceSettlementDraft[];
   rawWalletDrafts?: readonly RawVoiceWalletDraft[];
 }): {
   categoryDrafts: VoiceCategoryDraft[];
   drafts: VoiceDraftTransaction[];
+  settlementDrafts: VoiceSettlementDraft[];
   walletDrafts: VoiceWalletDraft[];
 } {
   const {
@@ -639,6 +658,7 @@ export function normalizeVoiceSetupDrafts(params: {
     rawWalletDrafts = [],
     rawCategoryDrafts = [],
     rawDrafts = [],
+    rawSettlementDrafts = [],
   } = params;
   const referenceDate = resolveReferenceDate(context.clientDate);
   const links = createEmptySetupLinks();
@@ -663,19 +683,34 @@ export function normalizeVoiceSetupDrafts(params: {
     });
   }
 
-  const drafts: VoiceDraftTransaction[] = [];
+  const initialDrafts: VoiceDraftTransaction[] = [];
   for (const raw of rawDrafts) {
     const draft = normalizeSingleDraft(
       raw,
-      drafts.length,
+      initialDrafts.length,
       context,
       referenceDate,
       links
     );
     if (draft) {
-      drafts.push(draft);
+      initialDrafts.push(draft);
     }
   }
 
-  return { walletDrafts, categoryDrafts, drafts };
+  const initialSettlements = normalizeVoiceSettlementDrafts(
+    rawSettlementDrafts,
+    context
+  );
+  const rescued = rescueMisclassifiedRepaymentDrafts(
+    initialDrafts,
+    initialSettlements,
+    context
+  );
+
+  return {
+    walletDrafts,
+    categoryDrafts,
+    drafts: rescued.drafts,
+    settlementDrafts: rescued.settlementDrafts,
+  };
 }

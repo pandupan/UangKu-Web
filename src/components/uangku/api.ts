@@ -75,17 +75,30 @@ export function getFileUrlFromKey(key: string | null | undefined): string {
     .join("/")}`;
 }
 
-export function dispatchUangkuRefresh(): void {
+export interface UangkuRefreshDetail {
+  savedCount?: number;
+  savedDates?: string[];
+  source?: "receipt" | "voice" | "manual" | "settle";
+}
+
+export function dispatchUangkuRefresh(detail?: UangkuRefreshDetail): void {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(REFRESH_EVENT));
+    window.dispatchEvent(
+      new CustomEvent<UangkuRefreshDetail>(REFRESH_EVENT, { detail })
+    );
   }
 }
 
-export function useUangkuRefresh(handler: () => void): void {
+export function useUangkuRefresh(
+  handler: (detail?: UangkuRefreshDetail) => void
+): void {
   useEffect(() => {
-    window.addEventListener(REFRESH_EVENT, handler);
+    const listener = (event: Event) => {
+      handler((event as CustomEvent<UangkuRefreshDetail>).detail);
+    };
+    window.addEventListener(REFRESH_EVENT, listener);
     return () => {
-      window.removeEventListener(REFRESH_EVENT, handler);
+      window.removeEventListener(REFRESH_EVENT, listener);
     };
   }, [handler]);
 }
@@ -170,27 +183,54 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
 }
 
 export function formatDateID(dateStr: string): string {
-  const date = new Date(dateStr);
+  const trimmed = dateStr.trim();
+  if (ISO_DATE_INPUT_REGEX.test(trimmed)) {
+    const [yStr, mStr, dStr] = trimmed.split("-");
+    const year = Number.parseInt(yStr ?? "", 10);
+    const monthIdx = Number.parseInt(mStr ?? "", 10) - 1;
+    const day = Number.parseInt(dStr ?? "", 10);
+    const month = INDONESIAN_MONTHS_SHORT[monthIdx] ?? "";
+    if (Number.isFinite(year) && Number.isFinite(day) && month) {
+      return `${day} ${month} ${year}`;
+    }
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) {
     return dateStr;
   }
-  const day = date.getDate();
-  const month = INDONESIAN_MONTHS_SHORT[date.getMonth()] ?? "";
-  const year = date.getFullYear();
+  const wibDate = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const day = wibDate.getUTCDate();
+  const month = INDONESIAN_MONTHS_SHORT[wibDate.getUTCMonth()] ?? "";
+  const year = wibDate.getUTCFullYear();
   return `${day} ${month} ${year}`;
 }
 
 export function formatDateInputValue(dateStr: string): string {
-  if (ISO_DATE_INPUT_REGEX.test(dateStr)) {
-    return dateStr;
+  const trimmed = dateStr.trim();
+  if (ISO_DATE_INPUT_REGEX.test(trimmed)) {
+    return trimmed;
   }
-  const date = new Date(dateStr);
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) {
     return getTodayDateInput();
   }
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
+  try {
+    const formatted = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+    if (ISO_DATE_INPUT_REGEX.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Fallback to fixed WIB offset below
+  }
+  const wibDate = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const year = wibDate.getUTCFullYear();
+  const month = String(wibDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(wibDate.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
 

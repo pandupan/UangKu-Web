@@ -1,9 +1,12 @@
 import { VALID_WALLET_DRAFT_TYPES } from "./constants";
 import { normalizeKey } from "./matching";
+import { normalizeIndonesianFinanceTranscript } from "./stt";
 import type { VoiceWalletDraftType } from "./types";
 
 const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u;
 const COMPACT_ICON_ID_REGEX = /[^a-z0-9-]+/gu;
+const REDUNDANT_WALLET_PREFIX_REGEX =
+  /^(?:(?:bank|rekening|dompet|e[\s-]*wallet|ewallet|akun|saldo)\s+)+/iu;
 
 const WALLET_ICON_PRESETS = new Set([
   "bca",
@@ -25,6 +28,9 @@ const WALLET_ICON_PRESETS = new Set([
   "bibit",
   "stockbit",
   "ajaib",
+  "bareksa",
+  "pluang",
+  "ipot",
   "cash",
   "bank",
   "ewallet",
@@ -33,71 +39,271 @@ const WALLET_ICON_PRESETS = new Set([
 
 const WALLET_ICON_INFERENCE_RULES: readonly {
   color: string;
+  displayName: string;
   icon: string;
   keywords: readonly string[];
   type: VoiceWalletDraftType;
 }[] = [
   {
-    keywords: ["seabank", "sea bank", "sbank", "sibank"],
+    keywords: [
+      "seabank",
+      "sea bank",
+      "see bank",
+      "sbank",
+      "sibank",
+      "si bank",
+      "sebank",
+      "sibeng",
+      "si beng",
+      "sibenk",
+      "si benk",
+      "cibeng",
+      "sibang",
+      "si bang",
+      "sea bang",
+    ],
+    displayName: "SeaBank",
     icon: "seabank",
     type: "BANK",
     color: "#E85D26",
   },
   {
-    keywords: ["bca", "m bca", "mbca", "mybca"],
+    keywords: [
+      "bca",
+      "m bca",
+      "mbca",
+      "mybca",
+      "bca mobile",
+      "besea",
+      "becea",
+      "be ce a",
+      "em bca",
+    ],
+    displayName: "BCA",
     icon: "bca",
     type: "BANK",
     color: "#38BDF8",
   },
   {
-    keywords: ["mandiri", "livin"],
+    keywords: ["mandiri", "livin", "living", "lifin", "liwin", "livin mandiri"],
+    displayName: "Mandiri",
     icon: "mandiri",
     type: "BANK",
     color: "#38BDF8",
   },
-  { keywords: ["bri", "brimo"], icon: "bri", type: "BANK", color: "#38BDF8" },
-  { keywords: ["bni", "wondr"], icon: "bni", type: "BANK", color: "#E85D26" },
-  { keywords: ["bsi", "byond"], icon: "bsi", type: "BANK", color: "#8AE8A8" },
-  { keywords: ["cimb", "octo"], icon: "cimb", type: "BANK", color: "#E85D26" },
-  { keywords: ["jago"], icon: "jago", type: "BANK", color: "#FFD54F" },
-  { keywords: ["blu"], icon: "blu", type: "BANK", color: "#38BDF8" },
-  { keywords: ["jenius"], icon: "jenius", type: "BANK", color: "#38BDF8" },
-  { keywords: ["permata"], icon: "permata", type: "BANK", color: "#8AE8A8" },
   {
-    keywords: ["shopeepay", "shopee pay", "spay", "sopei"],
+    keywords: ["bri", "brimo", "bri mobile", "berei"],
+    displayName: "BRI",
+    icon: "bri",
+    type: "BANK",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["bni", "wondr", "wonder", "bni mobile", "benei"],
+    displayName: "BNI",
+    icon: "bni",
+    type: "BANK",
+    color: "#E85D26",
+  },
+  {
+    keywords: ["bsi", "byond", "beyond", "bsi mobile"],
+    displayName: "BSI",
+    icon: "bsi",
+    type: "BANK",
+    color: "#8AE8A8",
+  },
+  {
+    keywords: ["cimb", "cimb niaga", "octo", "okto", "simb", "sim niaga"],
+    displayName: "CIMB Niaga",
+    icon: "cimb",
+    type: "BANK",
+    color: "#E85D26",
+  },
+  {
+    keywords: ["jago", "kantong jago", "bank jago"],
+    displayName: "Bank Jago",
+    icon: "jago",
+    type: "BANK",
+    color: "#FFD54F",
+  },
+  {
+    keywords: ["blu", "blu bca", "blue bca", "blu by bca"],
+    displayName: "blu",
+    icon: "blu",
+    type: "BANK",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["jenius", "bank jenius", "btpn jenius"],
+    displayName: "Jenius",
+    icon: "jenius",
+    type: "BANK",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["permata", "permata bank"],
+    displayName: "Permata",
+    icon: "permata",
+    type: "BANK",
+    color: "#8AE8A8",
+  },
+  {
+    keywords: [
+      "shopeepay",
+      "shopee pay",
+      "spay",
+      "sopei",
+      "sopipei",
+      "sopi pei",
+      "shopepay",
+      "shopi pay",
+      "shopi pei",
+      "syopipei",
+    ],
+    displayName: "ShopeePay",
     icon: "shopeepay",
     type: "EWALLET",
     color: "#E85D26",
   },
   {
-    keywords: ["gopay", "go pay", "gopei", "gopai"],
+    keywords: ["gopay", "go pay", "gopei", "go pei", "gopai", "go pai"],
+    displayName: "GoPay",
     icon: "gopay",
     type: "EWALLET",
     color: "#38BDF8",
   },
-  { keywords: ["ovo"], icon: "ovo", type: "EWALLET", color: "#C4B5FD" },
-  { keywords: ["dana"], icon: "dana", type: "EWALLET", color: "#38BDF8" },
   {
-    keywords: ["linkaja", "link aja"],
+    keywords: ["ovo", "opo"],
+    displayName: "OVO",
+    icon: "ovo",
+    type: "EWALLET",
+    color: "#C4B5FD",
+  },
+  {
+    keywords: ["dana"],
+    displayName: "DANA",
+    icon: "dana",
+    type: "EWALLET",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["linkaja", "link aja", "ling aja", "lingaja"],
+    displayName: "LinkAja",
     icon: "linkaja",
     type: "EWALLET",
     color: "#E85D26",
   },
-  { keywords: ["bibit"], icon: "bibit", type: "INVESTMENT", color: "#8AE8A8" },
   {
-    keywords: ["stockbit"],
+    keywords: ["bibit"],
+    displayName: "Bibit",
+    icon: "bibit",
+    type: "INVESTMENT",
+    color: "#8AE8A8",
+  },
+  {
+    keywords: ["stockbit", "stock bit", "stokbit", "stok bit"],
+    displayName: "Stockbit",
     icon: "stockbit",
     type: "INVESTMENT",
     color: "#8AE8A8",
   },
-  { keywords: ["ajaib"], icon: "ajaib", type: "INVESTMENT", color: "#38BDF8" },
+  {
+    keywords: ["ajaib"],
+    displayName: "Ajaib",
+    icon: "ajaib",
+    type: "INVESTMENT",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["bareksa"],
+    displayName: "Bareksa",
+    icon: "bareksa",
+    type: "INVESTMENT",
+    color: "#8AE8A8",
+  },
+  {
+    keywords: ["pluang"],
+    displayName: "Pluang",
+    icon: "pluang",
+    type: "INVESTMENT",
+    color: "#38BDF8",
+  },
+  {
+    keywords: ["ipot"],
+    displayName: "IPOT",
+    icon: "ipot",
+    type: "INVESTMENT",
+    color: "#C4B5FD",
+  },
   {
     keywords: ["tunai", "cash", "dompet fisik", "kontan"],
+    displayName: "Tunai",
     icon: "cash",
     type: "CASH",
     color: "#FFD54F",
   },
 ];
+
+/**
+ * Canonicalizes Indonesian bank, e-wallet, and investment wallet names
+ * (including phonetic STT mishearings like "sibeng" or "bank sibeng" -> "SeaBank")
+ * while keeping custom names (e.g. "BCA Tabungan") intact.
+ */
+export function canonicalizeWalletBrandName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const fullNorm = normalizeKey(trimmed);
+  const stripped = trimmed.replace(REDUNDANT_WALLET_PREFIX_REGEX, "").trim();
+  const strippedNorm = normalizeKey(stripped);
+
+  for (const rule of WALLET_ICON_INFERENCE_RULES) {
+    const exactFull = rule.keywords.includes(fullNorm);
+    const exactStripped =
+      strippedNorm.length > 0 && rule.keywords.includes(strippedNorm);
+    if (exactFull || exactStripped) {
+      if (rule.icon === "jago" && strippedNorm === "jago" && !exactFull) {
+        return "Bank Jago";
+      }
+      if (rule.icon === "jago" && fullNorm === "jago") {
+        return "Jago";
+      }
+      return rule.displayName;
+    }
+  }
+
+  return normalizeIndonesianFinanceTranscript(trimmed);
+}
+
+/**
+ * Returns the matched brand inference rule for a wallet name candidate, if any.
+ */
+export function findWalletBrandRule(rawName: string): {
+  color: string;
+  displayName: string;
+  icon: string;
+  type: VoiceWalletDraftType;
+} | null {
+  const stripped = rawName.replace(REDUNDANT_WALLET_PREFIX_REGEX, "").trim();
+  const candidate = normalizeKey(stripped || rawName);
+  if (!candidate) {
+    return null;
+  }
+  const padded = ` ${candidate} `;
+  const rule = WALLET_ICON_INFERENCE_RULES.find((entry) =>
+    entry.keywords.some((kw) => padded.includes(` ${kw} `))
+  );
+  if (!rule) {
+    return null;
+  }
+  return {
+    displayName: rule.displayName,
+    icon: rule.icon,
+    type: rule.type,
+    color: rule.color,
+  };
+}
 
 const PELESIR_COLOR_WORDS: readonly {
   hex: string;

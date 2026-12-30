@@ -3,16 +3,19 @@ import type { VoiceCategorizationContext, WhisperAiBinding } from "../voice";
 import {
   buildReceiptScanPrompt,
   buildVoiceCategorizationPrompt,
+  canonicalizeWalletBrandName,
   categorizeTranscript,
   detectOutOfContextPrompt,
   EMPTY_TRANSCRIPT_CODE,
   FALLBACK_GEMINI_MODEL,
   FALLBACK_WHISPER_MODEL,
   GEMINI_MODEL_CHAIN,
+  isDebtRepaymentClause,
   LOCAL_FALLBACK_MODEL,
   LOCAL_GUARD_MODEL,
   MAX_AUDIO_FILE_SIZE_BYTES,
   MAX_RECEIPT_IMAGE_BYTES,
+  normalizeIndonesianFinanceTranscript,
   normalizeVoiceDrafts,
   normalizeVoiceSetupDrafts,
   OUT_OF_CONTEXT_SUMMARY,
@@ -29,6 +32,7 @@ import {
   VoicePipelineError,
   validateAudioUpload,
   validateReceiptImageUpload,
+  WHISPER_FINANCE_INITIAL_PROMPT,
 } from "../voice";
 
 const TEST_CONTEXT: VoiceCategorizationContext = {
@@ -215,6 +219,7 @@ describe("Stage 1: Audio Upload Validation & Workers AI Whisper STT", () => {
       audio: "UklGRgECAwQ=",
       language: "id",
       task: "transcribe",
+      initial_prompt: WHISPER_FINANCE_INITIAL_PROMPT,
     });
     expect(result.provider).toBe("cloudflare-whisper");
     expect(result.model).toBe(PRIMARY_WHISPER_MODEL);
@@ -1741,5 +1746,375 @@ describe("Voice Friend Matching (#9 Auto-Link ACCEPTED Friends)", () => {
     expect(result.drafts[0]?.amount).toBe(50_000);
     expect(result.drafts[0]?.counterpartyUserId).toBe("fr_budi_1");
     expect(result.drafts[0]?.counterpartyFriendCode).toBe("BUDI1234");
+  });
+});
+
+describe("Real-User Bug Fixes (2026-12-30 Feedback)", () => {
+  test("Bug #1: normalizes Whisper phonetic mishearings ('sibeng' -> 'SeaBank') and preserves 'gopek' & greetings", async () => {
+    expect(
+      normalizeIndonesianFinanceTranscript("saya punya uang di bank sibeng 370")
+    ).toBe("saya punya uang di bank SeaBank 370");
+    expect(
+      normalizeIndonesianFinanceTranscript("si beng, sibenk, cibeng, sebank")
+    ).toBe("SeaBank, SeaBank, SeaBank, SeaBank");
+    expect(
+      normalizeIndonesianFinanceTranscript("bayar sopipei dan go pei lifin")
+    ).toBe("bayar ShopeePay dan GoPay Livin");
+    // Must NEVER touch slang numeral 'gopek' or ordinary greeting 'si bang Budi'
+    expect(
+      normalizeIndonesianFinanceTranscript("parkir gopek ketemu si bang Budi")
+    ).toBe("parkir gopek ketemu si bang Budi");
+    // Context-gated 'sibang' after preposition DOES map to SeaBank
+    expect(normalizeIndonesianFinanceTranscript("uang di sibang 370")).toBe(
+      "uang di SeaBank 370"
+    );
+
+    const mockAi = {
+      run: () => Promise.resolve({ text: "uang di bank sibeng 370" }),
+    } as WhisperAiBinding;
+    const sttRes = await transcribeAudioWithWorkersAI({
+      ai: mockAi,
+      bytes: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(sttRes.transcript).toBe("uang di bank SeaBank 370");
+
+    // Prompt echo hallucination guard -> EMPTY_TRANSCRIPT (422)
+    const echoAi = {
+      run: () => Promise.resolve({ text: WHISPER_FINANCE_INITIAL_PROMPT }),
+    } as WhisperAiBinding;
+    await expect(
+      transcribeAudioWithWorkersAI({
+        ai: echoAi,
+        bytes: new Uint8Array([1, 2, 3, 4]),
+      })
+    ).rejects.toMatchObject({ code: EMPTY_TRANSCRIPT_CODE, status: 422 });
+
+    expect(canonicalizeWalletBrandName("sibeng")).toBe("SeaBank");
+    expect(canonicalizeWalletBrandName("bank sibeng")).toBe("SeaBank");
+    expect(canonicalizeWalletBrandName("bank seabank")).toBe("SeaBank");
+    expect(canonicalizeWalletBrandName("BCA Tabungan")).toBe("BCA Tabungan");
+
+    const normalized = normalizeVoiceSetupDrafts({
+      context: TEST_CONTEXT,
+      rawWalletDrafts: [
+        { tempId: "nw-1", name: "bank sibeng", balance: 370_000 },
+      ],
+    });
+    expect(normalized.walletDrafts).toHaveLength(1);
+    expect(normalized.walletDrafts[0]).toMatchObject({
+      name: "SeaBank",
+      type: "BANK",
+      icon: "seabank",
+      balance: 370_000,
+    });
+  });
+
+  test("Bug #2: understands implicit Indonesian 'ribu' shorthand and creates wallet from ownership statement", () => {
+    const seaBankOwnership = parseTranscriptFallback(
+      "saya memiliki uang di seabank 370",
+      TEST_CONTEXT
+    );
+    expect(seaBankOwnership.drafts).toEqual([]);
+    expect(seaBankOwnership.walletDrafts).toHaveLength(1);
+    expect(seaBankOwnership.walletDrafts[0]).toMatchObject({
+      name: "SeaBank",
+      type: "BANK",
+      balance: 370_000,
+      icon: "seabank",
+    });
+
+    const sibengOwnership = parseTranscriptFallback(
+      "saya memiliki uang di sibeng 370",
+      TEST_CONTEXT
+    );
+    expect(sibengOwnership.drafts).toEqual([]);
+    expect(sibengOwnership.walletDrafts).toHaveLength(1);
+    expect(sibengOwnership.walletDrafts[0]).toMatchObject({
+      name: "SeaBank",
+      type: "BANK",
+      balance: 370_000,
+      icon: "seabank",
+    });
+
+    // Guard must never block ownership declarations
+    expect(detectOutOfContextPrompt("saya memiliki uang di sibeng 370")).toBe(
+      false
+    );
+
+    // Shorthand transactions
+    expect(
+      parseTranscriptFallback("beli kopi 25 pakai gopay", TEST_CONTEXT)
+        .drafts[0]?.amount
+    ).toBe(25_000);
+    expect(
+      parseTranscriptFallback("beli 2 kopi 50", TEST_CONTEXT).drafts[0]?.amount
+    ).toBe(50_000);
+    expect(
+      parseTranscriptFallback("beli roti 12,5", TEST_CONTEXT).drafts[0]?.amount
+    ).toBe(12_500);
+    expect(
+      parseTranscriptFallback("tanggal 15 beli kopi 25", TEST_CONTEXT).drafts[0]
+        ?.amount
+    ).toBe(25_000);
+    expect(parseTranscriptFallback("beli 2 kopi", TEST_CONTEXT).drafts).toEqual(
+      []
+    );
+    expect(
+      parseTranscriptFallback("370 perak", TEST_CONTEXT).drafts[0]?.amount
+    ).toBe(370);
+    expect(
+      parseTranscriptFallback("bayar Rp 500", TEST_CONTEXT).drafts[0]?.amount
+    ).toBe(500);
+    expect(
+      parseTranscriptFallback("parkir gopek", TEST_CONTEXT).drafts[0]?.amount
+    ).toBe(500);
+
+    // Shorthand in EACH_PAYS
+    const eachPaysShort = parseTranscriptFallback(
+      "jajan berdua masing-masing 50",
+      TEST_CONTEXT
+    );
+    expect(eachPaysShort.drafts[0]).toMatchObject({
+      splitMode: "EACH_PAYS",
+      amount: 100_000,
+      payerShareAmount: 50_000,
+      partnerShareAmount: 50_000,
+    });
+
+    // Existing wallet ownership statement must NOT duplicate wallet or create bogus tx
+    const existingBca = parseTranscriptFallback(
+      "saya punya uang di bca 500",
+      TEST_CONTEXT
+    );
+    expect(existingBca.walletDrafts).toEqual([]);
+    expect(existingBca.drafts).toEqual([]);
+    expect(existingBca.summary).toContain("BCA");
+    expect(existingBca.summary).toContain("500.000");
+
+    // Compound ownership statement creates SeaBank and skips existing BCA
+    const compound = parseTranscriptFallback(
+      "aku punya uang di seabank 370 dan di bca 500",
+      TEST_CONTEXT
+    );
+    expect(compound.drafts).toEqual([]);
+    expect(compound.walletDrafts).toHaveLength(1);
+    expect(compound.walletDrafts[0]).toMatchObject({
+      name: "SeaBank",
+      balance: 370_000,
+    });
+  });
+
+  test("Bug #3: routes debt repayments to settlementDrafts and never creates new DEBT rows", async () => {
+    const friends = [
+      { id: "fr_budi_1", name: "Budi Santoso", friendCode: "BUDI1234" },
+    ];
+    const openDebts = [
+      {
+        id: "tx_debt_budi",
+        type: "DEBT" as const,
+        amount: 50_000,
+        description: "Pinjam makan siang",
+        date: "2026-12-25",
+        counterpartyName: "Budi Santoso",
+        counterpartyUserId: "fr_budi_1",
+        debtStatus: "UNPAID" as const,
+        isPaired: true,
+      },
+      {
+        id: "tx_debt_warung",
+        type: "DEBT" as const,
+        amount: 30_000,
+        description: "Kasbon warung",
+        date: "2026-12-24",
+        counterpartyName: "Warung",
+        counterpartyUserId: null,
+        debtStatus: "UNPAID" as const,
+        isPaired: false,
+      },
+      {
+        id: "tx_rec_budi",
+        type: "RECEIVABLE" as const,
+        amount: 75_000,
+        description: "Talangan bensin",
+        date: "2026-12-25",
+        counterpartyName: "Budi Santoso",
+        counterpartyUserId: "fr_budi_1",
+        debtStatus: "PENDING_CONFIRMATION" as const,
+        isPaired: true,
+      },
+    ];
+    const debtContext: VoiceCategorizationContext = {
+      ...TEST_CONTEXT,
+      friends,
+      openDebts,
+    };
+
+    expect(isDebtRepaymentClause("bayar paylater 120rb")).toBe(false);
+    expect(isDebtRepaymentClause("aku sudah bayar hutang ke Budi 50rb")).toBe(
+      true
+    );
+
+    const pairedPay = parseTranscriptFallback(
+      "aku sudah bayar hutang ke Budi 50rb pakai BCA",
+      debtContext
+    );
+    expect(pairedPay.drafts).toEqual([]);
+    expect(pairedPay.settlementDrafts).toHaveLength(1);
+    expect(pairedPay.settlementDrafts[0]).toMatchObject({
+      direction: "PAY_DEBT",
+      action: "MARK_PAID",
+      transactionId: "tx_debt_budi",
+      amount: 50_000,
+      walletId: "w_bca",
+      counterpartyUserId: "fr_budi_1",
+    });
+
+    const extPay = parseTranscriptFallback(
+      "aku sudah bayar hutang ke Warung 30rb pakai Tunai",
+      debtContext
+    );
+    expect(extPay.drafts).toEqual([]);
+    expect(extPay.settlementDrafts[0]).toMatchObject({
+      action: "SETTLE_EXTERNAL",
+      transactionId: "tx_debt_warung",
+      amount: 30_000,
+      walletId: "w_tunai",
+    });
+
+    const unmatched = parseTranscriptFallback(
+      "aku sudah bayar hutang ke Andi 50rb",
+      debtContext
+    );
+    expect(unmatched.drafts).toEqual([]);
+    expect(unmatched.settlementDrafts[0]).toMatchObject({
+      action: "UNMATCHED",
+      transactionId: null,
+    });
+
+    const receiveConfirm = parseTranscriptFallback(
+      "Budi sudah bayar hutang ke aku 75rb",
+      debtContext
+    );
+    expect(receiveConfirm.drafts).toEqual([]);
+    expect(receiveConfirm.settlementDrafts[0]).toMatchObject({
+      direction: "RECEIVE_REPAYMENT",
+      action: "CONFIRM",
+      transactionId: "tx_rec_budi",
+      amount: 75_000,
+    });
+
+    // Regression: new debt & paylater still map to DEBT / RECEIVABLE
+    expect(
+      parseTranscriptFallback("bayar paylater 120rb", debtContext).drafts[0]
+        ?.type
+    ).toBe("DEBT");
+    expect(
+      parseTranscriptFallback("aku pinjem 50rb dari Budi", debtContext)
+        .drafts[0]?.type
+    ).toBe("DEBT");
+    expect(
+      parseTranscriptFallback("Budi pinjem 50rb", debtContext).drafts[0]?.type
+    ).toBe("RECEIVABLE");
+
+    // Gemini safety net: rescue DEBT draft describing repayment into settlementDrafts
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        isOutOfContext: false,
+                        summary: "Hutang ke Budi dicatat.",
+                        walletDrafts: [],
+                        categoryDrafts: [],
+                        settlementDrafts: [],
+                        drafts: [
+                          {
+                            type: "DEBT",
+                            amount: 50_000,
+                            description: "Sudah bayar hutang ke Budi",
+                            date: "2026-12-26",
+                            walletName: "BCA",
+                            categoryName: null,
+                            newWalletTempId: null,
+                            newTargetWalletTempId: null,
+                            newCategoryTempId: null,
+                            counterpartyName: "Budi",
+                            isCoupleShared: false,
+                            splitMode: "NONE",
+                            confidence: 0.9,
+                            reasoning: "Bayar hutang ke Budi.",
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      )) as unknown as typeof fetch;
+
+    try {
+      const rescued = await categorizeTranscript({
+        apiKey: "mock-key",
+        transcript: "aku sudah bayar hutang ke Budi 50rb",
+        context: debtContext,
+      });
+      expect(rescued.drafts).toEqual([]);
+      expect(rescued.settlementDrafts).toHaveLength(1);
+      expect(rescued.settlementDrafts?.[0]).toMatchObject({
+        action: "MARK_PAID",
+        transactionId: "tx_debt_budi",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("Bug #4: receipt prompt enforces Indonesian DD/MM/YY order and clamps impossible dates", () => {
+    const { systemInstruction } = buildReceiptScanPrompt(TEST_CONTEXT);
+    expect(systemInstruction).toContain("DD/MM/YYYY");
+    expect(systemInstruction).toContain("MM/DD/YY");
+    expect(systemInstruction).toContain("04/12/26");
+
+    const normalized = normalizeVoiceDrafts(
+      [
+        {
+          type: "EXPENSE",
+          amount: 45_000,
+          description: "Struk masa depan",
+          date: "2028-05-01",
+          walletName: "Tunai",
+        },
+        {
+          type: "EXPENSE",
+          amount: 30_000,
+          description: "Struk tahun lalu",
+          date: "1998-01-01",
+          walletName: "Tunai",
+        },
+        {
+          type: "EXPENSE",
+          amount: 25_000,
+          description: "Struk bulan lalu valid",
+          date: "2026-11-15",
+          walletName: "Tunai",
+        },
+      ],
+      TEST_CONTEXT,
+      { isReceipt: true }
+    );
+
+    expect(normalized[0]?.date).toBe("2026-12-26");
+    expect(normalized[1]?.date).toBe("2026-12-26");
+    expect(normalized[2]?.date).toBe("2026-11-15");
   });
 });

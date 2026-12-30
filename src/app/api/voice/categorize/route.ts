@@ -11,6 +11,7 @@ import {
 import type {
   VoiceCategoryContext,
   VoiceFriendContext,
+  VoiceOpenDebtContext,
   VoicePartnerContext,
   VoiceWalletContext,
 } from "@/lib/voice";
@@ -87,83 +88,113 @@ export async function POST(request: Request): Promise<Response> {
   const prisma = createPrismaClient(env.DB);
 
   try {
-    const [activeMembership, personalWallets, categories, acceptedFriendships] =
-      await Promise.all([
-        prisma.coupleMember.findFirst({
-          where: {
-            userId,
-            coupleSpace: {
-              status: "ACTIVE",
-            },
+    const [
+      activeMembership,
+      personalWallets,
+      categories,
+      acceptedFriendships,
+      openDebtRows,
+    ] = await Promise.all([
+      prisma.coupleMember.findFirst({
+        where: {
+          userId,
+          coupleSpace: {
+            status: "ACTIVE",
           },
-          include: {
-            coupleSpace: {
-              include: {
-                members: {
-                  include: {
-                    user: {
-                      select: {
-                        id: true,
-                        name: true,
-                      },
+        },
+        include: {
+          coupleSpace: {
+            include: {
+              members: {
+                include: {
+                  user: {
+                    select: {
+                      id: true,
+                      name: true,
                     },
                   },
                 },
               },
             },
           },
-        }),
-        prisma.wallet.findMany({
-          where: {
-            userId,
-            isArchived: false,
-          },
-          orderBy: {
-            createdAt: "asc",
-          },
-          select: {
-            id: true,
-            name: true,
-            type: true,
-            isSharedWithPartner: true,
-            coupleSpaceId: true,
-          },
-        }),
-        prisma.category.findMany({
-          where: {
-            userId,
-          },
-          orderBy: [{ isDefault: "desc" }, { name: "asc" }],
-          select: {
-            id: true,
-            name: true,
-            kind: true,
-          },
-        }),
-        prisma.friendship.findMany({
-          where: {
-            status: "ACCEPTED",
-            OR: [{ userId }, { friendUserId: userId }],
-          },
-          select: {
-            userId: true,
-            user: {
-              select: {
-                id: true,
-                name: true,
-                friendCode: true,
-              },
-            },
-            friendUser: {
-              select: {
-                id: true,
-                name: true,
-                friendCode: true,
-              },
+        },
+      }),
+      prisma.wallet.findMany({
+        where: {
+          userId,
+          isArchived: false,
+        },
+        orderBy: {
+          createdAt: "asc",
+        },
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          isSharedWithPartner: true,
+          coupleSpaceId: true,
+        },
+      }),
+      prisma.category.findMany({
+        where: {
+          userId,
+        },
+        orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+        },
+      }),
+      prisma.friendship.findMany({
+        where: {
+          status: "ACCEPTED",
+          OR: [{ userId }, { friendUserId: userId }],
+        },
+        select: {
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              friendCode: true,
             },
           },
-        }),
-      ]);
+          friendUser: {
+            select: {
+              id: true,
+              name: true,
+              friendCode: true,
+            },
+          },
+        },
+      }),
+      prisma.transaction.findMany({
+        where: {
+          userId,
+          type: { in: ["DEBT", "RECEIVABLE"] },
+          debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
+        },
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+        take: 30,
+        select: {
+          id: true,
+          type: true,
+          amount: true,
+          description: true,
+          date: true,
+          counterpartyName: true,
+          counterpartyUserId: true,
+          debtStatus: true,
+          linkedTransactionId: true,
+          counterpartyUser: {
+            select: {
+              name: true,
+            },
+          },
+        },
+      }),
+    ]);
 
     let partnerContext: VoicePartnerContext | null = null;
     let combinedWallets: VoiceWalletContext[] = personalWallets.map((w) => ({
@@ -256,6 +287,32 @@ export async function POST(request: Request): Promise<Response> {
       }
     );
 
+    const openDebts: VoiceOpenDebtContext[] = openDebtRows.flatMap((row) => {
+      if (row.type !== "DEBT" && row.type !== "RECEIVABLE") {
+        return [];
+      }
+      if (
+        row.debtStatus !== "UNPAID" &&
+        row.debtStatus !== "PENDING_CONFIRMATION"
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: row.id,
+          type: row.type,
+          amount: row.amount,
+          description: row.description,
+          date: row.date.toISOString().slice(0, 10),
+          counterpartyName:
+            row.counterpartyUser?.name ?? row.counterpartyName ?? null,
+          counterpartyUserId: row.counterpartyUserId,
+          debtStatus: row.debtStatus,
+          isPaired: Boolean(row.counterpartyUserId && row.linkedTransactionId),
+        },
+      ];
+    });
+
     const result = await categorizeTranscript({
       transcript: parsedBody.data.transcript,
       apiKey: env.GOOGLE_AI_STUDIO_API_KEY,
@@ -264,6 +321,7 @@ export async function POST(request: Request): Promise<Response> {
         wallets: combinedWallets,
         categories: categoryContext,
         friends: friendContext,
+        openDebts,
         partner: partnerContext,
       },
     });
