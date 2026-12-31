@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { mutate } from "swr";
 import { WALLET_TYPE_META } from "./stickers";
+import { withNext } from "@/lib/site";
 import type { FileUploadResponse, WalletTypeValue } from "./types";
 
 const REFRESH_EVENT = "uangku:data-refresh";
@@ -39,7 +40,9 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (response.status === 401) {
     // Sesi habis atau belum masuk. Muat halaman penuh supaya data lama di memori ikut hilang.
-    window.location.replace("/login");
+    window.location.replace(
+      withNext("/login", window.location.pathname + window.location.search)
+    );
   }
 
   if (!response.ok) {

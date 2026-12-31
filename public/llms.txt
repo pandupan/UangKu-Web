@@ -1,31 +1,46 @@
 # UangKU
 
-> Aplikasi pencatatan keuangan pribadi dan pasangan berbahasa Indonesia dalam mata uang Rupiah (IDR), gratis dipakai tanpa perlu menghubungkan rekening bank.
+> UangKU adalah aplikasi web gratis berbahasa Indonesia untuk mencatat uang masuk, uang keluar, hutang, dan piutang, sendiri atau berdua dengan pasangan. Semua nominal dalam Rupiah.
 
-UangKU membantu pengguna mencatat arus kas harian lewat Catatan Suara maupun formulir manual, mengelola saldo berbagai Dompet Indonesia (tunai, bank, e-wallet, dan sekuritas), melacak Hutang dan Piutang, berkolaborasi di Ruang Pasangan, terhubung dengan Teman lewat kode atau QR, serta mengunduh laporan PDF, CSV, dan JSON.
+UangKU adalah buku catatan uang, bukan bank, dompet digital, atau penasihat keuangan. Aplikasi ini tidak menyimpan, mengirim, atau meminjamkan uang.
 
-## Informasi Utama
+## Cara kerja
 
-- Bahasa: Bahasa Indonesia (`id`)
-- Mata uang: Rupiah Indonesia (`IDR`, bilangan bulat tanpa desimal)
-- Biaya: Gratis digunakan
-- Jenis aplikasi: Aplikasi web (mendukung instalasi layar utama / PWA)
-- URL utama: https://uangku-web.uangku-pandupan.workers.dev
+1. Buat akun dengan email atau Google. Dompet Tunai dan 11 kategori sudah tersedia.
+2. Catat transaksi dengan suara, foto struk, atau ketikan. Satu ucapan boleh berisi beberapa transaksi.
+3. Cek nominal, dompet, kategori, dan tanggalnya. Hasil dari suara dan foto baru mengubah saldo setelah disimpan pengguna.
 
-## Fitur Utama
+## Fitur
 
-- Catatan Suara: Ucapkan satu atau beberapa transaksi sekaligus dalam Bahasa Indonesia, lalu periksa dan ubah hasilnya di Kartu Konfirmasi sebelum saldo berubah.
-- Multi-Dompet Indonesia: Kelola Tunai, bank (seperti BCA, Mandiri, BRI, BNI, BSI, SeaBank, Bank Jago, CIMB Niaga, blu, Jenius, Permata), e-wallet (GoPay, OVO, DANA, ShopeePay, LinkAja), serta akun sekuritas (Bibit, Stockbit, Ajaib, Bareksa, Pluang, IPOT).
-- Hutang dan Piutang: Catat uang yang dipinjamkan atau kewajiban dengan lampiran foto bukti opsional dan pelunasan satu klik.
-- Ruang Pasangan: Hubungkan dua akun lewat kode undangan atau QR untuk memakai Dompet Bersama, mencatat pengeluaran Patungan, atau mode bayar masing-masing tanpa menciptakan hutang.
-- Teman: Tambah teman dengan kode unik atau pindai QR, lalu pantau ringkasan saldo Hutang dan Piutang per teman.
-- Anggaran Bulanan: Atur batas pengeluaran per Kategori dengan indikator visual saat mendekati atau melewati batas.
-- Laporan dan Rekap: Ekspor data transaksi ke PDF, CSV, dan JSON, serta aktifkan rekap mingguan atau bulanan melalui email.
+- Dompet: tunai, bank, e-wallet, dan investasi. Saldo awal diisi sendiri, lalu mengikuti catatan. Pindah uang antar dompet tidak dihitung sebagai pengeluaran.
+- Hutang dan piutang: catat siapa berhutang ke siapa, lampirkan bukti bila perlu, lalu tandai lunas.
+- Teman: terhubung lewat kode atau QR, supaya pelunasan dikonfirmasi oleh pihak yang menerima uang.
+- Berdua dengan pasangan: Dompet Bersama, patungan dengan porsi yang bisa diatur, dan mode bayar sendiri-sendiri tanpa hutang.
+- Anggaran bulanan per kategori, dengan tanda saat hampir habis atau lewat.
+- Transaksi berulang harian, mingguan, atau bulanan.
+- Laporan PDF, CSV, dan JSON, serta rekap mingguan atau bulanan lewat email bila diaktifkan.
 
-## Halaman Publik
+## Biaya
 
-- [Beranda UangKU](https://uangku-web.uangku-pandupan.workers.dev/): Ringkasan fitur, contoh interaktif Catatan Suara, daftar Dompet, mode Ruang Pasangan, dan opsi ekspor.
-- [Daftar Akun](https://uangku-web.uangku-pandupan.workers.dev/register): Pembuatan akun gratis menggunakan email atau Google.
-- [Masuk](https://uangku-web.uangku-pandupan.workers.dev/login): Halaman masuk untuk pengguna terdaftar.
-- [Lupa Kata Sandi](https://uangku-web.uangku-pandupan.workers.dev/forgot-password): Permintaan tautan pengaturan ulang kata sandi.
-- [Dokumentasi Lengkap untuk Model AI](https://uangku-web.uangku-pandupan.workers.dev/llms-full.txt): Rincian lengkap fitur, istilah baku, dan alur penggunaan UangKU.
+Gratis. Tidak ada paket berbayar dan tidak perlu kartu.
+
+## Privasi
+
+- UangKU tidak terhubung ke rekening bank dan tidak meminta PIN atau kata sandi bank.
+- Rekaman suara diubah menjadi teks oleh layanan Cloudflare, lalu teks atau foto struk dibaca oleh layanan Google. Rekaman dan foto struk yang dibaca tidak disimpan UangKU.
+- Foto hanya tersimpan bila pengguna melampirkannya sebagai bukti.
+- Pasangan hanya melihat Dompet Bersama, dompet yang dibagikan, dan catatan yang dibagi.
+
+## Batasan
+
+- Saldo tidak diambil otomatis dari bank atau e-wallet.
+- Hanya Rupiah tanpa sen, dan hanya berbahasa Indonesia.
+- Butuh koneksi internet.
+- Dompet investasi berisi saldo yang diisi sendiri, tanpa harga pasar otomatis.
+- Ruang pasangan untuk tepat dua orang.
+
+## Halaman
+
+- [Halaman depan](https://uangku-web.uangku-pandupan.workers.dev/): penjelasan, contoh, dan tanya jawab
+- [Daftar](https://uangku-web.uangku-pandupan.workers.dev/register): membuat akun
+- [Masuk](https://uangku-web.uangku-pandupan.workers.dev/login): untuk yang sudah punya akun
