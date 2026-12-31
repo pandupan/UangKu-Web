@@ -111,8 +111,15 @@ export function CountBadge({ count, label }: { count: number; label: string }) {
   );
 }
 
-/** Saldo yang ikut tersembunyi saat pengguna menekan tombol mata. */
-export function Balance({ value }: { value: number }) {
+/** Nominal yang ikut tersembunyi saat pengguna menekan tombol mata. */
+export function Balance({
+  signed = false,
+  value,
+}: {
+  /** Tampilkan tanda + di depan nilai positif. */
+  signed?: boolean;
+  value: number;
+}) {
   const { balanceHidden } = useUangkuShell();
   if (balanceHidden) {
     return (
@@ -122,5 +129,10 @@ export function Balance({ value }: { value: number }) {
       </span>
     );
   }
-  return <span className="tabular-nums">{formatIDR(value)}</span>;
+  return (
+    <span className="tabular-nums">
+      {signed && value > 0 ? "+" : ""}
+      {formatIDR(value)}
+    </span>
+  );
 }

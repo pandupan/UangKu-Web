@@ -22,6 +22,8 @@ export function MonthPicker({
 }) {
   const [open, setOpen] = useState(false);
   const isAll = month === "ALL";
+  const [name, year] = formatMonthLabel(month).split(" ");
+  const isThisYear = year === getCurrentMonthKey().slice(0, 4);
 
   return (
     <div className="flex items-center gap-1">
@@ -45,7 +47,17 @@ export function MonthPicker({
       >
         <span className="sr-only">Pilih bulan, sekarang </span>
         <span data-testid="month-picker-label">
-          {isAll ? "Semua bulan" : formatMonthLabel(month)}
+          {isAll ? (
+            "Semua bulan"
+          ) : (
+            <>
+              {name}
+              <span className={isThisYear ? "max-md:sr-only" : ""}>
+                {" "}
+                {year}
+              </span>
+            </>
+          )}
         </span>
         <ChevronDown aria-hidden="true" className="h-4 w-4" />
       </button>
