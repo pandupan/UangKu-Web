@@ -21,14 +21,13 @@ import {
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  getCurrentMonthKey,
   getWalletTypeInfo,
   useModalEntered,
   useUangkuRefresh,
 } from "@/components/uangku/api";
-import { useUangkuShell } from "@/components/uangku/app-shell";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import { RecurringSection } from "@/components/uangku/recurring-section";
+import { useUangkuShell } from "@/components/uangku/shell-context";
 import { DomainIcon } from "@/components/uangku/stickers";
 import type {
   BudgetItem,
@@ -48,6 +47,7 @@ import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
+import { getCurrentMonthKey } from "@/lib/dates";
 
 const ExportModal = lazy(() =>
   import("@/components/uangku/export-modal").then((mod) => ({

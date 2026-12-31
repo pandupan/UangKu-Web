@@ -81,7 +81,7 @@
   box-shadow: 3px 3px 0 var(--color-ink);
 }
 
-/* Pilihan yang bisa ditekan. Terpilih: aria-pressed, aria-checked, atau aria-selected. */
+/* Pilihan yang bisa ditekan. Terpilih: aria-pressed, aria-selected, atau radio di dalamnya. */
 .chip {
   display: inline-flex;
   flex: none;
@@ -97,9 +97,49 @@
   border-radius: 14px;
 }
 
-.chip:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+.chip:is([aria-pressed="true"], [aria-selected="true"]),
+.chip:has(:checked) {
   color: var(--color-ink);
   background-color: var(--color-kuning);
+}
+
+.chip:has(:focus-visible) {
+  outline: 2px solid var(--color-kuning);
+  outline-offset: 2px;
+}
+
+.toggle {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  appearance: none;
+  background-color: #56525f;
+  border-radius: 9999px;
+}
+
+.toggle::after {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 26px;
+  height: 26px;
+  content: "";
+  background-color: #ffffff;
+  border-radius: 9999px;
+  transition: translate 150ms ease-out;
+}
+
+.toggle:checked {
+  background-color: #3aa864;
+}
+
+.toggle:checked::after {
+  translate: 20px;
+}
+
+.skeleton {
+  background-color: var(--color-card);
+  border-radius: 20px;
 }
 
 .field {

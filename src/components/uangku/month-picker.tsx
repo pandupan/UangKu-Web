@@ -1,69 +1,149 @@
 "use client";
 
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
-import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from "./api";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { useState } from "react";
+import {
+  formatMonthLabel,
+  getCurrentMonthKey,
+  MONTH_NAMES,
+  shiftMonthKey,
+} from "@/lib/dates";
+import { Sheet } from "./sheet";
 
+/** Pemilih bulan. Nilai "ALL" berarti semua bulan (hanya bila `allowAll`). */
 export function MonthPicker({
+  allowAll = false,
   month,
   onChange,
-  allowAll = false,
 }: {
   allowAll?: boolean;
   month: string;
-  onChange: (nextMonth: string) => void;
+  onChange: (month: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const isAll = month === "ALL";
 
   return (
-    <div className="border-ink bg-card inline-flex items-center gap-1.5 rounded-full border-2 px-2 py-1 shadow-[3px_3px_0_#111111]">
-      {!isAll && (
+    <div className="flex items-center gap-1">
+      {isAll ? null : (
         <button
           aria-label="Bulan sebelumnya"
-          className="border-ink text-ink hover:bg-kuning flex h-7 w-7 items-center justify-center rounded-full border-2 bg-white transition"
+          className="icon-btn hidden md:inline-flex"
           data-testid="month-prev-btn"
           onClick={() => onChange(shiftMonthKey(month, -1))}
           type="button"
         >
-          <ChevronLeft className="h-4 w-4" />
+          <ChevronLeft aria-hidden="true" className="h-5 w-5" />
         </button>
       )}
-
-      <span
-        className="font-display text-cream inline-flex items-center gap-1.5 px-2 text-sm font-bold"
-        data-testid="month-picker-label"
+      <button
+        aria-haspopup="dialog"
+        className="chip"
+        data-testid="month-picker-btn"
+        onClick={() => setOpen(true)}
+        type="button"
       >
-        <Calendar className="text-kuning h-3.5 w-3.5" />
-        {isAll ? "Semua Bulan" : formatMonthLabel(month)}
-      </span>
-
-      {!isAll && (
+        <span className="sr-only">Pilih bulan, sekarang </span>
+        <span data-testid="month-picker-label">
+          {isAll ? "Semua bulan" : formatMonthLabel(month)}
+        </span>
+        <ChevronDown aria-hidden="true" className="h-4 w-4" />
+      </button>
+      {isAll ? null : (
         <button
           aria-label="Bulan berikutnya"
-          className="border-ink text-ink hover:bg-kuning flex h-7 w-7 items-center justify-center rounded-full border-2 bg-white transition"
+          className="icon-btn hidden md:inline-flex"
           data-testid="month-next-btn"
           onClick={() => onChange(shiftMonthKey(month, 1))}
           type="button"
         >
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight aria-hidden="true" className="h-5 w-5" />
         </button>
       )}
-
-      {allowAll ? (
-        <button
-          className={`border-ink rounded-full border-2 px-2.5 py-0.5 text-[11px] font-extrabold ${
-            isAll ? "bg-kuning text-ink" : "bg-canvas text-soft hover:bg-raised"
-          }`}
-          data-testid="month-toggle-all-btn"
-          onClick={() => {
-            if (isAll) {
-              onChange(getCurrentMonthKey());
-            } else {
-              onChange("ALL");
-            }
+      <Sheet
+        onClose={() => setOpen(false)}
+        open={open}
+        size="sm"
+        testId="month-picker-sheet"
+        title="Lihat bulan"
+      >
+        <MonthGrid
+          allowAll={allowAll}
+          month={month}
+          onPick={(next) => {
+            setOpen(false);
+            onChange(next);
           }}
+        />
+      </Sheet>
+    </div>
+  );
+}
+
+function MonthGrid({
+  allowAll,
+  month,
+  onPick,
+}: {
+  allowAll: boolean;
+  month: string;
+  onPick: (month: string) => void;
+}) {
+  const [year, setYear] = useState(() =>
+    Number((month === "ALL" ? getCurrentMonthKey() : month).slice(0, 4))
+  );
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex items-center justify-between">
+        <button
+          aria-label="Tahun sebelumnya"
+          className="icon-btn"
+          data-testid="month-year-prev"
+          onClick={() => setYear(year - 1)}
           type="button"
         >
-          {isAll ? "Per Bulan" : "Semua"}
+          <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+        </button>
+        <p aria-live="polite" className="font-display text-xl font-semibold">
+          {year}
+        </p>
+        <button
+          aria-label="Tahun berikutnya"
+          className="icon-btn"
+          data-testid="month-year-next"
+          onClick={() => setYear(year + 1)}
+          type="button"
+        >
+          <ChevronRight aria-hidden="true" className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {MONTH_NAMES.map((name, index) => {
+          const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+          return (
+            <button
+              aria-pressed={key === month}
+              className="chip px-2"
+              data-testid={`month-option-${key}`}
+              key={key}
+              onClick={() => onPick(key)}
+              type="button"
+            >
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      {allowAll ? (
+        <button
+          aria-pressed={month === "ALL"}
+          className="chip"
+          data-testid="month-toggle-all-btn"
+          onClick={() => onPick("ALL")}
+          type="button"
+        >
+          Semua bulan
         </button>
       ) : null}
     </div>

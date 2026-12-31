@@ -10,6 +10,7 @@ import {
   CreditCard,
   Gamepad2,
   Gift,
+  HandCoins,
   HeartPulse,
   PlusCircle,
   Receipt,
@@ -329,6 +330,8 @@ export function DomainIcon({
     case "users":
     case "shared":
       return <Users className={className} />;
+    case "loan":
+      return <HandCoins className={className} />;
     case "transfer":
       return <ArrowLeftRight className={className} />;
     case "investment":

@@ -28,11 +28,10 @@ import {
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  getCurrentMonthKey,
   getFileUrlFromKey,
   uploadImageFile,
 } from "@/components/uangku/api";
-import { useUangkuShell } from "@/components/uangku/app-shell";
+import { useUangkuShell } from "@/components/uangku/shell-context";
 import type {
   ProfileResponse,
   RecapResponse,
@@ -43,6 +42,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
 import { authClient, signOut } from "@/lib/auth-client";
+import { getCurrentMonthKey } from "@/lib/dates";
 import type { EmailResultCode } from "@/lib/email";
 
 const ExportModal = lazy(() =>

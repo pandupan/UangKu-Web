@@ -3,7 +3,7 @@
 import type { KeyboardEvent } from "react";
 import { useId, useMemo, useRef, useState } from "react";
 import { formatIDR, formatIDRCompact } from "@/lib/accounting";
-import { formatDateID } from "./api";
+import { formatDateID } from "@/lib/dates";
 import type {
   CoupleMemberItem,
   DailyTrendItem,

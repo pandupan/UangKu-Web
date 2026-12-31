@@ -7,10 +7,10 @@ import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatIDR } from "@/lib/accounting";
+import { getTodayDateInput } from "@/lib/dates";
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  getTodayDateInput,
   parseIntegerIDR,
   useModalEntered,
   useUangkuRefresh,

@@ -2,8 +2,9 @@
 
 import type { SWRConfiguration } from "swr";
 import useSWR from "swr";
+import { getCurrentMonthKey } from "@/lib/dates";
 import { DASHBOARD_ENDPOINT } from "@/lib/site";
-import { apiFetch, getCurrentMonthKey } from "./api";
+import { apiFetch } from "./api";
 import type { DashboardResponse } from "./types";
 
 /**

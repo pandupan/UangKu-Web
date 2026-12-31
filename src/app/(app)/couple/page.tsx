@@ -23,14 +23,11 @@ import {
   buildAbsoluteInviteUrl,
   copyTextToClipboard,
   dispatchUangkuRefresh,
-  formatDateID,
-  getCurrentMonthKey,
   getFileUrlFromKey,
   getWalletTypeInfo,
   useModalEntered,
   useUangkuRefresh,
 } from "@/components/uangku/api";
-import { useUangkuShell } from "@/components/uangku/app-shell";
 import { CoupleComparisonBars } from "@/components/uangku/charts";
 import { CoupleEmptyState } from "@/components/uangku/couple-empty-state";
 import { MonthPicker } from "@/components/uangku/month-picker";
@@ -41,6 +38,7 @@ import {
 import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
 import type { SettleModalMode } from "@/components/uangku/settle-modal";
 import { SettleModal } from "@/components/uangku/settle-modal";
+import { useUangkuShell } from "@/components/uangku/shell-context";
 import {
   DebtStatusBadge,
   TRANSACTION_TYPE_META,
@@ -58,6 +56,7 @@ import { NumberTicker } from "@/components/ui/number-ticker";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
+import { formatDateID, getCurrentMonthKey } from "@/lib/dates";
 
 const ExportModal = lazy(() =>
   import("@/components/uangku/export-modal").then((mod) => ({

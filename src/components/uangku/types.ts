@@ -439,11 +439,5 @@ export interface TransactionUndoSnapshot {
 
 export interface ShowUndoToastPayload {
   message: string;
-  onRestored?: () => void;
   snapshot: TransactionUndoSnapshot[];
-}
-
-export interface UndoToastState extends ShowUndoToastPayload {
-  durationMs?: number;
-  id: string;
 }

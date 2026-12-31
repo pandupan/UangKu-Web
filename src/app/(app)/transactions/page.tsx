@@ -25,16 +25,13 @@ import {
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  formatDateID,
-  formatMonthLabel,
-  getCurrentMonthKey,
   useUangkuRefresh,
 } from "@/components/uangku/api";
-import { useUangkuShell } from "@/components/uangku/app-shell";
 import { MonthPicker } from "@/components/uangku/month-picker";
 import { ReceiptPreviewModal } from "@/components/uangku/receipt-preview-modal";
 import type { SettleModalMode } from "@/components/uangku/settle-modal";
 import { SettleModal } from "@/components/uangku/settle-modal";
+import { useUangkuShell } from "@/components/uangku/shell-context";
 import type { StickerSelectOption } from "@/components/uangku/sticker-select";
 import { StickerSelect } from "@/components/uangku/sticker-select";
 import {
@@ -52,6 +49,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
+import {
+  formatDateID,
+  formatMonthLabel,
+  getCurrentMonthKey,
+} from "@/lib/dates";
 
 const ExportModal = lazy(() =>
   import("@/components/uangku/export-modal").then((mod) => ({
@@ -812,9 +814,6 @@ function TransactionsContent() {
         showUndoToast({
           message: "Transaksi dihapus.",
           snapshot: res.undoSnapshot,
-          onRestored: () => {
-            void loadTransactions();
-          },
         });
       } else {
         await loadTransactions();

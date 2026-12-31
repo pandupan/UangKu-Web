@@ -6,12 +6,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import type { TransactionTypeValue } from "@/lib/accounting";
 import { formatIDR } from "@/lib/accounting";
+import { getTodayDateInput, toDateKey } from "@/lib/dates";
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  formatDateInputValue,
   getFileUrlFromKey,
-  getTodayDateInput,
   parseIntegerIDR,
   splitEqualIDR,
   uploadImageFile,
@@ -702,7 +701,7 @@ function buildInitialTxFormState(
     type: editingTransaction.type,
     amountInput: String(editingTransaction.amount),
     description: editingTransaction.description,
-    date: formatDateInputValue(editingTransaction.date),
+    date: toDateKey(editingTransaction.date),
     walletId: editingTransaction.walletId ?? defaultW1,
     targetWalletId: editingTransaction.targetWalletId ?? defaultW2,
     categoryId: editingTransaction.categoryId ?? "",

@@ -19,18 +19,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import {
-  apiFetch,
-  formatDateID,
-  getCurrentMonthKey,
-  useUangkuRefresh,
-} from "@/components/uangku/api";
-import { useUangkuShell } from "@/components/uangku/app-shell";
+import { apiFetch, useUangkuRefresh } from "@/components/uangku/api";
 import {
   CategorySpendingDonut,
   DailyCashflowBarChart,
 } from "@/components/uangku/charts";
 import { MonthPicker } from "@/components/uangku/month-picker";
+import { useUangkuShell } from "@/components/uangku/shell-context";
 import {
   DebtStatusBadge,
   DomainIcon,
@@ -45,6 +40,7 @@ import { Skeleton } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { formatIDR } from "@/lib/accounting";
 import { authClient } from "@/lib/auth-client";
+import { formatDateID, getCurrentMonthKey } from "@/lib/dates";
 
 const ExportModal = lazy(() =>
   import("@/components/uangku/export-modal").then((mod) => ({

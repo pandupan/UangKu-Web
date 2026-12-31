@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatIDR } from "@/lib/accounting";
-import { useUangkuShell } from "./app-shell";
+import { useUangkuShell } from "./shell-context";
 
 /** Judul halaman dengan tombol aksi di kanan. `backHref` untuk halaman tingkat dua. */
 export function PageHeader({

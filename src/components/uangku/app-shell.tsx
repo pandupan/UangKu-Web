@@ -1,42 +1,41 @@
 "use client";
 
-import { CheckCircle2, X } from "lucide-react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import {
-  createContext,
   lazy,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
 } from "react";
+import { formatMonthLabel, getCurrentMonthKey } from "@/lib/dates";
 import type { UangkuRefreshDetail } from "./api";
 import {
   apiFetch,
   dispatchUangkuRefresh,
-  formatMonthLabel,
-  getCurrentMonthKey,
   refreshData,
   useUangkuRefresh,
 } from "./api";
 import { AppNav } from "./app-nav";
 import { useDashboard } from "./data";
+import type { SettleModalMode } from "./settle-modal";
+import type {
+  ActiveCoupleContextInfo,
+  UangkuShellContextValue,
+} from "./shell-context";
+import { UangkuShellContext } from "./shell-context";
+import type { ToastContent } from "./toast";
+import { Toast } from "./toast";
 import type { TransactionModalDefaults } from "./transaction-modal";
 import type {
   CategoryItem,
   DashboardCoupleSummary,
-  PartnerWalletBrief,
   ShowUndoToastPayload,
   TransactionItem,
-  UndoToastState,
-  UserSummary,
   WalletItem,
 } from "./types";
-import { UndoToast } from "./undo-toast";
 import { useStoredFlag } from "./use-stored-flag";
 
 const VoiceModal = lazy(() =>
@@ -51,60 +50,29 @@ const TransactionModal = lazy(() =>
   }))
 );
 
-const STATUS_TOAST_MS = 6000;
+const TransactionDetail = lazy(() =>
+  import("./transaction-detail").then((mod) => ({
+    default: mod.TransactionDetail,
+  }))
+);
+const SettleModal = lazy(() =>
+  import("./settle-modal").then((mod) => ({ default: mod.SettleModal }))
+);
+
 const NO_WALLETS: WalletItem[] = [];
 const NO_CATEGORIES: CategoryItem[] = [];
 
-export interface ActiveCoupleContextInfo {
-  id: string;
-  name: string;
-  partnerId: string | null;
-  partnerName: string | null;
-  partnerWallets: PartnerWalletBrief[];
-  pendingCount: number;
-}
-
-/** Lembar catat yang sedang terbuka. Hanya satu dalam satu waktu. */
-type EntrySheet =
+/** Lembar yang sedang terbuka. Hanya satu dalam satu waktu. */
+type OpenSheet =
   | { kind: "receipt" }
   | { kind: "voice" }
+  | { kind: "detail"; tx: TransactionItem }
+  | { kind: "settle"; mode: SettleModalMode; tx: TransactionItem }
   | {
       defaults: TransactionModalDefaults | null;
       editing: TransactionItem | null;
       kind: "manual";
     };
-
-interface UangkuShellContextValue {
-  /** Ruang Pasangan yang aktif, terlepas dari Mode Pasangan ditampilkan atau tidak. */
-  activeCoupleSpace: ActiveCoupleContextInfo | null;
-  balanceHidden: boolean;
-  categories: CategoryItem[];
-  /** Fitur pasangan ditampilkan atau disembunyikan. Diatur dari Profil. */
-  coupleMode: boolean;
-  openReceiptModal: () => void;
-  openTransactionModal: (
-    defaults?: TransactionModalDefaults | null,
-    editing?: TransactionItem | null
-  ) => void;
-  openVoiceModal: () => void;
-  pendingFriendRequestsCount: number;
-  refreshShellMeta: () => Promise<void>;
-  setBalanceHidden: (hidden: boolean) => void;
-  setCoupleMode: (enabled: boolean) => void;
-  showUndoToast: (payload: ShowUndoToastPayload) => void;
-  user: UserSummary | null;
-  wallets: WalletItem[];
-}
-
-const UangkuShellContext = createContext<UangkuShellContextValue | null>(null);
-
-export function useUangkuShell(): UangkuShellContextValue {
-  const ctx = useContext(UangkuShellContext);
-  if (!ctx) {
-    throw new Error("useUangkuShell harus dipakai di dalam AppShell.");
-  }
-  return ctx;
-}
 
 function toActiveCouple(
   couple: DashboardCoupleSummary | undefined
@@ -122,17 +90,10 @@ function toActiveCouple(
   };
 }
 
-interface StatusToast {
-  href?: string;
-  id: number;
-  message: string;
-  testId: string;
-}
-
-function toStatusToast(
+function toSavedToast(
   detail: UangkuRefreshDetail | undefined,
   pathname: string
-): StatusToast | null {
+): ToastContent | null {
   if (!detail?.savedDates?.length) {
     return null;
   }
@@ -140,17 +101,21 @@ function toStatusToast(
   const otherMonth = detail.savedDates
     .map((date) => date.slice(0, 7))
     .find((month) => month !== currentMonth);
-  const onTransactions = pathname === "/transactions";
-  const listHref = otherMonth
-    ? `/transactions?month=${otherMonth}`
-    : "/transactions";
+  const showLink = Boolean(otherMonth) || pathname !== "/transactions";
   return {
-    id: Date.now(),
+    id: crypto.randomUUID(),
     testId: otherMonth ? "save-month-toast" : "save-success-toast",
     message: otherMonth
       ? `Tersimpan di ${formatMonthLabel(otherMonth)}.`
       : "Tersimpan.",
-    href: onTransactions ? undefined : listHref,
+    link: showLink
+      ? {
+          href: otherMonth
+            ? `/transactions?month=${otherMonth}`
+            : "/transactions",
+          label: "Lihat",
+        }
+      : undefined,
   };
 }
 
@@ -175,54 +140,60 @@ export function AppShell({ children }: { children: ReactNode }) {
     "uangku:sembunyikan-saldo"
   );
 
-  const [entry, setEntry] = useState<EntrySheet | null>(null);
-  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
-  const [statusToast, setStatusToast] = useState<StatusToast | null>(null);
+  const [sheet, setSheet] = useState<OpenSheet | null>(null);
+  const [toast, setToast] = useState<ToastContent | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
-  const closeEntry = useCallback(() => setEntry(null), []);
-  const openVoiceModal = useCallback(() => setEntry({ kind: "voice" }), []);
-  const openReceiptModal = useCallback(() => setEntry({ kind: "receipt" }), []);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const openVoiceModal = useCallback(() => setSheet({ kind: "voice" }), []);
+  const openReceiptModal = useCallback(() => setSheet({ kind: "receipt" }), []);
   const openTransactionModal = useCallback(
     (
       defaults: TransactionModalDefaults | null = null,
       editing: TransactionItem | null = null
-    ) => setEntry({ kind: "manual", defaults, editing }),
+    ) => setSheet({ kind: "manual", defaults, editing }),
+    []
+  );
+
+  const openTransactionDetail = useCallback(
+    (tx: TransactionItem) => setSheet({ kind: "detail", tx }),
+    []
+  );
+  const openSettle = useCallback(
+    (tx: TransactionItem, mode: SettleModalMode) =>
+      setSheet({ kind: "settle", mode, tx }),
     []
   );
 
   const showUndoToast = useCallback((payload: ShowUndoToastPayload) => {
-    setStatusToast(null);
-    setUndoToast({ ...payload, id: crypto.randomUUID() });
-  }, []);
-  const dismissUndoToast = useCallback(() => setUndoToast(null), []);
-
-  const undoDelete = useCallback(async () => {
-    if (!undoToast) {
-      return;
-    }
-    await apiFetch("/api/transactions/restore", {
-      method: "POST",
-      body: JSON.stringify({ snapshot: undoToast.snapshot }),
+    setToast({
+      action: {
+        label: "Batalkan",
+        run: async () => {
+          await apiFetch("/api/transactions/restore", {
+            method: "POST",
+            body: JSON.stringify({ snapshot: payload.snapshot }),
+          });
+          dispatchUangkuRefresh();
+        },
+      },
+      id: crypto.randomUUID(),
+      message: payload.message,
+      testId: "undo-toast",
     });
-    setUndoToast(null);
-    dispatchUangkuRefresh();
-    undoToast.onRestored?.();
-  }, [undoToast]);
+  }, []);
 
   useUangkuRefresh(
     useCallback(
-      (detail) => setStatusToast(toStatusToast(detail, pathname)),
+      (detail) => {
+        const saved = toSavedToast(detail, pathname);
+        if (saved) {
+          setToast(saved);
+        }
+      },
       [pathname]
     )
   );
-
-  useEffect(() => {
-    if (!statusToast) {
-      return;
-    }
-    const timer = setTimeout(() => setStatusToast(null), STATUS_TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [statusToast]);
 
   // Pintasan ikon aplikasi di layar utama HP membuka ?voice=1 atau ?receipt=1.
   useEffect(() => {
@@ -246,6 +217,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       categories,
       coupleMode,
       openReceiptModal,
+      openSettle,
+      openTransactionDetail,
       openTransactionModal,
       openVoiceModal,
       pendingFriendRequestsCount,
@@ -262,6 +235,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       categories,
       coupleMode,
       openReceiptModal,
+      openSettle,
+      openTransactionDetail,
       openTransactionModal,
       openVoiceModal,
       pendingFriendRequestsCount,
@@ -297,82 +272,52 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <UndoToast
-        onDismiss={dismissUndoToast}
-        onUndo={undoDelete}
-        toast={undoToast}
-      />
-      {statusToast && !undoToast ? (
-        <SavedToast onClose={() => setStatusToast(null)} toast={statusToast} />
+      {toast ? (
+        <Toast key={toast.id} onClose={closeToast} toast={toast} />
       ) : null}
 
       <Suspense fallback={null}>
-        {entry?.kind === "voice" ? (
+        {sheet?.kind === "voice" ? (
           <VoiceModal
             activeCoupleSpace={entryCouple}
             categories={categories}
-            onClose={closeEntry}
+            onClose={closeSheet}
             open
             wallets={wallets}
           />
         ) : null}
-        {entry?.kind === "receipt" ? (
+        {sheet?.kind === "receipt" ? (
           <ReceiptModal
             activeCoupleSpace={entryCouple}
             categories={categories}
-            onClose={closeEntry}
+            onClose={closeSheet}
             open
             wallets={wallets}
           />
         ) : null}
-        {entry?.kind === "manual" ? (
+        {sheet?.kind === "manual" ? (
           <TransactionModal
             activeCoupleSpace={entryCouple}
             categories={categories}
-            defaults={entry.defaults}
-            editingTransaction={entry.editing}
-            onClose={closeEntry}
+            defaults={sheet.defaults}
+            editingTransaction={sheet.editing}
+            onClose={closeSheet}
             open
+            wallets={wallets}
+          />
+        ) : null}
+        {sheet?.kind === "detail" ? (
+          <TransactionDetail onClose={closeSheet} tx={sheet.tx} />
+        ) : null}
+        {sheet?.kind === "settle" ? (
+          <SettleModal
+            mode={sheet.mode}
+            onClose={closeSheet}
+            transaction={sheet.tx}
             wallets={wallets}
           />
         ) : null}
       </Suspense>
     </UangkuShellContext.Provider>
-  );
-}
-
-function SavedToast({
-  onClose,
-  toast,
-}: {
-  onClose: () => void;
-  toast: StatusToast;
-}) {
-  return (
-    <div
-      className="toast-position sticker-card bg-mint text-ink flex items-center gap-2.5 rounded-2xl py-1.5 pr-1.5 pl-4"
-      data-testid={toast.testId}
-      role="status"
-    >
-      <CheckCircle2 aria-hidden="true" className="h-5 w-5 shrink-0" />
-      <span className="mr-auto text-sm font-bold">{toast.message}</span>
-      {toast.href ? (
-        <Link
-          className="t-focus t-focus--dark inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-extrabold underline"
-          href={toast.href}
-          onClick={onClose}
-        >
-          Lihat
-        </Link>
-      ) : null}
-      <button
-        aria-label="Tutup pemberitahuan"
-        className="t-focus t-focus--dark flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-        onClick={onClose}
-        type="button"
-      >
-        <X aria-hidden="true" className="h-4 w-4" />
-      </button>
-    </div>
   );
 }
