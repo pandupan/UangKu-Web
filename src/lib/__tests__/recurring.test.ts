@@ -163,6 +163,18 @@ describe("recordDueRecurring", () => {
     ]);
   });
 
+  test("tanggal yang sudah pernah dicatat dilewati", async () => {
+    await rule();
+    await db
+      .prepare(
+        `UPDATE "RecurringTransaction" SET "lastRunDate" = "nextRunDate"`
+      )
+      .run();
+    expect(await recordDueRecurring(db, andi, "2026-12-10")).toBe(0);
+    expect(await balanceOf(db, "andi-tunai")).toBe(1_000_000);
+    expect(await readRules()).toMatchObject([{ nextRunDate: "2026-12-11" }]);
+  });
+
   test("dijeda bila dompetnya diarsipkan atau dihapus", async () => {
     await rule();
     await rule({ walletId: "andi-bank" });

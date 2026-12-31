@@ -11,7 +11,11 @@ import { canReadFile } from "../file-access";
 import { ApiError, errorResponse, readJsonBody } from "../http";
 import { detectImageType } from "../image-type";
 import { getProfile, updateProfile } from "../profile";
-import { checkRateLimit } from "../rate-limit";
+import {
+  checkRateLimit,
+  isRateLimited,
+  rateLimitResponse,
+} from "../rate-limit";
 import { withSecurityHeaders } from "../security-headers";
 import {
   isOwnedStorageKey,
@@ -37,6 +41,51 @@ describe("batas percobaan", () => {
     expect(hit(500, "b").allowed).toBe(true);
     expect(hit(1100).allowed).toBe(true);
     expect(hit(1200).allowed).toBe(false);
+  });
+
+  test("ingatan percobaan tidak bisa dibanjiri sampai penuh", () => {
+    const hit = (key: string) =>
+      checkRateLimit({ key, limit: 1, windowMs: 60_000, now: 1 }).allowed;
+    expect(hit("lama")).toBe(true);
+    expect(hit("lama")).toBe(false);
+    for (let index = 0; index < 6000; index += 1) {
+      hit(`banjir-${index}`);
+    }
+    expect(hit("lama")).toBe(true);
+  });
+
+  test("jawaban 429 menyebut kapan boleh mencoba lagi", async () => {
+    const response = rateLimitResponse(12);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("12");
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(await response.json()).toMatchObject({
+      code: "RATE_LIMITED",
+      retryAfter: 12,
+    });
+  });
+
+  test("pembatas Cloudflare memakai alamat asli dan tidak menutup situs saat bermasalah", async () => {
+    const keys: string[] = [];
+    const limiter = (limit: RateLimit["limit"]): RateLimit => ({ limit });
+    const full = limiter(({ key }) => {
+      keys.push(key);
+      return Promise.resolve({ success: false });
+    });
+    const request = (headers: Record<string, string>) =>
+      new Request("https://uangku.test/api/wallets", { headers });
+    const real = request({
+      "cf-connecting-ip": "1.1.1.1",
+      "x-forwarded-for": "9.9.9.9",
+    });
+    expect(await isRateLimited(real, full)).toBe(true);
+    expect(keys).toEqual(["1.1.1.1"]);
+    expect(
+      await isRateLimited(request({ "x-forwarded-for": "9.9.9.9" }), full)
+    ).toBe(false);
+    const broken = limiter(() => Promise.reject(new Error("mati")));
+    expect(await isRateLimited(real, broken)).toBe(false);
+    expect(await isRateLimited(real, undefined)).toBe(false);
   });
 });
 

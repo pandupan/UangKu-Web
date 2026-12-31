@@ -87,3 +87,24 @@ export function limitPerMinute(
     throw tooManyRequests(retryAfterSec, message);
   }
 }
+
+/**
+ * Batas per alamat IP di jaringan Cloudflare, berlaku untuk semua isolate di
+ * satu lokasi. Bila layanan pembatasnya bermasalah, permintaan tetap diteruskan.
+ */
+export async function isRateLimited(
+  request: Request,
+  limiter: RateLimit | undefined
+): Promise<boolean> {
+  // Hanya header ini yang tidak bisa dipalsukan klien. Di lokal header ini tidak ada.
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!(limiter && ip)) {
+    return false;
+  }
+  try {
+    return !(await limiter.limit({ key: ip })).success;
+  } catch (error) {
+    console.warn("Pembatas Cloudflare tidak bisa dipakai:", error);
+    return false;
+  }
+}

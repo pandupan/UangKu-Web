@@ -57,9 +57,11 @@ function dashboardQueries(db: D1Database, userId: string, month: string) {
       ),
       first<{ unpaidDebtTotal: number; unpaidReceivableTotal: number }>
     ),
+    // Yang menunggu konfirmasi didahulukan supaya tidak hilang di balik hutang yang lebih baru.
     unsettled: transactionsQuery(
       db,
-      `t."userId" = ?1 AND ${UNSETTLED} ORDER BY ${NEWEST_FIRST} LIMIT ${MAX_UNSETTLED}`,
+      `t."userId" = ?1 AND ${UNSETTLED}
+       ORDER BY t."debtStatus" = 'PENDING_CONFIRMATION' DESC, ${NEWEST_FIRST} LIMIT ${MAX_UNSETTLED}`,
       userId
     ),
     // Dua sumber dicari terpisah supaya catatan sendiri cukup dibaca dari ujung indeks tanggal.

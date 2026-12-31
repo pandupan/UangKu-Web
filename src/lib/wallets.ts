@@ -81,6 +81,15 @@ export const visibleWalletsQuery = (db: D1Database, userId: string) =>
     userId
   );
 
+/** Dompet terarsip milik sendiri dan Dompet Bersama, yang terakhir diarsipkan lebih dulu. */
+export const archivedWalletsQuery = (db: D1Database, userId: string) =>
+  walletsQuery(
+    db,
+    `w."isArchived" = 1 AND (w."userId" = ?1 OR w."type" = 'SHARED') AND ${VISIBLE}
+     ORDER BY w."updatedAt" DESC`,
+    userId
+  );
+
 const walletQuery = (db: D1Database, userId: string, id: string) =>
   walletsQuery(db, `w."id" = ?2 AND ${VISIBLE}`, userId, id);
 

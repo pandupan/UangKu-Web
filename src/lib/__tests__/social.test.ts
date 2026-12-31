@@ -17,6 +17,7 @@ import {
 } from "../friends";
 import { createTransactions } from "../transactions/create";
 import {
+  archivedWalletsQuery,
   createWallet,
   removeWallet,
   updateWallet,
@@ -234,6 +235,35 @@ describe("dompet", () => {
     });
     expect(await removeWallet(db, "budi", "budi-bank")).toBeNull();
     expect(await balanceOf(db, "budi-bank")).toBeUndefined();
+  });
+
+  test("dompet terarsip bisa ditemukan dan dipakai lagi oleh pemiliknya", async () => {
+    await addCouple(db, andi, sari);
+    const ids = async (userId: string) => {
+      const { active, archived } = await readAll(db, {
+        active: visibleWalletsQuery(db, userId),
+        archived: archivedWalletsQuery(db, userId),
+      });
+      return {
+        active: active.map(({ id }) => id).toSorted(),
+        archived: archived.map(({ id }) => id),
+      };
+    };
+    await updateWallet(db, "andi", "andi-bank", {
+      isArchived: true,
+      isSharedWithPartner: true,
+    });
+    expect(await ids("andi")).toEqual({
+      active: ["andi-tunai"],
+      archived: ["andi-bank"],
+    });
+    expect((await ids("sari")).archived).toEqual([]);
+
+    await updateWallet(db, "andi", "andi-bank", { isArchived: false });
+    expect(await ids("andi")).toEqual({
+      active: ["andi-bank", "andi-tunai"],
+      archived: [],
+    });
   });
 
   test("ikon milik orang lain ditolak", async () => {

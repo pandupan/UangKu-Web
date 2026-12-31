@@ -104,6 +104,15 @@ describe("mencatat", () => {
   });
 });
 
+test("alamat struk ikut dikirim bersama catatannya", async () => {
+  const receiptKey = "receipts/andi/struk.png";
+  expect(await create(andi, expense({ receiptKey }))).toMatchObject({
+    receiptKey,
+    receiptUrl: `/api/files/${receiptKey}`,
+    settlementProofUrl: null,
+  });
+});
+
 describe("mengubah", () => {
   test("mengganti jenis, nominal, dan dompet menyesuaikan saldo", async () => {
     const { id } = await create(andi, expense());

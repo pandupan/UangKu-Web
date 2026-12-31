@@ -144,6 +144,28 @@ describe("dashboard", () => {
     });
   });
 
+  test("konfirmasi lama tidak hilang di balik banyak hutang baru", async () => {
+    const debt = {
+      userId: "andi",
+      type: "DEBT" as const,
+      debtStatus: "UNPAID" as const,
+    };
+    await insertRaw(db, {
+      ...debt,
+      id: "lama",
+      debtStatus: "PENDING_CONFIRMATION",
+      date: "2026-01-01T12:00:00.000+00:00",
+    });
+    await Promise.all(
+      Array.from({ length: 25 }, (_, index) =>
+        insertRaw(db, { ...debt, id: `baru-${index}` })
+      )
+    );
+    const { unsettledTransactions } = await getDashboard(db, andi, "2026-12");
+    expect(unsettledTransactions).toHaveLength(20);
+    expect(unsettledTransactions[0].id).toBe("lama");
+  });
+
   test("jumlah dari SQL sama dengan aturan akuntansi, termasuk catatan lama tanpa porsi", async () => {
     const splits: (SplitModeValue | null)[] = [
       null,

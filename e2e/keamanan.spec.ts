@@ -465,6 +465,7 @@ test("header keamanan dan pesan kesalahan tidak membocorkan apa pun", async ({
   expect(headers).toMatchObject({
     "cache-control": "private, no-store",
     "referrer-policy": "strict-origin-when-cross-origin",
+    "server-timing": expect.stringContaining("total;dur="),
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
   });

@@ -1,7 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { toDateKey } from "../src/lib/dates";
 import { shiftDateKey } from "../src/lib/period";
-import { rateLimitResponse } from "../src/lib/rate-limit";
+import { isRateLimited, rateLimitResponse } from "../src/lib/rate-limit";
 import { sendScheduledRecaps } from "../src/lib/recap";
 import { recordDueRecurringForAll } from "../src/lib/recurring";
 import { withSecurityHeaders } from "../src/lib/security-headers";
@@ -28,17 +28,6 @@ function pickRateLimiter(
   return isLimited ? env.API_RATE_LIMITER : undefined;
 }
 
-/** Batas per alamat IP di jaringan Cloudflare, berlaku untuk semua isolate di satu lokasi. */
-async function isRateLimited(
-  request: Request,
-  env: Cloudflare.Env
-): Promise<boolean> {
-  const limiter = pickRateLimiter(request, env);
-  // Hanya header ini yang tidak bisa dipalsukan klien. Di lokal header ini tidak ada.
-  const ip = request.headers.get("cf-connecting-ip");
-  return limiter && ip ? !(await limiter.limit({ key: ip })).success : false;
-}
-
 export default {
   ...handler,
   async fetch(
@@ -46,7 +35,10 @@ export default {
     env: Cloudflare.Env,
     ctx: ExecutionContext
   ): Promise<Response> {
-    const response = (await isRateLimited(request, env))
+    const response = (await isRateLimited(
+      request,
+      pickRateLimiter(request, env)
+    ))
       ? rateLimitResponse(WINDOW_SECONDS)
       : await handler.fetch(request, env, ctx);
     return withSecurityHeaders(response);

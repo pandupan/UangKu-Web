@@ -372,6 +372,28 @@ test("permintaan ganda bersamaan tidak menggandakan uang", async ({ user }) => {
   await expectBalances(user, { [bank]: 900_000 });
 });
 
+test("dompet terpakai diarsipkan, terlihat di arsip, lalu dipakai lagi", async ({
+  user,
+}) => {
+  const bank = await addWallet(user, "Bank", 1_000_000);
+  await record(user, { type: "EXPENSE", amount: 1000, walletId: bank });
+  const readIds = async () => {
+    const { archivedWallets, wallets } = await user.api<{
+      archivedWallets: { id: string }[];
+      wallets: { id: string }[];
+    }>("GET", "/api/wallets");
+    return {
+      archived: archivedWallets.map(({ id }) => id),
+      isActive: wallets.some(({ id }) => id === bank),
+    };
+  };
+  await user.api("DELETE", `/api/wallets/${bank}`);
+  expect(await readIds()).toEqual({ archived: [bank], isActive: false });
+  await user.api("PATCH", `/api/wallets/${bank}`, { isArchived: false });
+  expect(await readIds()).toEqual({ archived: [], isActive: true });
+  await expectBalances(user, { [bank]: 999_000 });
+});
+
 test("satu transaksi gagal membatalkan seluruh kiriman", async ({ user }) => {
   const bank = await addWallet(user, "Bank", 1_000_000);
   const item = {
