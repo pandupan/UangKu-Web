@@ -14,9 +14,11 @@ export const POST = userRoute(async ({ request, user }) => {
     20,
     "Batas unggah foto tercapai. Tunggu sebentar sebelum unggah lagi ya."
   );
-  // Ditolak sebelum isinya dibaca ke memori.
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > MAX_IMAGE_BYTES + FORM_OVERHEAD_BYTES) {
+    // Dibuang tanpa disimpan ke memori. Bila tidak dibaca, sambungannya bisa putus
+    // sebelum pesan kesalahan ini sampai.
+    await request.body?.pipeTo(new WritableStream());
     throw new ApiError(400, "Ukuran gambar melebihi batas maksimal 5 MB.");
   }
 
