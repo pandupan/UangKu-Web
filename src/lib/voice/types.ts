@@ -133,15 +133,15 @@ export interface VoiceDraftTransaction {
 }
 
 export interface VoiceCategorizeResult {
-  categoryDrafts?: VoiceCategoryDraft[];
+  categoryDrafts: VoiceCategoryDraft[];
   drafts: VoiceDraftTransaction[];
   isOutOfContext?: boolean;
   latencyMs: number;
   model: string;
-  settlementDrafts?: VoiceSettlementDraft[];
+  settlementDrafts: VoiceSettlementDraft[];
   summary: string;
   transcript: string;
-  walletDrafts?: VoiceWalletDraft[];
+  walletDrafts: VoiceWalletDraft[];
 }
 
 export interface VoiceTranscribeResult {

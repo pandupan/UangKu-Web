@@ -63,7 +63,7 @@ export function Toast({
       </span>
       {toast.link ? (
         <Link
-          className="t-focus--dark inline-flex min-h-11 items-center rounded-xl px-3 text-[15px] font-extrabold underline"
+          className="focus-dark inline-flex min-h-11 items-center rounded-xl px-3 text-[15px] font-extrabold underline"
           data-testid={`${toast.testId}-link`}
           href={toast.link.href}
           onClick={onClose}
@@ -73,7 +73,7 @@ export function Toast({
       ) : null}
       {toast.action ? (
         <button
-          className="t-focus--dark min-h-11 rounded-xl px-3 text-[15px] font-extrabold underline"
+          className="focus-dark min-h-11 rounded-xl px-3 text-[15px] font-extrabold underline"
           data-testid={`${toast.testId}-action`}
           disabled={busy}
           onClick={() => void runAction()}
@@ -84,7 +84,7 @@ export function Toast({
       ) : null}
       <button
         aria-label="Tutup pemberitahuan"
-        className="t-focus--dark flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+        className="focus-dark flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
         onClick={onClose}
         type="button"
       >

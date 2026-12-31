@@ -401,9 +401,8 @@ test("foto struk dibaca, dicek, lalu disimpan sekaligus", async ({ user }) => {
     "Struknya buram."
   );
   await page.getByTestId("receipt-scan-btn").click();
-  const names = page.getByRole("textbox", { name: "Deskripsi" });
-  await expect(names).toHaveCount(2);
-  await expect(names.first()).toHaveValue("Roti");
+  await expect(page.getByTestId("draft-row")).toHaveCount(2);
+  await expect(page.getByTestId("draft-row").first()).toContainText("Roti");
 
   // Hasil bacaan yang belum disimpan juga dijaga.
   await page.keyboard.press("Escape");

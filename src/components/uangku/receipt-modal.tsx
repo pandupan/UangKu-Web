@@ -7,20 +7,22 @@ import {
   getCurrentMonthKey,
   getTodayDateInput,
 } from "@/lib/dates";
-import { apiFetch, dispatchUangkuRefresh } from "./api";
+import { apiFetch } from "./api";
 import { CameraView } from "./camera-view";
 import { EmptyState, Notice } from "./controls";
 import { DiscardPrompt, useDiscardGuard } from "./discard-guard";
-import { draftToPayload, validateDraftItems } from "./draft-payload";
+import { DraftReview } from "./draft-review";
+import type { Drafts } from "./drafts";
+import { countDrafts, getDraftContext, toDrafts } from "./drafts";
 import { Sheet } from "./sheet";
 import type { ActiveCoupleContextInfo } from "./shell-context";
+import type { FormContext } from "./transaction-form";
 import type {
   CategoryItem,
   VoiceCategorizeResponse,
-  VoiceDraftItem,
   WalletItem,
 } from "./types";
-import { VoiceDraftCard } from "./voice-draft-card";
+import { useDraftSaving } from "./use-draft-saving";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -38,18 +40,15 @@ interface Photo {
 }
 
 /** Alurnya: pilih foto, dibaca di server, dicek pengguna, lalu disimpan. */
-function useReceipt({
-  activeCoupleSpace,
-  onClose,
-  wallets,
-}: Pick<ReceiptModalProps, "activeCoupleSpace" | "onClose" | "wallets">) {
+function useReceipt(onClose: () => void) {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
+  const [isReading, setIsReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState("");
   /** `null` berarti belum ada foto yang berhasil dibaca. */
-  const [drafts, setDrafts] = useState<VoiceDraftItem[] | null>(null);
+  const [drafts, setDrafts] = useState<Drafts | null>(null);
+  const saving = useDraftSaving({ onClose, setDrafts, source: "receipt" });
 
   const photoUrl = photo?.url;
   useEffect(
@@ -65,10 +64,11 @@ function useReceipt({
     setPhoto(null);
     setDrafts(null);
     setError(null);
+    saving.setError(null);
   }
 
   async function read(file: File) {
-    setBusy("reading");
+    setIsReading(true);
     setError(null);
     const body = new FormData();
     body.append("image", file);
@@ -78,7 +78,7 @@ function useReceipt({
         "/api/receipt/scan",
         { method: "POST", body }
       );
-      setDrafts(result.drafts);
+      setDrafts(toDrafts(result));
       setSummary(result.summary);
     } catch (cause) {
       setError(
@@ -87,7 +87,7 @@ function useReceipt({
           : "Struk belum terbaca. Coba foto di tempat yang lebih terang."
       );
     } finally {
-      setBusy(null);
+      setIsReading(false);
     }
   }
 
@@ -105,50 +105,16 @@ function useReceipt({
     void read(file);
   }
 
-  async function save() {
-    const defaultWalletId =
-      wallets.find((wallet) => !wallet.isArchived)?.id ?? null;
-    const items = (drafts ?? []).map((draft) =>
-      draftToPayload(draft, defaultWalletId, activeCoupleSpace)
-    );
-    const problem = validateDraftItems(items);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setBusy("saving");
-    setError(null);
-    try {
-      await apiFetch("/api/transactions", {
-        method: "POST",
-        body: JSON.stringify({ items }),
-      });
-      onClose();
-      dispatchUangkuRefresh({
-        savedCount: items.length,
-        savedDates: items.map((item) => item.date),
-        source: "receipt",
-      });
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Catatan belum tersimpan. Coba lagi ya."
-      );
-      setBusy(null);
-    }
-  }
-
   return {
-    busy,
     cameraOpen,
     drafts,
-    error,
+    error: error ?? saving.error,
+    isReading,
     photo,
     pickPhoto,
     readAgain: () => photo && void read(photo.file),
     restart,
-    save,
+    saving,
     setCameraOpen,
     setDrafts,
     setError,
@@ -165,21 +131,24 @@ export function ReceiptModal({
   wallets,
 }: ReceiptModalProps) {
   const {
-    busy,
     cameraOpen,
     drafts,
     error,
+    isReading,
     photo,
     pickPhoto,
     readAgain,
     restart,
-    save,
+    saving,
     setCameraOpen,
     setDrafts,
     setError,
     summary,
-  } = useReceipt({ activeCoupleSpace, onClose, wallets });
-  const count = drafts?.length ?? 0;
+  } = useReceipt(onClose);
+  const count = drafts ? countDrafts(drafts) : 0;
+  const context =
+    drafts &&
+    getDraftContext(drafts, { categories, couple: activeCoupleSpace, wallets });
   const guard = useDiscardGuard(count > 0, onClose);
 
   const isIdle = !(photo || cameraOpen);
@@ -194,19 +163,23 @@ export function ReceiptModal({
             {error ? (
               <Notice testId="receipt-error-banner">{error}</Notice>
             ) : null}
-            {photo && busy !== "reading" ? (
+            {photo && !isReading ? (
               <PhotoActions
                 count={count}
-                isSaving={busy === "saving"}
+                isSaving={saving.busy}
                 onRead={drafts === null ? readAgain : null}
                 onRestart={restart}
-                onSave={() => void save()}
+                onSave={() => {
+                  if (drafts && context) {
+                    void saving.save(drafts, context);
+                  }
+                }}
               />
             ) : null}
           </div>
         )
       }
-      locked={busy === "saving"}
+      locked={saving.busy}
       onClose={guard.requestClose}
       open={open}
       size={count > 0 ? "lg" : "md"}
@@ -232,26 +205,20 @@ export function ReceiptModal({
         />
       ) : null}
       {photo ? (
-        <PhotoReview
-          isReading={busy === "reading"}
-          isSmall={count > 0}
-          url={photo.url}
-        >
-          {drafts ? (
-            <DraftList
-              activeCoupleSpace={activeCoupleSpace}
-              categories={categories}
+        <PhotoReview isReading={isReading} isSmall={count > 0} url={photo.url}>
+          {drafts && context ? (
+            <ReceiptDrafts
+              context={context}
               drafts={drafts}
               onChange={(next) => {
-                setError(null);
-                if (next.length === 0) {
+                saving.setError(null);
+                if (countDrafts(next) === 0) {
                   restart();
                 } else {
                   setDrafts(next);
                 }
               }}
               summary={summary}
-              wallets={wallets}
             />
           ) : null}
         </PhotoReview>
@@ -395,19 +362,19 @@ function PhotoActions({
   );
 }
 
-function DraftList({
-  activeCoupleSpace,
-  categories,
+function ReceiptDrafts({
+  context,
   drafts,
   onChange,
   summary,
-  wallets,
-}: Pick<ReceiptModalProps, "activeCoupleSpace" | "categories" | "wallets"> & {
-  drafts: VoiceDraftItem[];
-  onChange: (drafts: VoiceDraftItem[]) => void;
+}: {
+  context: FormContext;
+  drafts: Drafts;
+  onChange: (drafts: Drafts) => void;
   summary: string;
 }) {
-  if (drafts.length === 0) {
+  const { notes } = drafts;
+  if (notes.length === 0) {
     return (
       <EmptyState title="Nominalnya belum terbaca">
         {summary ||
@@ -417,12 +384,10 @@ function DraftList({
   }
 
   const currentMonth = getCurrentMonthKey();
-  const isOtherMonth = (draft: VoiceDraftItem) =>
-    draft.date.slice(0, 7) !== currentMonth;
   const otherMonths = new Set(
-    drafts
-      .filter(isOtherMonth)
-      .map((draft) => formatMonthLabel(draft.date.slice(0, 7)))
+    notes
+      .map(({ form }) => form.date.slice(0, 7))
+      .filter((month) => month !== currentMonth)
   );
 
   return (
@@ -437,13 +402,17 @@ function DraftList({
               className="btn"
               data-testid="receipt-set-today-btn"
               onClick={() =>
-                onChange(
-                  drafts.map((draft) =>
-                    isOtherMonth(draft)
-                      ? { ...draft, date: getTodayDateInput() }
-                      : draft
-                  )
-                )
+                onChange({
+                  ...drafts,
+                  notes: notes.map((note) =>
+                    otherMonths.has(note.form.date.slice(0, 7))
+                      ? {
+                          ...note,
+                          form: { ...note.form, date: getTodayDateInput() },
+                        }
+                      : note
+                  ),
+                })
               }
               type="button"
             >
@@ -453,22 +422,11 @@ function DraftList({
           testId="receipt-other-month-notice"
           tone="info"
         >
-          Tanggal di struk: {[...otherMonths].join(", ")}. Catatannya masuk ke
-          bulan itu.
+          Tanggal di struk: {[...otherMonths].map(formatMonthLabel).join(", ")}.
+          Catatannya masuk ke bulan itu.
         </Notice>
       ) : null}
-      {drafts.map((draft, index) => (
-        <VoiceDraftCard
-          activeCoupleSpace={activeCoupleSpace}
-          categories={categories}
-          draft={draft}
-          index={index}
-          key={draft.tempId}
-          onChange={(updated) => onChange(drafts.with(index, updated))}
-          onRemove={() => onChange(drafts.toSpliced(index, 1))}
-          wallets={wallets}
-        />
-      ))}
+      <DraftReview context={context} drafts={drafts} onChange={onChange} />
     </div>
   );
 }

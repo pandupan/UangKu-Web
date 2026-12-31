@@ -309,13 +309,13 @@ export function SplitFields({
 export function ExtraFields({
   categories,
   form,
-  isEditing,
+  isOpen,
   onBusyChange,
   onChange,
   onOpen,
 }: FieldsProps & {
   categories: readonly CategoryItem[];
-  isEditing: boolean;
+  isOpen: boolean;
   onBusyChange: (busy: boolean) => void;
   onOpen: () => void;
 }) {
@@ -327,15 +327,15 @@ export function ExtraFields({
     <details
       className="group"
       onToggle={(event) => {
-        if (event.currentTarget.open && !isEditing) {
+        if (event.currentTarget.open && !isOpen) {
           onOpen();
           event.currentTarget.scrollIntoView({ block: "nearest" });
         }
       }}
-      open={isEditing}
+      open={isOpen}
     >
       <summary
-        className="t-focus flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl font-bold [&::-webkit-details-marker]:hidden"
+        className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl font-bold [&::-webkit-details-marker]:hidden"
         data-testid="tx-more-btn"
       >
         <span className="mr-auto">Catatan, tanggal, foto</span>

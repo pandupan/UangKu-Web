@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { PointerEvent, ReactNode } from "react";
 import { useState } from "react";
 import { formatIDR, formatIDRCompact } from "@/lib/accounting";
@@ -7,7 +8,12 @@ import { formatDateID, formatDayLabel, getTodayDateInput } from "@/lib/dates";
 import { ChipGroup } from "./controls";
 import { Balance } from "./layout-parts";
 import { useUangkuShell } from "./shell-context";
-import { formatShare, SpendingRow, toShares } from "./spending";
+import {
+  formatShare,
+  getSpendingHref,
+  SpendingRow,
+  toShares,
+} from "./spending";
 import type { DailyTrendItem, SpendingByCategoryItem } from "./types";
 
 interface Day {
@@ -359,8 +365,10 @@ const RING = 2 * Math.PI * RADIUS;
 /** Uang keluar per kategori. Tekan atau tunjuk satu baris untuk menyorot bagiannya. */
 export function SpendingDonut({
   items,
+  month,
 }: {
   items: readonly SpendingByCategoryItem[];
+  month: string;
 }) {
   const { balanceHidden } = useUangkuShell();
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -373,6 +381,8 @@ export function SpendingDonut({
   const active = shares.find((item) => item.key === (hoveredKey ?? pickedKey));
   const amount =
     active?.amount ?? shares.reduce((sum, item) => sum + item.amount, 0);
+  const picked = shares.find((item) => item.key === pickedKey);
+  const pickedHref = picked && getSpendingHref(picked, month);
   let start = 0;
 
   return (
@@ -417,7 +427,7 @@ export function SpendingDonut({
           <li key={item.key}>
             <button
               aria-pressed={item.key === pickedKey}
-              className="t-focus hover:bg-raised aria-pressed:bg-raised -mx-2 block w-[calc(100%+1rem)] rounded-xl px-2"
+              className="hover:bg-raised aria-pressed:bg-raised -mx-2 block w-[calc(100%+1rem)] rounded-xl px-2"
               data-testid={`spending-${item.key}`}
               onClick={() =>
                 setPickedKey(item.key === pickedKey ? null : item.key)
@@ -428,6 +438,15 @@ export function SpendingDonut({
             >
               <SpendingRow item={item} />
             </button>
+            {pickedHref && item === picked ? (
+              <Link
+                className="text-link"
+                data-testid={`spending-open-${item.key}`}
+                href={pickedHref}
+              >
+                Lihat catatannya
+              </Link>
+            ) : null}
           </li>
         ))}
       </ul>

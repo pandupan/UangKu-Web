@@ -1,9 +1,13 @@
 "use client";
 
 import { useId, useState } from "react";
-import { apiFetch, dispatchUangkuRefresh } from "@/components/uangku/api";
+import {
+  apiFetch,
+  dispatchUangkuRefresh,
+  uploadPhoto,
+} from "@/components/uangku/api";
 import { Notice } from "@/components/uangku/controls";
-import { PhotoButton, uploadPhoto } from "@/components/uangku/photo-button";
+import { PhotoButton } from "@/components/uangku/photo-button";
 import { Sheet } from "@/components/uangku/sheet";
 import type { UserSummary } from "@/components/uangku/types";
 import { useAction } from "@/components/uangku/use-action";

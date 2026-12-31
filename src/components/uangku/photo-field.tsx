@@ -1,10 +1,10 @@
 "use client";
 
-import { ImagePlus, Trash2 } from "lucide-react";
-import type { ChangeEvent } from "react";
-import { useRef, useState } from "react";
-import { getFileUrlFromKey, uploadImageFile } from "./api";
+import { Trash2 } from "lucide-react";
+import { useState } from "react";
+import { getFileUrlFromKey, uploadPhoto } from "./api";
 import { Notice } from "./controls";
+import { PhotoButton } from "./photo-button";
 
 /** Lampiran foto opsional. Fotonya langsung diunggah, induknya hanya menyimpan kuncinya. */
 export function PhotoField({
@@ -23,21 +23,15 @@ export function PhotoField({
   testId: string;
   value: string | null;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
+  async function upload(file: File) {
     setError(null);
     setBusy(true);
     onBusyChange(true);
     try {
-      onChange((await uploadImageFile(file, folder)).key);
+      onChange(await uploadPhoto(file, folder));
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -54,14 +48,6 @@ export function PhotoField({
 
   return (
     <div className="grid grid-cols-1 gap-2">
-      <input
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        data-testid={testId}
-        hidden
-        onChange={upload}
-        ref={inputRef}
-        type="file"
-      />
       {value ? (
         <div className="flex items-center gap-3">
           <a
@@ -91,15 +77,14 @@ export function PhotoField({
           </button>
         </div>
       ) : (
-        <button
-          className="btn w-full"
+        <PhotoButton
+          className="w-full"
           disabled={busy}
-          onClick={() => inputRef.current?.click()}
-          type="button"
+          onPick={(file) => void upload(file)}
+          testId={testId}
         >
-          <ImagePlus aria-hidden="true" className="h-5 w-5" />
           {buttonText}
-        </button>
+        </PhotoButton>
       )}
       {error ? <Notice>{error}</Notice> : null}
     </div>

@@ -34,7 +34,7 @@ const NON_MONETARY_PERCENT_REGEX = /\b\d{1,3}%/gu;
 const NON_MONETARY_RATIO_REGEX = /\b\d{1,2}\s*[/-]\s*\d{1,2}\b/gu;
 const IMPLICIT_SHORTHAND_TOKEN_REGEX = /^\d{1,3}(?:[.,]\d{1,2})?$/u;
 const WORD_AMOUNT_REGEX =
-  /\b(?<words>(?:se(?:ratus|ribu|wu|juta|puluh|belas)|sa(?:rebu|juta)|sak\s+yut[oa]|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|limolas|rolas|telulas|patbelas|sewelas|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh|sebelas|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?:belas|welas|puluh|puluah|pulo|ratus|ratuih|ribu|rebu|rebi|rewu|ewu|juta|juto|yuto|yuta|satu|dua|rong|tiga|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|se(?:ratus|ribu|wu|juta|puluh|belas)))*)\b/giu;
+  /\b(?<words>(?:se(?:ratus|ribu|wu|juta|puluh|belas)|sa(?:ratus|rebu|juta|puluah)|satus|sak\s+yut[oa]|satu|dua|duo|rong|tiga|tigo|tilu|telu|telung|empat|opat|papat|patang|lima|limang|limolas|rolas|telulas|patbelas|sewelas|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|sepuluh|sebelas|selawe|slawi|seket|sewidak|suwidak)(?:\s+(?:belas|welas|puluh|puluah|pulo|ratus|ratuih|ribu|rebu|rebi|rewu|ewu|juta|juto|yuto|yuta|satu|dua|duo|rong|tiga|tigo|tilu|telu|telung|empat|opat|papat|patang|lima|limang|enam|genep|tujuh|pitung|delapan|wolung|sembilan|sangang|se(?:ratus|ribu|wu|juta|puluh|belas)))*)\b/giu;
 
 export const INDONESIAN_NUMBER_WORDS: Readonly<Record<string, number>> = {
   se: 1,
@@ -42,8 +42,10 @@ export const INDONESIAN_NUMBER_WORDS: Readonly<Record<string, number>> = {
   sak: 1,
   satu: 1,
   dua: 2,
+  duo: 2,
   rong: 2,
   tiga: 3,
+  tigo: 3,
   tilu: 3,
   telu: 3,
   telung: 3,
@@ -63,6 +65,7 @@ export const INDONESIAN_NUMBER_WORDS: Readonly<Record<string, number>> = {
   sembilan: 9,
   sangang: 9,
   sepuluh: 10,
+  sapuluah: 10,
   sebelas: 11,
   sewelas: 11,
   rolas: 12,
@@ -151,9 +154,11 @@ const UNIT_MULTIPLIERS: Readonly<Record<string, number>> = {
   jt: 1_000_000,
 };
 
+/** "seratus dua puluh tujuh ribu": 100 selesai di `group`, 2 menunggu "puluh" di `unit`. */
 interface WordAccumulator {
   group: number;
   total: number;
+  unit: number;
 }
 
 function parseDecimalNumber(token: string): number | null {
@@ -176,23 +181,25 @@ function applyIndonesianNumberToken(
   token: string
 ): boolean {
   if (token === "belas" || token === "welas") {
-    acc.group = acc.group > 0 ? acc.group + 10 : 10;
+    acc.unit += 10;
     return true;
   }
   const majorScale = MAJOR_SCALE_WORDS[token];
   if (majorScale !== undefined) {
-    acc.total += (acc.group || 1) * majorScale;
+    acc.total += (acc.group + acc.unit || 1) * majorScale;
     acc.group = 0;
+    acc.unit = 0;
     return true;
   }
   const minorScale = SCALE_WORD_MULTIPLIERS[token];
   if (minorScale !== undefined) {
-    acc.group = (acc.group || 1) * minorScale;
+    acc.group += (acc.unit || 1) * minorScale;
+    acc.unit = 0;
     return true;
   }
   const fixed = FIXED_WORD_VALUES[token];
   if (fixed !== undefined) {
-    acc.group += fixed;
+    acc[fixed >= 100 ? "group" : "unit"] += fixed;
     return true;
   }
   return false;
@@ -209,14 +216,14 @@ function parseIndonesianNumberWords(phrase: string): number | null {
     return null;
   }
 
-  const acc: WordAccumulator = { total: 0, group: 0 };
+  const acc: WordAccumulator = { total: 0, group: 0, unit: 0 };
   for (const token of tokens) {
     if (!applyIndonesianNumberToken(acc, token)) {
       return null;
     }
   }
 
-  const result = acc.total + acc.group;
+  const result = acc.total + acc.group + acc.unit;
   return result > 0 ? Math.round(result) : null;
 }
 

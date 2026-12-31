@@ -126,7 +126,7 @@ function RecurringCard({
       data-testid={`recurring-item-${item.id}`}
     >
       <button
-        className="t-focus flex min-h-14 items-center gap-3.5 rounded-xl text-left"
+        className="flex min-h-14 items-center gap-3.5 rounded-xl text-left"
         data-testid={`recurring-edit-btn-${item.id}`}
         onClick={onEdit}
         type="button"

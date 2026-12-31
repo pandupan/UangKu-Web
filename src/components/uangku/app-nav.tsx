@@ -15,6 +15,8 @@ import { usePathname } from "next/navigation";
 import { UangkuMascotSticker } from "./stickers";
 
 interface NavItem {
+  /** Halaman lain yang dibuka lewat menu ini. */
+  also?: readonly string[];
   badge?: number;
   href: string;
   icon: LucideIcon;
@@ -23,6 +25,7 @@ interface NavItem {
 }
 
 const HOME: NavItem = {
+  also: ["/summary"],
   id: "dashboard",
   href: "/dashboard",
   label: "Beranda",
@@ -35,6 +38,7 @@ const TRANSACTIONS: NavItem = {
   icon: ReceiptText,
 };
 const WALLETS: NavItem = {
+  also: ["/budgets", "/categories", "/recurring"],
   id: "wallets",
   href: "/wallets",
   label: "Dompet",
@@ -88,6 +92,7 @@ export function AppNav({
   // Di HP, Teman dan Berdua dibuka lewat Beranda dan Profil.
   const profile = {
     ...PROFILE,
+    also: ["/friends", "/couple"],
     badge: pendingFriends + (coupleMode ? pendingCouple : 0),
   };
 
@@ -100,11 +105,15 @@ export function AppNav({
         >
           <Link
             aria-label="UangKU, ke Beranda"
-            className="t-focus t-focus--dark text-ink mr-auto flex items-center gap-2 rounded-full"
+            className="focus-dark text-ink mr-auto flex items-center gap-2 rounded-full"
             href="/dashboard"
           >
             <UangkuMascotSticker className="h-9 w-9 shrink-0" />
-            <span className="font-display text-xl font-semibold">UangKU</span>
+            <span
+              className={`font-display text-xl font-semibold ${coupleMode ? "max-lg:sr-only" : ""}`}
+            >
+              UangKU
+            </span>
           </Link>
           {desktopItems.map((item) => (
             <DesktopLink item={item} key={item.id} />
@@ -130,7 +139,7 @@ export function AppNav({
           <MobileLink item={TRANSACTIONS} />
           <button
             aria-label="Catat transaksi"
-            className="btn-fab t-focus t-focus--dark"
+            className="btn-fab focus-dark"
             data-testid="floating-fab-btn"
             onClick={onAdd}
             type="button"
@@ -145,17 +154,19 @@ export function AppNav({
   );
 }
 
-function useIsActive(href: string): boolean {
+function useIsActive({ also = [], href }: NavItem): boolean {
   const pathname = usePathname();
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return [href, ...also].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
+  );
 }
 
 function DesktopLink({ item }: { item: NavItem }) {
-  const active = useIsActive(item.href);
+  const active = useIsActive(item);
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      className={`t-focus t-focus--dark text-ink inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-bold lg:px-4 ${
+      className={`focus-dark text-ink inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-bold lg:px-4 ${
         active ? "bg-kuning" : "hover:bg-ink/8"
       }`}
       data-testid={`nav-${item.id}`}
@@ -168,12 +179,12 @@ function DesktopLink({ item }: { item: NavItem }) {
 }
 
 function MobileLink({ item }: { item: NavItem }) {
-  const active = useIsActive(item.href);
+  const active = useIsActive(item);
   const Icon = item.icon;
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      className="t-focus t-focus--dark text-ink flex min-h-12 flex-col items-center justify-end gap-1 rounded-xl text-xs font-bold"
+      className="focus-dark text-ink flex min-h-12 flex-col items-center justify-end gap-1 rounded-xl text-xs font-bold"
       data-testid={`mobile-nav-${item.id}`}
       href={item.href}
     >

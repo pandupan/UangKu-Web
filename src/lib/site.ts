@@ -30,7 +30,7 @@ export const PUBLIC_PAGES = [
   { path: "/login", updated: "2026-12-31" },
 ];
 
-export function isAppPath(pathname: string): boolean {
+function isAppPath(pathname: string): boolean {
   return APP_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );

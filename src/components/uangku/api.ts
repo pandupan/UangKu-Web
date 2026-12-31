@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { mutate } from "swr";
 import { withNext } from "@/lib/site";
-import { WALLET_TYPE_META } from "./stickers";
-import type { FileUploadResponse, WalletTypeValue } from "./types";
+import type { FileUploadResponse } from "./types";
 
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const REFRESH_EVENT = "uangku:data-refresh";
 
 export class ApiError extends Error {
@@ -57,18 +57,22 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export async function uploadImageFile(
+/** Mengunggah foto lalu mengembalikan kuncinya. Yang terlalu besar ditolak sebelum dikirim. */
+export async function uploadPhoto(
   file: File,
-  folder: "receipt" | "settlement" | "avatar" | "wallet"
-): Promise<FileUploadResponse> {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("folder", folder);
-
-  return await apiFetch<FileUploadResponse>("/api/files/upload", {
+  folder: "avatar" | "receipt" | "settlement" | "wallet"
+): Promise<string> {
+  if (file.size > MAX_PHOTO_BYTES) {
+    throw new Error("Fotonya terlalu besar. Pakai yang di bawah 5 MB ya.");
+  }
+  const body = new FormData();
+  body.append("file", file);
+  body.append("folder", folder);
+  const { key } = await apiFetch<FileUploadResponse>("/api/files/upload", {
+    body,
     method: "POST",
-    body: formData,
   });
+  return key;
 }
 
 export function getFileUrlFromKey(key: string | null | undefined): string {
@@ -128,25 +132,6 @@ export function parseIntegerIDR(raw: string): number {
   return Number.isSafeInteger(parsed) ? parsed : 0;
 }
 
-export function splitEqualIDR(totalAmount: number): {
-  partnerShareAmount: number;
-  payerShareAmount: number;
-} {
-  if (totalAmount <= 0) {
-    return { payerShareAmount: 0, partnerShareAmount: 0 };
-  }
-  const partnerShareAmount = Math.floor(totalAmount / 2);
-  return {
-    payerShareAmount: totalAmount - partnerShareAmount,
-    partnerShareAmount,
-  };
-}
-
-/** Hanya untuk halaman Berdua yang lama. Kode baru memakai `WALLET_TYPE_META` langsung. */
-export function getWalletTypeInfo(type: string) {
-  return WALLET_TYPE_META[type as WalletTypeValue] ?? WALLET_TYPE_META.CASH;
-}
-
 export function buildAbsoluteInviteUrl(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   if (typeof window === "undefined") {
@@ -181,21 +166,4 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export function useModalEntered(open: boolean): boolean {
-  const [entered, setEntered] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      setEntered(false);
-      return;
-    }
-    const frameId = requestAnimationFrame(() => {
-      setEntered(true);
-    });
-    return () => cancelAnimationFrame(frameId);
-  }, [open]);
-
-  return entered;
 }

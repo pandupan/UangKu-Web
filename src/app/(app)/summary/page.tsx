@@ -76,7 +76,7 @@ function Summary({ data }: { data: DashboardResponse }) {
       <div className="grid grid-cols-1 gap-4 md:gap-5 lg:row-span-2">
         <Panel testId="summary-spending" title="Uang keluar per kategori">
           <Suspense fallback={<Loading height={400} />}>
-            <SpendingDonut items={data.spendingByCategory} />
+            <SpendingDonut items={data.spendingByCategory} month={month} />
           </Suspense>
         </Panel>
         <BudgetPanel budgets={data.budgets} month={month} />

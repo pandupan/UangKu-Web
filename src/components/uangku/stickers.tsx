@@ -129,11 +129,11 @@ export const DEBT_STATUS_META: Record<
   { bg: string; label: string }
 > = {
   UNPAID: {
-    label: "Belum Lunas",
+    label: "Belum lunas",
     bg: "bg-bata text-ink",
   },
   PENDING_CONFIRMATION: {
-    label: "Menunggu Konfirmasi",
+    label: "Menunggu konfirmasi",
     bg: "bg-kuning text-ink",
   },
   SETTLED: {
@@ -168,45 +168,3 @@ export const WALLET_TYPE_META: Record<
     icon: "shared",
   },
 };
-
-export function TransactionTypeBadge({
-  type,
-  isPatungan = false,
-}: {
-  type: TransactionTypeValue;
-  isPatungan?: boolean;
-}) {
-  const meta = TRANSACTION_TYPE_META[type];
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span
-        className={`border-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${meta.bg}`}
-      >
-        {meta.label}
-      </span>
-      {isPatungan ? (
-        <span className="border-ink bg-kuning text-ink inline-flex items-center rounded-full border-2 px-2 py-0.5 text-[11px] font-bold">
-          Patungan
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-export function DebtStatusBadge({
-  status,
-}: {
-  status: DebtStatusValue | null | undefined;
-}) {
-  if (!status) {
-    return null;
-  }
-  const meta = DEBT_STATUS_META[status];
-  return (
-    <span
-      className={`border-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold ${meta.bg}`}
-    >
-      {meta.label}
-    </span>
-  );
-}

@@ -1,84 +1,82 @@
 "use client";
 
-import { formatIDR } from "@/lib/accounting";
+import { useState } from "react";
 import { formatDayLabel } from "@/lib/dates";
+import { Balance } from "./layout-parts";
 import { getSettleAction } from "./settlement";
 import { useUangkuShell } from "./shell-context";
 import { getCounterpartyName } from "./transaction-row";
 import type { TransactionItem } from "./types";
-
-const SHORT_ACTION = {
-  CONFIRM: "Cek",
-  MARK_PAID: "Bayar",
-  SETTLE_EXTERNAL: "Lunasi",
-} as const;
-
-function describeDebt(tx: TransactionItem): string {
-  const name = getCounterpartyName(tx) ?? "Dia";
-  if (tx.debtStatus === "PENDING_CONFIRMATION") {
-    return tx.type === "RECEIVABLE"
-      ? `${name} bilang sudah bayar`
-      : `menunggu ${name} mengecek`;
-  }
-  return tx.type === "RECEIVABLE"
-    ? `${name} perlu bayar kamu`
-    : `kamu perlu bayar ${name}`;
-}
 
 /** Pelunasan yang menunggu dicek pengguna ini. */
 export function isWaitingForMe(tx: TransactionItem): boolean {
   return tx.type === "RECEIVABLE" && tx.debtStatus === "PENDING_CONFIRMATION";
 }
 
-/** Hutang dan piutang yang belum lunas. Barisnya membuka rincian, tombolnya langsung melunasi. */
+function describeDebt(tx: TransactionItem): string {
+  const name = getCounterpartyName(tx) ?? "Seseorang";
+  if (tx.debtStatus === "PENDING_CONFIRMATION") {
+    return isWaitingForMe(tx)
+      ? `${name} bilang sudah bayar`
+      : `Menunggu ${name} mengecek`;
+  }
+  return tx.type === "RECEIVABLE"
+    ? `${name} belum bayar`
+    : `Kamu perlu bayar ${name}`;
+}
+
+/** Siapa belum bayar siapa. Barisnya membuka rincian, tombolnya langsung melunasi. */
 export function DebtList({
   debts,
+  limit = debts.length,
   onLeave,
 }: {
   debts: readonly TransactionItem[];
+  /** Sisanya baru terlihat setelah "Lihat lainnya" ditekan. */
+  limit?: number;
   /** Dipanggil sebelum lembar lain dibuka, untuk menutup lembar yang memuat daftar ini. */
   onLeave?: () => void;
 }) {
   const { activeCoupleSpace, openSettle, openTransactionDetail, user } =
     useUangkuShell();
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? debts : debts.slice(0, limit);
+  const hiddenCount = debts.length - visible.length;
 
   return (
-    <ul>
-      {debts.map((tx) => {
-        const action = getSettleAction(
-          tx,
-          user?.id ?? "",
-          activeCoupleSpace?.id ?? null
-        );
-        return (
-          <li
-            className="flex flex-wrap items-center gap-x-3 pb-1.5"
-            data-testid={`debt-row-${tx.id}`}
-            key={tx.id}
-          >
-            <button
-              className="min-h-14 min-w-0 flex-[1_1_9rem] py-1.5 text-left"
-              data-testid={`debt-open-${tx.id}`}
-              onClick={() => {
-                onLeave?.();
-                openTransactionDetail(tx);
-              }}
-              type="button"
+    <>
+      <ul className="divide-line divide-y">
+        {visible.map((tx) => {
+          const action = getSettleAction(
+            tx,
+            user?.id ?? "",
+            activeCoupleSpace?.id ?? null
+          );
+          return (
+            <li
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 last:pb-0"
+              data-testid={`debt-row-${tx.id}`}
+              key={tx.id}
             >
-              <span className="text-cream line-clamp-2 text-[15px] font-bold wrap-anywhere">
-                {tx.description}
-              </span>
-              <span className="text-muted block text-sm wrap-anywhere">
-                {formatDayLabel(tx.date)}, {describeDebt(tx)}
-              </span>
-            </button>
-            <span className="ml-auto flex items-center gap-3">
-              <span className="text-[15px] font-bold tabular-nums">
-                {formatIDR(tx.amount)}
-              </span>
+              <button
+                className="min-h-11 min-w-36 flex-1 rounded-lg text-left wrap-anywhere"
+                data-testid={`debt-open-${tx.id}`}
+                onClick={() => {
+                  onLeave?.();
+                  openTransactionDetail(tx);
+                }}
+                type="button"
+              >
+                <span className="text-cream block text-[15px] font-bold">
+                  {describeDebt(tx)} <Balance value={tx.amount} />
+                </span>
+                <span className="text-muted line-clamp-2 text-sm">
+                  {tx.description}, {formatDayLabel(tx.date)}
+                </span>
+              </button>
               {action ? (
                 <button
-                  className="btn btn-mint min-h-11 px-4"
+                  className="btn btn-mint min-h-11"
                   data-testid={`debt-settle-${tx.id}`}
                   onClick={() => {
                     onLeave?.();
@@ -86,14 +84,24 @@ export function DebtList({
                   }}
                   type="button"
                 >
-                  {SHORT_ACTION[action.mode]}
-                  <span className="sr-only"> {tx.description}</span>
+                  {action.label}
+                  <span className="sr-only"> untuk {tx.description}</span>
                 </button>
               ) : null}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {hiddenCount > 0 ? (
+        <button
+          className="text-link"
+          data-testid="debts-show-all-btn"
+          onClick={() => setShowAll(true)}
+          type="button"
+        >
+          Lihat {hiddenCount} lainnya
+        </button>
+      ) : null}
+    </>
   );
 }

@@ -1,22 +1,8 @@
 "use client";
 
 import { ImagePlus } from "lucide-react";
-import { uploadImageFile } from "./api";
 
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
-
-/** Mengunggah foto lalu mengembalikan kuncinya. Yang terlalu besar ditolak sebelum dikirim. */
-export async function uploadPhoto(
-  file: File,
-  folder: "avatar" | "wallet"
-): Promise<string> {
-  if (file.size > MAX_PHOTO_BYTES) {
-    throw new Error("Fotonya terlalu besar. Pakai yang di bawah 5 MB ya.");
-  }
-  const { key } = await uploadImageFile(file, folder);
-  return key;
-}
-
+/** Tombol pemilih foto. Fotonya diurus oleh `onPick`. */
 export function PhotoButton({
   children,
   className = "",

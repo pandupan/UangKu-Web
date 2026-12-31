@@ -276,35 +276,6 @@ export function canonicalizeWalletBrandName(rawName: string): string {
   return normalizeIndonesianFinanceTranscript(trimmed);
 }
 
-/**
- * Returns the matched brand inference rule for a wallet name candidate, if any.
- */
-export function findWalletBrandRule(rawName: string): {
-  color: string;
-  displayName: string;
-  icon: string;
-  type: VoiceWalletDraftType;
-} | null {
-  const stripped = rawName.replace(REDUNDANT_WALLET_PREFIX_REGEX, "").trim();
-  const candidate = normalizeKey(stripped || rawName);
-  if (!candidate) {
-    return null;
-  }
-  const padded = ` ${candidate} `;
-  const rule = WALLET_ICON_INFERENCE_RULES.find((entry) =>
-    entry.keywords.some((kw) => padded.includes(` ${kw} `))
-  );
-  if (!rule) {
-    return null;
-  }
-  return {
-    displayName: rule.displayName,
-    icon: rule.icon,
-    type: rule.type,
-    color: rule.color,
-  };
-}
-
 const PELESIR_COLOR_WORDS: readonly {
   hex: string;
   keywords: readonly string[];
@@ -444,7 +415,7 @@ export function inferWalletDraftVisuals(params: {
   };
   const color = HEX_COLOR_REGEX.test(rawColor)
     ? rawColor.toUpperCase()
-    : (inferPelesirColorFromText(params.reasoning ?? "") ??
+    : (inferPelesirColorFromText(`${rawColor} ${params.reasoning ?? ""}`) ??
       rule?.color ??
       defaultColorByType[type]);
 
@@ -474,7 +445,7 @@ export function inferCategoryDraftVisuals(params: {
   const fallbackColor = params.kind === "INCOME" ? "#8AE8A8" : "#FFD54F";
   const color = HEX_COLOR_REGEX.test(rawColor)
     ? rawColor.toUpperCase()
-    : (inferPelesirColorFromText(params.reasoning ?? "") ??
+    : (inferPelesirColorFromText(`${rawColor} ${params.reasoning ?? ""}`) ??
       rule?.color ??
       fallbackColor);
 

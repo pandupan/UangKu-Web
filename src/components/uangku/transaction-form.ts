@@ -65,50 +65,74 @@ function getEqualPartnerShare(amount: number): number {
   return Math.floor(amount / 2);
 }
 
-export function createForm(
-  { couple, editing }: Pick<FormContext, "couple" | "editing">,
-  defaults: TransactionModalDefaults | null
-): TransactionForm {
-  if (!editing) {
-    const wantedMode =
-      defaults?.coupleMode ?? (defaults?.enablePatungan ? "TALANGI" : "NONE");
-    return {
-      amount: 0,
-      categoryId: "",
-      counterpartyName: defaults?.counterpartyName ?? "",
-      counterpartyUserId: defaults?.counterpartyUserId ?? "",
-      coupleMode: couple?.partnerId ? wantedMode : "NONE",
-      date: toDateKey(),
-      description: "",
-      partnerShare: null,
-      partnerWalletId: "",
-      receiptKey: null,
-      targetWalletId: "",
-      type: defaults?.type ?? "EXPENSE",
-      walletId: "",
-    };
-  }
+/** Kolom yang sama-sama dimiliki catatan tersimpan dan draf hasil bacaan AI. */
+type RecordedFields = Pick<
+  TransactionItem,
+  | "amount"
+  | "categoryId"
+  | "counterpartyName"
+  | "date"
+  | "description"
+  | "partnerShareAmount"
+  | "splitMode"
+  | "targetWalletId"
+  | "type"
+  | "walletId"
+> &
+  Partial<
+    Pick<
+      TransactionItem,
+      "counterpartyUserId" | "partnerWalletId" | "receiptKey"
+    >
+  >;
 
-  const { partnerShareAmount, splitMode } = editing;
-  const isEqual = partnerShareAmount === getEqualPartnerShare(editing.amount);
+export function toForm(record: RecordedFields): TransactionForm {
+  const { amount, partnerShareAmount, splitMode } = record;
+  const isEqual = partnerShareAmount === getEqualPartnerShare(amount);
   let coupleMode: CoupleModeChoice = "NONE";
   if (isSplit(splitMode)) {
     coupleMode = splitMode === "EACH_PAYS" ? "EACH_PAYS" : "TALANGI";
   }
   return {
-    amount: editing.amount,
-    categoryId: editing.categoryId ?? "",
-    counterpartyName: editing.counterpartyName ?? "",
-    counterpartyUserId: editing.counterpartyUserId ?? "",
+    amount,
+    categoryId: record.categoryId ?? "",
+    counterpartyName: record.counterpartyName ?? "",
+    counterpartyUserId: record.counterpartyUserId ?? "",
     coupleMode,
-    date: toDateKey(editing.date),
-    description: editing.description,
+    date: toDateKey(record.date),
+    description: record.description,
     partnerShare: isEqual ? null : partnerShareAmount,
-    partnerWalletId: editing.partnerWalletId ?? "",
-    receiptKey: editing.receiptKey,
-    targetWalletId: editing.targetWalletId ?? "",
-    type: editing.type,
-    walletId: editing.walletId ?? "",
+    partnerWalletId: record.partnerWalletId ?? "",
+    receiptKey: record.receiptKey ?? null,
+    targetWalletId: record.targetWalletId ?? "",
+    type: record.type,
+    walletId: record.walletId ?? "",
+  };
+}
+
+export function createForm(
+  { couple, editing }: Pick<FormContext, "couple" | "editing">,
+  defaults: TransactionModalDefaults | null
+): TransactionForm {
+  if (editing) {
+    return toForm(editing);
+  }
+  const wantedMode =
+    defaults?.coupleMode ?? (defaults?.enablePatungan ? "TALANGI" : "NONE");
+  return {
+    amount: 0,
+    categoryId: "",
+    counterpartyName: defaults?.counterpartyName ?? "",
+    counterpartyUserId: defaults?.counterpartyUserId ?? "",
+    coupleMode: couple?.partnerId ? wantedMode : "NONE",
+    date: toDateKey(),
+    description: "",
+    partnerShare: null,
+    partnerWalletId: "",
+    receiptKey: null,
+    targetWalletId: "",
+    type: defaults?.type ?? "EXPENSE",
+    walletId: "",
   };
 }
 

@@ -146,12 +146,12 @@ function StartButtons({
 
 function Header() {
   const link =
-    "t-focus--dark text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap lg:px-4";
+    "focus-dark text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap lg:px-4";
   return (
     <header className="sticky top-3 z-40 mx-auto max-w-[1200px] px-4 md:px-6">
       <div className="sticker-card text-ink flex items-center gap-1 rounded-full bg-white py-1.5 pr-1.5 pl-3">
         <a
-          className="t-focus--dark mr-auto flex min-h-11 items-center gap-2 rounded-full"
+          className="focus-dark mr-auto flex min-h-11 items-center gap-2 rounded-full"
           href="/"
         >
           <UangkuMascotSticker className="h-9 w-9" />
@@ -193,7 +193,7 @@ function Header() {
         </a>
         <button
           aria-label="Menu"
-          className="t-focus--dark flex h-11 w-11 items-center justify-center rounded-full md:hidden"
+          className="focus-dark flex h-11 w-11 items-center justify-center rounded-full md:hidden"
           data-testid="landing-mobile-menu-btn"
           popoverTarget={MENU_ID}
           type="button"

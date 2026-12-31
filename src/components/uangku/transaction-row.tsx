@@ -57,10 +57,13 @@ function describe(tx: TransactionItem, showDate: boolean): string {
 
 /** Satu catatan dalam daftar. Ditekan untuk melihat rincian dan semua aksinya. */
 export function TransactionRow({
+  hideAmount = false,
   note,
   showDate = false,
   tx,
 }: {
+  /** Ikut tombol mata di Beranda. */
+  hideAmount?: boolean;
   /** Pengganti keterangan di bawah judul, untuk halaman yang butuh isi lain. */
   note?: string;
   /** Tampilkan harinya, untuk daftar yang tidak dikelompokkan per hari. */
@@ -101,7 +104,7 @@ export function TransactionRow({
         <span
           className={`shrink-0 text-[15px] font-bold tabular-nums ${tx.type === "INCOME" ? "text-mint" : "text-cream"}`}
         >
-          {formatSignedAmount(tx)}
+          {hideAmount ? "Rp ••••••" : formatSignedAmount(tx)}
         </span>
       </button>
     </li>

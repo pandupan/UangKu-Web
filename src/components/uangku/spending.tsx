@@ -22,6 +22,16 @@ export function toShares(
     }));
 }
 
+/** Catatan di balik satu kategori. "Tanpa kategori" tidak punya halaman sendiri. */
+export function getSpendingHref(
+  item: SpendingByCategoryItem,
+  month: string
+): string | null {
+  return item.categoryId
+    ? `/transactions?categoryId=${encodeURIComponent(item.categoryId)}&month=${month}`
+    : null;
+}
+
 export function formatShare(share: number): string {
   const percent = Math.round(share * 100);
   return percent === 0 ? "<1%" : `${percent}%`;

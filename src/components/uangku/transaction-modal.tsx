@@ -44,6 +44,8 @@ interface TransactionModalProps {
   activeCoupleSpace: ActiveCoupleContextInfo | null;
   categories: readonly CategoryItem[];
   defaults?: TransactionModalDefaults | null;
+  /** Catatan hasil bacaan AI yang belum tersimpan: isiannya dikembalikan, tidak dikirim ke server. */
+  draft?: { form: TransactionForm; onSave: (form: TransactionForm) => void };
   editingTransaction?: TransactionItem | null;
   onClose: () => void;
   open: boolean;
@@ -59,6 +61,7 @@ export function TransactionModal({
   activeCoupleSpace: couple,
   categories,
   defaults = null,
+  draft: unsaved,
   editingTransaction: editing = null,
   onClose,
   open,
@@ -67,6 +70,7 @@ export function TransactionModal({
   const formId = useId();
   const amountRef = useRef<HTMLDivElement>(null);
   const isEditing = editing !== null;
+  const isNew = !(isEditing || unsaved);
   const context: FormContext = {
     categories,
     couple,
@@ -74,7 +78,9 @@ export function TransactionModal({
     wallets: wallets.filter((wallet) => !wallet.isArchived),
   };
 
-  const [initial] = useState(() => createForm(context, defaults));
+  const [initial] = useState(
+    () => unsaved?.form ?? createForm(context, defaults)
+  );
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -82,7 +88,7 @@ export function TransactionModal({
   const [hasPad] = useState(
     () => window.matchMedia("(pointer: coarse)").matches
   );
-  const [padOpen, setPadOpen] = useState(hasPad && !isEditing);
+  const [padOpen, setPadOpen] = useState(hasPad && isNew);
 
   const form = withDefaults(
     draft,
@@ -91,7 +97,7 @@ export function TransactionModal({
   );
   const categoryOptions = getCategoryOptions(form.type, categories);
   const guard = useDiscardGuard(
-    hasUnsavedInput(draft, initial, isEditing),
+    hasUnsavedInput(draft, initial, !isNew),
     onClose
   );
 
@@ -115,6 +121,10 @@ export function TransactionModal({
     const problem = validateForm(form, context);
     if (problem) {
       setError(problem);
+      return;
+    }
+    if (unsaved) {
+      unsaved.onSave(form);
       return;
     }
     setSaving(true);
@@ -182,9 +192,9 @@ export function TransactionModal({
       open={open}
       testId="transaction-modal"
       title={
-        editing
-          ? `Ubah ${TRANSACTION_TYPE_META[editing.type].label.toLowerCase()}`
-          : "Catat"
+        isNew
+          ? "Catat"
+          : `Ubah ${TRANSACTION_TYPE_META[initial.type].label.toLowerCase()}`
       }
     >
       {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: hanya mengamati kolom mana yang sedang diisi */}
@@ -198,7 +208,7 @@ export function TransactionModal({
 
         <div ref={amountRef}>
           <AmountField
-            autoFocus={!isEditing}
+            autoFocus={isNew}
             big
             inputMode={hasPad ? "none" : "numeric"}
             label="Nominal"
@@ -208,7 +218,7 @@ export function TransactionModal({
           />
         </div>
 
-        {isEditing ? null : <Shortcuts />}
+        {isNew ? <Shortcuts /> : null}
 
         {categoryOptions.length > 0 ? (
           <CategoryGrid
@@ -246,7 +256,7 @@ export function TransactionModal({
         <ExtraFields
           categories={categories}
           form={form}
-          isEditing={isEditing}
+          isOpen={!isNew}
           onBusyChange={setUploading}
           onChange={update}
           onOpen={() => setPadOpen(false)}

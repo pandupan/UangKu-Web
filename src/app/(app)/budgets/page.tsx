@@ -2,19 +2,15 @@
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import {
-  ApiError,
-  apiFetch,
-  dispatchUangkuRefresh,
-} from "@/components/uangku/api";
+import { apiFetch, dispatchUangkuRefresh } from "@/components/uangku/api";
 import { BudgetForm } from "@/components/uangku/budget-form";
 import {
   BudgetProgress,
   BudgetStatus,
 } from "@/components/uangku/budget-progress";
-import { EmptyState, Notice } from "@/components/uangku/controls";
+import { ConfirmSheet } from "@/components/uangku/confirm-sheet";
+import { EmptyState } from "@/components/uangku/controls";
 import { MonthPage } from "@/components/uangku/month-page";
-import { Sheet } from "@/components/uangku/sheet";
 import type { BudgetItem, DashboardResponse } from "@/components/uangku/types";
 import { formatMonthLabel } from "@/lib/dates";
 
@@ -106,75 +102,23 @@ function Budgets({ data }: { data: DashboardResponse }) {
         />
       ) : null}
       {deleting ? (
-        <DeleteBudget budget={deleting} onClose={() => setDeleting(null)} />
+        <ConfirmSheet
+          confirmLabel="Hapus"
+          confirmTestId="budget-delete-confirm-btn"
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await apiFetch(`/api/budgets/${deleting.id}`, { method: "DELETE" });
+            dispatchUangkuRefresh();
+          }}
+          testId="budget-delete-sheet"
+          title={`Hapus anggaran ${deleting.category.name}?`}
+        >
+          <p>
+            Hanya batas untuk {formatMonthLabel(deleting.month)} yang dihapus.
+            Catatanmu tetap ada.
+          </p>
+        </ConfirmSheet>
       ) : null}
     </>
-  );
-}
-
-function DeleteBudget({
-  budget,
-  onClose,
-}: {
-  budget: BudgetItem;
-  onClose: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function remove() {
-    setBusy(true);
-    setError(null);
-    try {
-      await apiFetch(`/api/budgets/${budget.id}`, { method: "DELETE" });
-      dispatchUangkuRefresh();
-      onClose();
-    } catch (cause) {
-      setError(
-        cause instanceof ApiError
-          ? cause.message
-          : "Anggaran belum terhapus. Cek internetmu ya."
-      );
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet
-      footer={
-        <div className="flex gap-3">
-          <button
-            className="btn flex-1"
-            data-testid="budget-delete-cancel-btn"
-            disabled={busy}
-            onClick={onClose}
-            type="button"
-          >
-            Batal
-          </button>
-          <button
-            className="btn btn-danger flex-1"
-            data-testid="budget-delete-confirm-btn"
-            disabled={busy}
-            onClick={() => void remove()}
-            type="button"
-          >
-            Hapus
-          </button>
-        </div>
-      }
-      locked={busy}
-      onClose={onClose}
-      open
-      size="sm"
-      testId="budget-delete-sheet"
-      title={`Hapus anggaran ${budget.category.name}?`}
-    >
-      <p className="text-soft">
-        Hanya batas untuk {formatMonthLabel(budget.month)} yang dihapus.
-        Catatanmu tetap ada.
-      </p>
-      {error ? <Notice>{error}</Notice> : null}
-    </Sheet>
   );
 }

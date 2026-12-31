@@ -4,7 +4,6 @@ import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { lazy, Suspense, useState } from "react";
-import { getWalletTypeInfo } from "@/components/uangku/api";
 import { EmptyState, Loading, Notice } from "@/components/uangku/controls";
 import { CoupleComparison } from "@/components/uangku/couple-comparison";
 import { CoupleEmptyState } from "@/components/uangku/couple-empty-state";
@@ -17,7 +16,10 @@ import {
   InviteCard,
 } from "@/components/uangku/qr-code";
 import { useUangkuShell } from "@/components/uangku/shell-context";
-import { CoupleHeartsSticker } from "@/components/uangku/stickers";
+import {
+  CoupleHeartsSticker,
+  WALLET_TYPE_META,
+} from "@/components/uangku/stickers";
 import { TransactionRow } from "@/components/uangku/transaction-row";
 import type {
   CoupleResponse,
@@ -354,7 +356,7 @@ function SharedWallets({
                 <span className="text-muted block text-sm wrap-anywhere">
                   {wallet.type === "SHARED"
                     ? "Milik kalian berdua"
-                    : `${getWalletTypeInfo(wallet.type).label}, dibagikan ${wallet.userId === userId ? "kamu" : (wallet.user?.name ?? "pasangan")}`}
+                    : `${WALLET_TYPE_META[wallet.type].label}, dibagikan ${wallet.userId === userId ? "kamu" : (wallet.user?.name ?? "pasangan")}`}
                 </span>
               </span>
               <span className="text-[15px] font-bold">

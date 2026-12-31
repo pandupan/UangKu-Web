@@ -12,7 +12,7 @@ const DATE_TIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Awal sebuah hari menurut WIB. */
-export function startOfDayWib(dateKey: string): Date {
+function startOfDayWib(dateKey: string): Date {
   return new Date(`${dateKey}T00:00:00+07:00`);
 }
 

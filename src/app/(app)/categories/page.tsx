@@ -2,13 +2,13 @@
 
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import type { CategoryKind } from "@/components/uangku/category-form";
+import { CategoryForm, KIND_OPTIONS } from "@/components/uangku/category-form";
 import { ChipGroup, EmptyState, Loading } from "@/components/uangku/controls";
 import { PageHeader } from "@/components/uangku/layout-parts";
 import { useUangkuShell } from "@/components/uangku/shell-context";
 import { DomainIcon } from "@/components/uangku/stickers";
 import type { CategoryItem } from "@/components/uangku/types";
-import type { CategoryKind } from "./category-form";
-import { CategoryForm, KIND_OPTIONS } from "./category-form";
 
 export default function CategoriesPage() {
   const { categories, user } = useUangkuShell();

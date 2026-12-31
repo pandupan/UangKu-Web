@@ -2,14 +2,14 @@
 
 import { Trash2 } from "lucide-react";
 import { useId, useState } from "react";
-import { apiFetch, dispatchUangkuRefresh } from "@/components/uangku/api";
-import { ColorPicker } from "@/components/uangku/color-picker";
-import { ConfirmSheet } from "@/components/uangku/confirm-sheet";
-import { ChipGroup, Notice } from "@/components/uangku/controls";
-import { Sheet } from "@/components/uangku/sheet";
-import { DomainIcon } from "@/components/uangku/stickers";
-import type { CategoryItem } from "@/components/uangku/types";
-import { useAction } from "@/components/uangku/use-action";
+import { apiFetch, dispatchUangkuRefresh } from "./api";
+import { ColorPicker } from "./color-picker";
+import { ConfirmSheet } from "./confirm-sheet";
+import { ChipGroup, Notice } from "./controls";
+import { Sheet } from "./sheet";
+import { DomainIcon } from "./stickers";
+import type { CategoryItem } from "./types";
+import { useAction } from "./use-action";
 
 export type CategoryKind = CategoryItem["kind"];
 
@@ -40,17 +40,25 @@ const ICONS = {
   "circle-ellipsis": "Lainnya",
 } as const;
 
+export type CategoryValues = Pick<
+  CategoryItem,
+  "color" | "icon" | "kind" | "name"
+>;
+
 /** Lembar tambah kategori, atau ubah dan hapus bila `category` diisi. */
 export function CategoryForm({
   category,
-  defaultKind,
+  defaultKind = "EXPENSE",
   onClose,
+  onDraftSave,
   onSaved,
 }: {
   category?: CategoryItem;
-  defaultKind: CategoryKind;
+  defaultKind?: CategoryKind;
   onClose: () => void;
-  onSaved: (kind: CategoryKind) => void;
+  /** Untuk kategori yang belum dibuat: isiannya dikembalikan, tidak dikirim ke server. */
+  onDraftSave?: (values: CategoryValues) => void;
+  onSaved?: (kind: CategoryKind) => void;
 }) {
   const formId = useId();
   const { busy, error, run, setError } = useAction();
@@ -66,6 +74,10 @@ export function CategoryForm({
       setError("Tulis nama kategorinya dulu ya.");
       return;
     }
+    if (onDraftSave) {
+      onDraftSave({ color, icon, kind, name: trimmed });
+      return;
+    }
     void run(async () => {
       await apiFetch(
         category ? `/api/categories/${category.id}` : "/api/categories",
@@ -75,7 +87,7 @@ export function CategoryForm({
         }
       );
       dispatchUangkuRefresh();
-      onSaved(kind);
+      onSaved?.(kind);
     });
   }
 
@@ -108,7 +120,7 @@ export function CategoryForm({
     <Sheet
       footer={
         <div className="flex gap-3">
-          {category ? (
+          {category && !onDraftSave ? (
             <button
               className="btn btn-danger"
               data-testid="category-delete-btn"
@@ -146,7 +158,7 @@ export function CategoryForm({
           save();
         }}
       >
-        {category ? null : (
+        {category && !onDraftSave ? null : (
           <ChipGroup
             fill
             label="Jenis kategori"

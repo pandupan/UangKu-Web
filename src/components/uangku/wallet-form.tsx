@@ -1,29 +1,24 @@
 "use client";
 
 import { useId, useState } from "react";
-import { apiFetch, dispatchUangkuRefresh } from "@/components/uangku/api";
-import { ColorPicker } from "@/components/uangku/color-picker";
-import {
-  AmountField,
-  ChipGroup,
-  Notice,
-  Toggle,
-} from "@/components/uangku/controls";
-import { Balance } from "@/components/uangku/layout-parts";
-import { PhotoButton, uploadPhoto } from "@/components/uangku/photo-button";
-import { Sheet } from "@/components/uangku/sheet";
-import { useUangkuShell } from "@/components/uangku/shell-context";
-import { WALLET_TYPE_META } from "@/components/uangku/stickers";
-import type { WalletItem, WalletTypeValue } from "@/components/uangku/types";
-import { useAction } from "@/components/uangku/use-action";
-import type { WalletLogo } from "@/components/uangku/wallet-icons";
+import { apiFetch, dispatchUangkuRefresh, uploadPhoto } from "./api";
+import { ColorPicker } from "./color-picker";
+import { AmountField, ChipGroup, Notice, Toggle } from "./controls";
+import { Balance } from "./layout-parts";
+import { PhotoButton } from "./photo-button";
+import { Sheet } from "./sheet";
+import { useUangkuShell } from "./shell-context";
+import { WALLET_TYPE_META } from "./stickers";
+import type { WalletItem, WalletTypeValue } from "./types";
+import { useAction } from "./use-action";
+import { WalletCard } from "./wallet-card";
+import type { WalletLogo } from "./wallet-icons";
 import {
   getWalletLogo,
   isWalletPhoto,
   WALLET_LOGOS,
   WalletIcon,
-} from "@/components/uangku/wallet-icons";
-import { WalletCard } from "./wallet-card";
+} from "./wallet-icons";
 
 const PERSONAL_TYPES: WalletTypeValue[] = [
   "CASH",
@@ -45,17 +40,30 @@ function isGeneric(logo: WalletLogo): boolean {
   return Object.values(WALLET_TYPE_META).some((meta) => meta.icon === logo.id);
 }
 
+/** Logo umum seperti "Bank" tidak dijadikan nama dompet. */
+function getLogoName(logo: WalletLogo | null): string {
+  return logo && !isGeneric(logo) ? logo.label : "";
+}
+
+export type WalletValues = Pick<
+  WalletItem,
+  "balance" | "color" | "icon" | "name" | "type"
+>;
+
 /** Lembar tambah dompet, atau ubah bila `wallet` diisi. */
 export function WalletForm({
   onClose,
+  onDraftSave,
   wallet,
 }: {
   onClose: () => void;
+  /** Untuk dompet yang belum dibuat: isiannya dikembalikan, tidak dikirim ke server. */
+  onDraftSave?: (values: WalletValues) => void;
   wallet?: WalletItem;
 }) {
   const formId = useId();
   const { activeCoupleSpace, coupleMode } = useUangkuShell();
-  const couple = coupleMode ? activeCoupleSpace : null;
+  const couple = coupleMode && !onDraftSave ? activeCoupleSpace : null;
   const { busy, error, run, setError } = useAction();
 
   const initial = wallet ?? NEW_WALLET;
@@ -75,7 +83,7 @@ export function WalletForm({
       : PERSONAL_TYPES;
   const canShare = Boolean(couple?.partnerId) && type !== "SHARED";
   const logo = isWalletPhoto(icon) ? null : getWalletLogo(icon, type);
-  const name = typedName ?? (logo && !isGeneric(logo) ? logo.label : "");
+  const name = typedName ?? getLogoName(logo);
 
   function changeType(next: WalletTypeValue) {
     setType(next);
@@ -94,6 +102,10 @@ export function WalletForm({
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Tulis nama dompetnya dulu ya.");
+      return;
+    }
+    if (onDraftSave) {
+      onDraftSave({ balance, color, icon, name: trimmed, type });
       return;
     }
     void run(async () => {
@@ -188,7 +200,7 @@ export function WalletForm({
 
         <AmountField
           hint={
-            wallet
+            wallet && !onDraftSave
               ? "Kalau diubah, saldo langsung diganti tanpa membuat catatan."
               : undefined
           }

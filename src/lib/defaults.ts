@@ -3,7 +3,7 @@ import { formatD1Timestamp } from "./d1";
 
 /** Dompet dan kategori awal untuk akun baru (PRD 3.1). */
 
-export const DEFAULT_WALLET = {
+const DEFAULT_WALLET = {
   name: "Tunai",
   type: "CASH" as const,
   color: "#FFD54F",
@@ -17,7 +17,7 @@ export interface DefaultCategorySeed {
   readonly name: string;
 }
 
-export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
+const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
   // Pengeluaran
   {
     name: "Makan & Minum",

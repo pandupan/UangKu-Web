@@ -27,13 +27,13 @@ const REPAYMENT_RECEIVE_REGEX =
   /\b(?:terima|dapat|dapet)\s+(?:pelunasan|bayaran|pengembalian)\s+(?:hutang|utang|piutang|pinjaman)\b/iu;
 
 const REPAYMENT_RETURN_MONEY_REGEX =
-  /\b(?:balikin|kembalikan|ngembaliin|pulangin)\s+(?:uang|duit|dhuwit|artos)\s+(?:ke|sama|dari)\b/iu;
+  /\b(?:balikin|kembalikan|ngembaliin|pulangin)\s+(?:(?:uang|duit|dhuwit|artos)\s+(?:ke|sama|dari)|(?:uang|duit)ku)\b/iu;
 
 const REPAYMENT_LUNASI_SHORT_REGEX =
   /\b(?:lunasin|lunasi|melunasi)\s+(?:hutang|utang|pinjaman|piutang)?\s*(?:ke|sama|dari)?\s*[a-z]/iu;
 
 const RECEIVE_SUBJECT_REPAYMENT_REGEX =
-  /^(?<actor>[A-Za-z][A-Za-z0-9'.-]{1,24})\s+(?:sudah|udah|dah|telah|baru)\s+(?:bayar|mbayar|mayar|bayia|lunasin|lunasi|melunasi|balikin|kembalikan|ngembaliin)\s+(?:semua\s+)?(?:hutang|utang|pinjaman|uang|duit)/iu;
+  /^(?<actor>[A-Za-z][A-Za-z0-9'.-]{1,24})\s+(?:sudah|udah|dah|telah|baru)\s+(?:bayar|mbayar|mayar|bayia|lunasin|lunasi|melunasi|balikin|kembalikan|ngembaliin|pulangin)\s+(?:semua\s+)?(?:hutang|utang|pinjaman|uang|duit)/iu;
 
 const RECEIVE_PIUTANG_DONE_REGEX =
   /\bpiutang\b.*\b(?:lunas|dibayar|kembali|dikembalikan)\b/iu;

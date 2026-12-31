@@ -14,10 +14,12 @@ import { WALLET_TYPE_META } from "@/components/uangku/stickers";
 import { TransactionRow } from "@/components/uangku/transaction-row";
 import type { TransactionItem, WalletItem } from "@/components/uangku/types";
 import { useAction } from "@/components/uangku/use-action";
-import { WalletCard } from "../wallet-card";
+import { WalletCard } from "@/components/uangku/wallet-card";
 
 const WalletForm = lazy(() =>
-  import("../wallet-form").then((mod) => ({ default: mod.WalletForm }))
+  import("@/components/uangku/wallet-form").then((mod) => ({
+    default: mod.WalletForm,
+  }))
 );
 
 /** Dompet milik sendiri yang sudah diarsipkan tidak ada di daftar, jadi datanya diambil dari catatannya. */

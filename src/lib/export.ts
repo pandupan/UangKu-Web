@@ -156,9 +156,7 @@ const secondWalletName = (tx: TransactionItem) =>
   (tx.splitMode === "EACH_PAYS" ? tx.partnerWallet : tx.targetWallet)?.name;
 
 /** BOM di awal membuat Excel membaca berkas sebagai UTF-8. */
-export function buildExportCsv(
-  transactions: readonly TransactionItem[]
-): string {
+function buildExportCsv(transactions: readonly TransactionItem[]): string {
   const rows = transactions.map((tx) => [
     toDateKey(tx.date),
     TYPE_LABELS[tx.type],

@@ -57,6 +57,20 @@ export function ChipGroup<T extends string>({
   );
 }
 
+const DIGIT_REGEX = /\d/u;
+const NON_DIGITS_REGEX = /\D/gu;
+
+/** Letak kursor setelah titik ribuan disusun ulang: sebelum `digitsAfter` angka terakhir. */
+function getCaret(text: string, digitsAfter: number): number {
+  let caret = text.length;
+  for (let left = digitsAfter; left > 0 && caret > 0; caret -= 1) {
+    if (DIGIT_REGEX.test(text.charAt(caret - 1))) {
+      left -= 1;
+    }
+  }
+  return text.charAt(caret - 1) === "." ? caret - 1 : caret;
+}
+
 /** Kolom nominal Rupiah. Titik ribuan muncul saat mengetik. */
 export function AmountField({
   autoFocus = false,
@@ -101,7 +115,17 @@ export function AmountField({
         data-testid={testId}
         id={id}
         inputMode={inputMode}
-        onChange={(event) => onChange(parseIntegerIDR(event.target.value))}
+        onChange={({ target }) => {
+          const caret = target.selectionStart ?? target.value.length;
+          const digitsAfter = target.value
+            .slice(caret)
+            .replace(NON_DIGITS_REGEX, "").length;
+          const next = parseIntegerIDR(target.value);
+          target.value = next ? formatIDR(next) : "";
+          const position = getCaret(target.value, digitsAfter);
+          target.setSelectionRange(position, position);
+          onChange(next);
+        }}
         placeholder="Rp 0"
         type="text"
         value={value ? formatIDR(value) : ""}

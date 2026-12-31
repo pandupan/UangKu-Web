@@ -21,11 +21,11 @@ export const KE_PHRASE_REGEX =
 export const TOPUP_TARGET_REGEX =
   /\b(?:top\s*up|topup|isi\s+saldo)\s+(?<target>[a-z0-9\s]+?)(?:\s+(?:dari|sebesar|pakai|pake|nggo|make|\d)|$)/iu;
 
-export const SETUP_ACTION_PREFIX_REGEX =
+const SETUP_ACTION_PREFIX_REGEX =
   /\b(?:tambah(?:in|kan)?|bikin(?:in)?|buat(?:in|kan)?|daftarin|daftarkan|buka)\s+(?:juga\s+)?(?:dompet|e-?\s*wallet|rekening|akun(?:\s+(?:saham|investasi|sekuritas))?|tabungan|kategori(?:\s+(?:pengeluaran|pemasukan))?)\b/iu;
-export const SETUP_SHORTHAND_CATEGORY_REGEX =
+const SETUP_SHORTHAND_CATEGORY_REGEX =
   /^kategori(?:\s+(?<kind>pengeluaran|pemasukan|expense|income))?\s+(?<rest>.+)$/iu;
-export const SETUP_SHORTHAND_WALLET_REGEX =
+const SETUP_SHORTHAND_WALLET_REGEX =
   /^(?<kind>dompet|e-?\s*wallet|rekening|akun\s+(?:saham|investasi|sekuritas)|tabungan)\s+(?<rest>.+)$/iu;
 
 const SETUP_WALLET_CREATE_REGEX =
@@ -52,7 +52,7 @@ const OWNERSHIP_IN_WALLET_HAVE_REGEX =
   /^(?:di|pada|dalam)\s+(?<wallet>.+?)\s+(?:saya|aku|gue|gua|gw)?\s*(?:ada|punya|memiliki|isinya|isi|saldo(?:nya)?|tersisa|sisa)\s+(?:uang\s+|duit\s+|saldo\s+)?(?<rest>.+)$/iu;
 
 const OWNERSHIP_BALANCE_OF_WALLET_REGEX =
-  /^(?:saldo|isi|uang|duit|tabungan)(?:\s+(?:saya|aku|gue|gua|gw))?\s+(?:di\s+)?(?<wallet>.+?)(?:\s+(?:saya|aku|gue|gua|gw))?\s+(?:ada\s+|sekarang\s+|saat\s+ini\s+|sebesar\s+|sejumlah\s+|senilai\s+|tinggal\s+|adalah\s+|sekitar\s+)?(?<amount>(?:rp\.?\s*)?\d[\d.,]*(?:\s*(?:juta|jt|ribu|rebu|rebi|rewu|ewu|rb|k|perak|rupiah))?|(?:ceban|goceng|goban|gocap|noban|jigo|pekgo|selawe|seket|setengah\s+(?:juta|jt|ribu|rb)|[a-z]+\s+(?:puluh|ratus|ribu|rebu|juta).*))$/iu;
+  /^(?:saldo|isi(?!\s+(?:bensin|pulsa|token|galon|gas|kuota|angin|ulang)\b)|uang|duit|tabungan)(?:\s+(?:saya|aku|gue|gua|gw))?\s+(?:di\s+)?(?<wallet>.+?)(?:\s+(?:saya|aku|gue|gua|gw))?\s+(?:ada\s+|sekarang\s+|saat\s+ini\s+|sebesar\s+|sejumlah\s+|senilai\s+|tinggal\s+|adalah\s+|sekitar\s+)?(?<amount>(?:rp\.?\s*)?\d[\d.,]*(?:\s*(?:juta|jt|ribu|rebu|rebi|rewu|ewu|rb|k|perak|rupiah))?|(?:ceban|goceng|goban|gocap|noban|jigo|pekgo|selawe|seket|setengah\s+(?:juta|jt|ribu|rb)|[a-z]+\s+(?:puluh|ratus|ribu|rebu|juta).*))$/iu;
 
 const OWNERSHIP_TRAILING_AMOUNT_REGEX =
   /\s+(?:sebesar|sejumlah|senilai|ada|sekitar|kurang\s+lebih|saya|aku|gue|gua|gw|sekarang|saat\s+ini|tinggal|rp\.?\s*\d.*|\d[\d.,]*(?:\s*(?:juta|jt|ribu|rebu|rb|k|perak|rupiah))?|(?:ceban|goceng|goban|gocap|noban|jigo|pekgo|selawe|seket|setengah\s+(?:juta|jt))).*$/iu;

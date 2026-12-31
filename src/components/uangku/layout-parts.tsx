@@ -80,7 +80,7 @@ export function MenuLink({
 }) {
   return (
     <Link
-      className="t-focus flex min-h-14 items-center gap-3.5 rounded-xl py-2.5"
+      className="flex min-h-14 items-center gap-3.5 rounded-xl py-2.5"
       data-testid={testId}
       href={href}
     >
@@ -123,14 +123,14 @@ export function Balance({
   const { balanceHidden } = useUangkuShell();
   if (balanceHidden) {
     return (
-      <span>
+      <span className="whitespace-nowrap">
         <span aria-hidden="true">Rp ••••••</span>
         <span className="sr-only">Saldo disembunyikan</span>
       </span>
     );
   }
   return (
-    <span className="tabular-nums">
+    <span className="whitespace-nowrap tabular-nums">
       {signed && value > 0 ? "+" : ""}
       {formatIDR(value)}
     </span>

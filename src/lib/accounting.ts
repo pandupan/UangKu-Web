@@ -98,10 +98,7 @@ function isDefined<T>(value: T | null | undefined): value is T {
 /**
  * Validates that an IDR monetary value is a positive safe integer.
  */
-export function assertPositiveIntegerIDR(
-  amount: number,
-  label = "Nominal"
-): number {
+function assertPositiveIntegerIDR(amount: number, label = "Nominal"): number {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     throw new DomainError(
       `${label} harus berupa bilangan bulat positif (IDR).`
@@ -113,7 +110,7 @@ export function assertPositiveIntegerIDR(
 /**
  * Validates that an IDR monetary value is a non-negative safe integer.
  */
-export function assertNonNegativeIntegerIDR(
+function assertNonNegativeIntegerIDR(
   amount: number,
   label = "Nominal"
 ): number {

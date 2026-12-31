@@ -37,12 +37,6 @@ export function json(data: unknown, status = 200): Response {
   });
 }
 
-/** Melarang peramban dan perantara menyimpan jawaban berisi data pribadi. */
-export function withPrivateNoStore(response: Response): Response {
-  response.headers.set("Cache-Control", PRIVATE_NO_STORE);
-  return response;
-}
-
 export async function readJsonBody(request: Request): Promise<unknown> {
   const tooLarge = () => new ApiError(413, "Data yang dikirim terlalu besar.");
   if (Number(request.headers.get("content-length") ?? 0) > MAX_JSON_BYTES) {

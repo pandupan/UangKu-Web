@@ -42,14 +42,14 @@ import type {
 } from "./types";
 
 const CLAUSE_SPLIT_REGEX =
-  /(?:[;\n]+|\s*,\s*(?:terus|trus|lalu|habis itu|abis itu|kemudian|selain itu|sama|dan|juga)\s+|\s+(?:terus|trus|lalu|habis itu|abis itu|kemudian|selain itu)\s+|\s*,\s+|\s+(?:sama|dan)\s+)/iu;
+  /(?:[;\n]+|\s*,\s*(?:terus|trus|lalu|habis itu|abis itu|kemudian|selain itu|sama|dan|juga)\s+|(?<!\b(?:hari|minggu|bulan|yang))\s+(?:terus|trus|lalu|habis itu|abis itu|kemudian|selain itu)\s+|\s*,\s+|\s+(?:sama|dan|karo|jeung)\s+)/iu;
 const STRIP_LEADING_CONNECTORS_REGEX =
-  /^(?:tadi|barusan|terus|trus|lalu|habis itu|abis itu|kemudian|selain itu|sama|dan|juga|oh iya|eh)\s+/iu;
+  /^(?:tadi|barusan|terus|trus|lalu|habis itu|abis itu|kemudian|selain itu|sama|dan|karo|jeung|juga|oh iya|eh)\s+/iu;
 
 const EQUAL_SPLIT_REGEX =
-  /\b(?:50\s*[/-]\s*50|50\s+50|fifty\s+fifty|bagi\s+(?:dua|2|rata)|patungan\s+rata)\b/iu;
+  /\b(?:50\s*[/-]\s*50|50\s+50|fifty\s+fifty|(?:di)?bagi\s+(?:dua|2|rata)|patungan\s+rata)\b/iu;
 const PATUNGAN_KEYWORD_REGEX =
-  /\b(?:patungan|patung|urunan|iuran|split(?:\s+bill)?|bagi\s+(?:dua|2|rata)|50\s*[/-]\s*50|50\s+50)\b/iu;
+  /\b(?:patungan|patung|urunan|iuran|split(?:\s+bill)?|(?:di)?bagi\s+(?:dua|2|rata)|50\s*[/-]\s*50|50\s+50)\b/iu;
 const EACH_PAYS_KEYWORD_REGEX =
   /\b(?:masing[\s-]*masing|bayar\s+sendiri[\s-]*sendiri|sendiri[\s-]*sendiri|d?hewe[\s-]*d?hewe|dewe[\s-]*dewe|sorangan[\s-]*sorangan|potong\s+dompet\s+berdua|potong\s+berdua|dompet\s+masing[\s-]*masing)\b/iu;
 const EACH_PAYS_PER_PERSON_AFTER_REGEX =
@@ -65,21 +65,23 @@ const RATIO_SPLIT_REGEX =
 const CUSTOM_NAMED_SPLIT_REGEX =
   /(?:aku|saya|gue|gua|gw)\s+(?<payer>\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)?|\d{1,3}(?:\.\d{3})+)\s*(?:,|dan|sama)?\s*(?:dia|pasangan|pacar|istri|suami|[a-z]+)\s+(?<partner>\d+(?:[.,]\d+)?\s*(?:juta|jt|ribu|rb|k)?|\d{1,3}(?:\.\d{3})+)/iu;
 
+const TODAY_REGEX = /\b(?:tadi|barusan|hari\s+ini|sekarang|saiki)\b/iu;
+const DAY_OF_MONTH_REGEX = /\b(?:tgl|tanggal)\s+(?<day>\d{1,2})\b/iu;
 const DAYS_AGO_REGEX =
-  /\b(?<count>\d+|dua|tiga|empat|lima)\s+hari\s+(?:lalu|yang\s+lalu)\b/iu;
+  /\b(?<count>\d+|dua|tiga|empat|lima|enam)\s+hari\s+(?:lalu|yang\s+lalu)\b/iu;
 const KEMARIN_LUSA_REGEX =
   /\b(?:kemarin\s+lusa|dhewingi|dewingi|winginane|mangkukna)\b/iu;
 const KEMARIN_REGEX = /\b(?:kemarin|semalem|semalam|wingi|kamari)\b/iu;
 
 const TRANSFER_KEYWORD_REGEX =
-  /\b(?:transfer|tf|pindah\s+saldo|pindahin|top\s*up|topup|isi\s+saldo|tarik\s+tunai|ambil\s+tunai|cash\s*out|pull\s*cash|setor\s+tunai)\b/iu;
+  /\b(?:transfer|tf|nabung|menabung|pindah\s+saldo|pindahin|top\s*up|topup|isi\s+saldo|tarik\s+tunai|ambil\s+tunai|cash\s*out|pull\s*cash|setor\s+tunai)\b/iu;
 const TOPUP_KEYWORD_REGEX = /\b(?:top\s*up|topup|isi\s+saldo)\b/iu;
 const TARIK_TUNAI_REGEX =
   /\b(?:tarik|ambil)\s+tunai\b|\b(?:cash\s*out|pull\s*cash)\b/iu;
 const SETOR_TUNAI_REGEX = /\bsetor\s+tunai\b/iu;
 
 const INCOME_KEYWORD_REGEX =
-  /\b(?:gaji|gajian|bonus|thr|hadiah|pemasukan|dapat\s+uang|dapet\s+uang|oleh\s+duit|terima\s+uang|dikasih|dikasi|refund|cashback|reimburse|komisi|freelance|insentif|dividen|honor|omzet|laku)\b/iu;
+  /\b(?:gaji|gajian|bonus|thr|hadiah|pemasukan|dap[ae]t\s+(?:uang|duit|transferan|pro[jy]e[ck]t?|proyek|orderan|job)|oleh\s+duit|terima\s+uang|dikasih|dikasi|refund|cashback|reimburse|komisi|freelance|insentif|dividen|honor|omzet|laku)\b/iu;
 const PAYLATER_KEYWORD_REGEX =
   /\b(?<provider>paylater|spaylater|gopaylater|kredivo|akulaku|kasbon)\b/iu;
 const PASSIVE_DEBT_REGEX = /\b(?:ditalangin|dibayarin)\b/iu;
@@ -183,7 +185,21 @@ function splitTranscriptIntoClauses(transcript: string): string[] {
   return merged;
 }
 
-function resolveDateFromClause(clause: string, referenceDate: string): string {
+/** Tanggal terakhir dengan angka itu yang sudah lewat, misalnya "tanggal 15". */
+function latestDayOfMonth(referenceDate: string, day: number): string {
+  for (let back = 0; back <= 62; back += 1) {
+    const date = shiftIsoDate(referenceDate, -back);
+    if (Number(date.slice(8)) === day) {
+      return date;
+    }
+  }
+  return referenceDate;
+}
+
+function resolveDateFromClause(
+  clause: string,
+  referenceDate: string
+): string | null {
   if (KEMARIN_LUSA_REGEX.test(clause)) {
     return shiftIsoDate(referenceDate, -2);
   }
@@ -201,7 +217,11 @@ function resolveDateFromClause(clause: string, referenceDate: string): string {
   if (KEMARIN_REGEX.test(clause)) {
     return shiftIsoDate(referenceDate, -1);
   }
-  return referenceDate;
+  const day = Number(DAY_OF_MONTH_REGEX.exec(clause)?.groups?.day);
+  if (day >= 1 && day <= 31) {
+    return latestDayOfMonth(referenceDate, day);
+  }
+  return TODAY_REGEX.test(clause) ? referenceDate : null;
 }
 
 function capitalizeWord(word: string): string {
@@ -573,7 +593,7 @@ function resolveFallbackPartnerMeta(params: {
 function buildFallbackRawDraftFromClause(
   clause: string,
   context: VoiceCategorizationContext,
-  referenceDate: string
+  date: string
 ): RawVoiceDraft | null {
   const eachPays = detectEachPaysInClause(clause);
   const amount =
@@ -599,7 +619,6 @@ function buildFallbackRawDraftFromClause(
     split.splitMode !== "NONE",
     transfer.isTransfer
   );
-  const date = resolveDateFromClause(clause, referenceDate);
   const mentionedWallet = transfer.isTransfer
     ? transfer.sourceWallet
     : findWalletMentionedInText(clause, context.wallets);
@@ -810,12 +829,11 @@ export function parseTranscriptFallback(
   }
 
   const rawDrafts: RawVoiceDraft[] = [];
+  // "Kemarin beli kopi 25rb terus parkir 2rb": waktunya berlaku sampai ada waktu lain.
+  let date = referenceDate;
   for (const txClause of txClauses) {
-    const rawDraft = buildFallbackRawDraftFromClause(
-      txClause,
-      context,
-      referenceDate
-    );
+    date = resolveDateFromClause(txClause, referenceDate) ?? date;
+    const rawDraft = buildFallbackRawDraftFromClause(txClause, context, date);
     if (rawDraft) {
       linkFallbackDraftToSetupDrafts(
         rawDraft,

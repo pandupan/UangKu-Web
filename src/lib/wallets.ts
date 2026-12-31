@@ -12,7 +12,6 @@ import {
   writeAll,
 } from "./d1";
 import { ApiError } from "./http";
-import type { AppPrismaClient } from "./prisma";
 import { ACTIVE_SPACE_ID, PARTNER_ID } from "./sql";
 import { isOwnedWalletIcon } from "./storage-keys";
 
@@ -126,26 +125,6 @@ export function partnerWalletsQuery(
           isSharedWithPartner: Boolean(row.isSharedWithPartner),
         }))
       )
-  );
-}
-
-/** Sama dengan `partnerWalletsQuery`, untuk route yang memakai Prisma. */
-export async function getPartnerWalletsForCouple(
-  prisma: AppPrismaClient,
-  partnerUserId: string
-): Promise<PartnerWallet[]> {
-  return preferPersonal(
-    await prisma.wallet.findMany({
-      where: { userId: partnerUserId, isArchived: false },
-      orderBy: [{ isSharedWithPartner: "desc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        icon: true,
-        type: true,
-        isSharedWithPartner: true,
-      },
-    })
   );
 }
 

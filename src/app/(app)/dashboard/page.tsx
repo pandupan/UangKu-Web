@@ -16,10 +16,15 @@ import Link from "next/link";
 import { useState } from "react";
 import { BudgetPanel } from "@/components/uangku/budget-progress";
 import { ChipGroup, EmptyState } from "@/components/uangku/controls";
+import { DebtList, isWaitingForMe } from "@/components/uangku/debt-list";
 import { Balance, MenuLink, Panel } from "@/components/uangku/layout-parts";
 import { MonthPage } from "@/components/uangku/month-page";
 import { useUangkuShell } from "@/components/uangku/shell-context";
-import { SpendingRow, toShares } from "@/components/uangku/spending";
+import {
+  getSpendingHref,
+  SpendingRow,
+  toShares,
+} from "@/components/uangku/spending";
 import { UangkuMascotSticker } from "@/components/uangku/stickers";
 import { TransactionRow } from "@/components/uangku/transaction-row";
 import type { DashboardResponse } from "@/components/uangku/types";
@@ -27,10 +32,11 @@ import { WalletIcon } from "@/components/uangku/wallet-icons";
 import { formatMonthLabel } from "@/lib/dates";
 import { CoupleView } from "./couple-view";
 import { FitAmount } from "./fit-amount";
-import { DebtList, Requests, useUnsettled } from "./unsettled";
+import { Requests } from "./requests";
 import { VerifyEmail } from "./verify-email";
 
 const VISIBLE_WALLETS = 4;
+const VISIBLE_DEBTS = 3;
 const VISIBLE_BUDGETS = 3;
 const VISIBLE_CATEGORIES = 3;
 const VISIBLE_TRANSACTIONS = 6;
@@ -63,7 +69,6 @@ export default function DashboardPage() {
 function Home({ data }: { data: DashboardResponse }) {
   const { activeCoupleSpace, coupleMode } = useUangkuShell();
   const [view, setView] = useState<"me" | "couple">("me");
-  const { toConfirm } = useUnsettled(data.unsettledTransactions);
   const space = coupleMode ? activeCoupleSpace : null;
 
   return (
@@ -82,7 +87,7 @@ function Home({ data }: { data: DashboardResponse }) {
           />
         </div>
       ) : null}
-      <Requests items={toConfirm} />
+      <Requests toConfirm={data.unsettledTransactions.filter(isWaitingForMe)} />
       {space && view === "couple" ? (
         <CoupleView data={data} space={space} />
       ) : (
@@ -147,7 +152,7 @@ function BalanceCard({ data }: { data: DashboardResponse }) {
         {wallets.slice(0, VISIBLE_WALLETS).map((wallet) => (
           <li key={wallet.id}>
             <Link
-              className="t-focus--dark border-ink block h-full rounded-2xl border-2 bg-white px-3 py-2"
+              className="focus-dark border-ink block h-full rounded-2xl border-2 bg-white px-3 py-2"
               data-testid={`wallet-chip-${wallet.id}`}
               href={`/wallets/${wallet.id}`}
             >
@@ -163,7 +168,7 @@ function BalanceCard({ data }: { data: DashboardResponse }) {
         ))}
       </ul>
       <Link
-        className="t-focus--dark mt-1 -mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg text-[15px] font-bold"
+        className="focus-dark mt-1 -mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg text-[15px] font-bold"
         data-testid="dashboard-manage-wallets-link"
         href="/wallets"
       >
@@ -201,7 +206,7 @@ function Cashflow({ data }: { data: DashboardResponse }) {
       <div className="grid grid-cols-2 gap-3">
         {flows.map(({ amount, color, icon: Icon, id, label, type }) => (
           <Link
-            className={`sticker-card t-focus text-ink rounded-[20px] px-4 py-3 ${color}`}
+            className={`sticker-card text-ink rounded-[20px] px-4 py-3 ${color}`}
             data-testid={`kpi-card-${id}`}
             href={`/transactions?type=${type}&month=${month}`}
             key={id}
@@ -220,7 +225,7 @@ function Cashflow({ data }: { data: DashboardResponse }) {
         ))}
       </div>
       <Link
-        className="t-focus mt-1.5 flex min-h-11 items-center gap-1 rounded-lg px-1"
+        className="mt-1.5 flex min-h-11 items-center gap-1 rounded-lg px-1"
         data-testid="dashboard-summary-link"
         href={`/summary?month=${month}`}
       >
@@ -284,7 +289,7 @@ function FirstRecord() {
 }
 
 function UnsettledPanel({ data }: { data: DashboardResponse }) {
-  const { debts } = useUnsettled(data.unsettledTransactions);
+  const debts = data.unsettledTransactions.filter((tx) => !isWaitingForMe(tx));
   const totals = [
     {
       amount: data.cashflow.unpaidReceivableTotal,
@@ -304,7 +309,7 @@ function UnsettledPanel({ data }: { data: DashboardResponse }) {
       <div className="mb-1.5 grid grid-cols-2 gap-2.5">
         {totals.map(({ amount, id, label, tone }) => (
           <Link
-            className="bg-raised t-focus rounded-2xl px-3.5 py-2.5"
+            className="bg-raised rounded-2xl px-3.5 py-2.5"
             data-testid={`kpi-card-${id}`}
             href={`/transactions?type=${id.toUpperCase()}`}
             key={id}
@@ -316,7 +321,7 @@ function UnsettledPanel({ data }: { data: DashboardResponse }) {
           </Link>
         ))}
       </div>
-      <DebtList items={debts} />
+      <DebtList debts={debts} limit={VISIBLE_DEBTS} />
     </Panel>
   );
 }
@@ -358,17 +363,31 @@ function SpendingPanel({ data }: { data: DashboardResponse }) {
         <span className="bg-line" style={{ flex: rest }} />
       </div>
       <ul>
-        {top.map((item) => (
-          <li key={item.key}>
-            <SpendingRow item={item} />
-          </li>
-        ))}
+        {top.map((item) => {
+          const href = getSpendingHref(item, data.month);
+          return (
+            <li key={item.key}>
+              {href ? (
+                <Link
+                  className="block rounded-lg"
+                  data-testid={`dashboard-spending-${item.key}`}
+                  href={href}
+                >
+                  <SpendingRow item={item} />
+                </Link>
+              ) : (
+                <SpendingRow item={item} />
+              )}
+            </li>
+          );
+        })}
       </ul>
     </Panel>
   );
 }
 
 function RecentTransactions({ data }: { data: DashboardResponse }) {
+  const { balanceHidden } = useUangkuShell();
   return (
     <section data-testid="dashboard-recent">
       <div className="flex min-h-11 items-center justify-between">
@@ -385,7 +404,12 @@ function RecentTransactions({ data }: { data: DashboardResponse }) {
       </div>
       <ul>
         {data.recentTransactions.slice(0, VISIBLE_TRANSACTIONS).map((tx) => (
-          <TransactionRow key={tx.id} showDate tx={tx} />
+          <TransactionRow
+            hideAmount={balanceHidden}
+            key={tx.id}
+            showDate
+            tx={tx}
+          />
         ))}
       </ul>
     </section>

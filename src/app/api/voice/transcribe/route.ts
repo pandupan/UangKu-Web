@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
-import { getSessionFromRequest } from "@/lib/auth";
-import { withPrivateNoStore } from "@/lib/http";
-import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { ApiError } from "@/lib/http";
+import { limitPerMinute } from "@/lib/rate-limit";
+import { userRoute } from "@/lib/user-route";
 import {
   STT_UNAVAILABLE_CODE,
   STT_UNAVAILABLE_MESSAGE,
@@ -9,133 +9,49 @@ import {
   VoicePipelineError,
   validateAudioUpload,
 } from "@/lib/voice";
+import { withVoiceErrors } from "@/lib/voice-context";
 
-const VOICE_TRANSCRIBE_LIMIT = 20;
-const VOICE_TRANSCRIBE_WINDOW_MS = 60_000;
+async function readAudioForm(request: Request): Promise<Blob> {
+  const form = await request.formData().catch((error: unknown) => {
+    throw new ApiError(400, "Rekaman suara wajib dilampirkan.", undefined, {
+      cause: error,
+    });
+  });
+  const audio = form.get("audio");
+  if (!(audio instanceof Blob)) {
+    throw new ApiError(400, "Rekaman suara wajib dilampirkan.");
+  }
+  validateAudioUpload({
+    contentType: audio.type,
+    fileName: audio instanceof File ? audio.name : undefined,
+    size: audio.size,
+  });
+  return audio;
+}
 
 /**
- * Stage 1: Ephemeral Speech-to-Text via Cloudflare Workers AI Whisper.
- *
- * Per ADR 0001:
- * - Audio bytes are processed strictly in memory and discarded immediately.
- * - Never writes audio blobs to Cloudflare R2 or D1.
+ * Mengubah rekaman menjadi tulisan. Rekaman hanya diolah di memori dan tidak
+ * pernah disimpan (ADR 0001).
  */
-export async function POST(request: Request): Promise<Response> {
-  const session = await getSessionFromRequest(request);
-  if (!session?.user) {
-    return withPrivateNoStore(
-      Response.json(
-        { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
-        { status: 401 }
-      )
+export const POST = userRoute(({ request, timing, user }) => {
+  limitPerMinute(
+    "voice-transcribe",
+    user.id,
+    20,
+    "Terlalu banyak rekaman suara dalam satu menit. Tunggu sebentar ya."
+  );
+  return withVoiceErrors(async () => {
+    const audio = await readAudioForm(request);
+    if (!env.AI) {
+      throw new VoicePipelineError(STT_UNAVAILABLE_MESSAGE, {
+        code: STT_UNAVAILABLE_CODE,
+        status: 503,
+      });
+    }
+    const { AI: ai } = env;
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    return timing.measure("stt", () =>
+      transcribeAudioWithWorkersAI({ ai, bytes, language: "id" })
     );
-  }
-
-  const rate = await checkRateLimit({
-    key: `voice:transcribe:${session.user.id}`,
-    limit: VOICE_TRANSCRIBE_LIMIT,
-    windowMs: VOICE_TRANSCRIBE_WINDOW_MS,
   });
-  if (!rate.allowed) {
-    return rateLimitResponse(
-      rate.retryAfterSec,
-      "Terlalu banyak rekaman suara dalam satu menit. Tunggu sebentar ya."
-    );
-  }
-
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return withPrivateNoStore(
-      Response.json(
-        {
-          error:
-            "Permintaan tidak valid. Kirim berkas audio menggunakan multipart/form-data dengan field 'audio'.",
-        },
-        { status: 400 }
-      )
-    );
-  }
-
-  const audioEntry = formData.get("audio");
-  if (!(audioEntry instanceof Blob)) {
-    return withPrivateNoStore(
-      Response.json(
-        { error: "Field 'audio' wajib berisi berkas rekaman suara." },
-        { status: 400 }
-      )
-    );
-  }
-
-  const fileName =
-    "name" in audioEntry && typeof audioEntry.name === "string"
-      ? audioEntry.name
-      : undefined;
-
-  try {
-    validateAudioUpload({
-      contentType: audioEntry.type,
-      fileName,
-      size: audioEntry.size,
-    });
-  } catch (error) {
-    if (error instanceof VoicePipelineError) {
-      return withPrivateNoStore(
-        Response.json(
-          { error: error.message, code: error.code },
-          { status: error.status }
-        )
-      );
-    }
-    return withPrivateNoStore(
-      Response.json({ error: "Berkas audio tidak valid." }, { status: 400 })
-    );
-  }
-
-  if (!env.AI) {
-    return withPrivateNoStore(
-      Response.json(
-        {
-          error: STT_UNAVAILABLE_MESSAGE,
-          code: STT_UNAVAILABLE_CODE,
-        },
-        { status: 503 }
-      )
-    );
-  }
-
-  try {
-    const audioBuffer = await audioEntry.arrayBuffer();
-    const audioBytes = new Uint8Array(audioBuffer);
-    const result = await transcribeAudioWithWorkersAI({
-      ai: env.AI,
-      bytes: audioBytes,
-      language: "id",
-    });
-
-    return withPrivateNoStore(Response.json(result, { status: 200 }));
-  } catch (error) {
-    if (error instanceof VoicePipelineError) {
-      return withPrivateNoStore(
-        Response.json(
-          {
-            error: error.message,
-            code: error.code,
-          },
-          { status: error.status }
-        )
-      );
-    }
-
-    return withPrivateNoStore(
-      Response.json(
-        {
-          error: STT_UNAVAILABLE_MESSAGE,
-          code: STT_UNAVAILABLE_CODE,
-        },
-        { status: 503 }
-      )
-    );
-  }
-}
+});

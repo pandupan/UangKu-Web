@@ -29,7 +29,7 @@ interface Friendship {
 }
 
 /** Pertemanan pengguna: yang mengajukan ada di `user`, penerimanya di `friendUser`. */
-function friendshipsQuery(
+export function friendshipsQuery(
   db: D1Database,
   userId: string,
   id: string | null = null

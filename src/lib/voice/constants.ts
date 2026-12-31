@@ -1,3 +1,4 @@
+import { ThinkingLevel } from "@google/genai";
 import type { SplitModeValue, TransactionTypeValue } from "../accounting";
 import type { VoiceWalletDraftType } from "./types";
 
@@ -39,25 +40,28 @@ export const FALLBACK_WHISPER_MODEL = "@cf/openai/whisper" as const;
 export const WHISPER_FINANCE_INITIAL_PROMPT =
   "SeaBank, BCA, Mandiri, Livin, BRI, BRImo, BNI, Wondr, BSI, Byond, CIMB Niaga, Bank Jago, blu, Jenius, Permata, GoPay, OVO, DANA, ShopeePay, LinkAja, Bibit, Stockbit, Ajaib, Bareksa, Pluang, IPOT, QRIS, Tunai, Rupiah, ribu, juta, hutang, piutang, patungan.";
 
-/**
- * Free-tier Gemini model fallback chain ordered from highest verified
- * capability to fastest high-quota fallback. Only models that passed live
- * Indonesian dialect/setup + receipt OCR checks on `v1beta` are included.
- * (`gemini-3.8-flash` and `gemini-3.6-flash` stayed `503`/timeout in live
- * probes on 2026-12-28 and can be prepended once stable.)
- */
-export const GEMINI_MODEL_CHAIN = [
-  "gemini-3-flash-preview",
-  "gemini-helium",
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash-lite",
-] as const;
+export interface GeminiModel {
+  id: string;
+  /** Hanya dikenal keluarga Gemini 3. Model 2.5 Lite memang tidak berpikir dulu. */
+  thinkingLevel?: ThinkingLevel;
+}
 
-export const [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL] = GEMINI_MODEL_CHAIN;
-export const GEMINI_MODEL_TIMEOUT_MS = 10_000;
-export const GEMINI_RECEIPT_MODEL_TIMEOUT_MS = 11_000;
-export const GEMINI_TOTAL_TIMEOUT_MS = 25_000;
-export const GEMINI_MIN_ATTEMPT_BUDGET_MS = 1500;
+/**
+ * Model yang dicoba berurutan. Yang cepat didahulukan karena mengubah satu
+ * kalimat menjadi catatan tidak butuh model besar; hasil perbandingannya ada di
+ * `scripts/voice-eval`.
+ */
+export const GEMINI_MODELS: readonly GeminiModel[] = [
+  { id: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL },
+  { id: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL },
+  { id: "gemini-2.5-flash-lite" },
+  { id: "gemini-3-flash-preview", thinkingLevel: ThinkingLevel.MINIMAL },
+];
+
+/** Model berikutnya ikut dicoba bila yang sebelumnya belum menjawab selama ini. */
+export const VOICE_HEDGE_MS = 3000;
+export const RECEIPT_HEDGE_MS = 6000;
+export const GEMINI_TOTAL_TIMEOUT_MS = 20_000;
 
 export const LOCAL_FALLBACK_MODEL = "local-fallback" as const;
 export const LOCAL_GUARD_MODEL = "local-guard" as const;

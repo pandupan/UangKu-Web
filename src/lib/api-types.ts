@@ -143,7 +143,7 @@ export const upsertBudgetSchema = z.object({
     .max(MAX_AMOUNT, "Batas Anggaran maksimal Rp 1 triliun."),
 });
 
-export const createTransactionItemSchema = z.object({
+const createTransactionItemSchema = z.object({
   type: transactionTypeSchema,
   amount: amountSchema,
   description: descriptionSchema,

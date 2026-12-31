@@ -1,6 +1,7 @@
 "use client";
 
 import { HeartHandshake } from "lucide-react";
+import { DebtList, isWaitingForMe } from "@/components/uangku/debt-list";
 import { Balance, MenuLink, Panel } from "@/components/uangku/layout-parts";
 import type { ActiveCoupleContextInfo } from "@/components/uangku/shell-context";
 import { useUangkuShell } from "@/components/uangku/shell-context";
@@ -8,7 +9,6 @@ import { CoupleHeartsSticker } from "@/components/uangku/stickers";
 import type { DashboardResponse } from "@/components/uangku/types";
 import { formatMonthLabel } from "@/lib/dates";
 import { FitAmount } from "./fit-amount";
-import { DebtList, useUnsettled } from "./unsettled";
 
 const AMOUNT_REGEX = /Rp [\d.]+/u;
 
@@ -21,8 +21,8 @@ export function CoupleView({
   space: ActiveCoupleContextInfo;
 }) {
   const { balanceHidden, openTransactionModal } = useUangkuShell();
-  const { debts } = useUnsettled(
-    data.unsettledTransactions.filter((tx) => tx.coupleSpaceId === space.id)
+  const debts = data.unsettledTransactions.filter(
+    (tx) => tx.coupleSpaceId === space.id && !isWaitingForMe(tx)
   );
   const {
     netDebtText = "",
@@ -106,7 +106,7 @@ export function CoupleView({
       <div className="grid grid-cols-1 gap-4">
         <Panel testId="couple-unsettled" title="Belum lunas">
           {debts.length > 0 ? (
-            <DebtList items={debts} />
+            <DebtList debts={debts} limit={3} />
           ) : (
             <p className="text-muted">Semua sudah lunas.</p>
           )}

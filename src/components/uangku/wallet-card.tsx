@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { WalletIcon } from "@/components/uangku/wallet-icons";
+import { WalletIcon } from "./wallet-icons";
 
 /** Kartu satu dompet dengan garis atas sesuai warnanya. */
 export function WalletCard({

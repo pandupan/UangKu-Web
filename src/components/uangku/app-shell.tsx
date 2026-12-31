@@ -94,14 +94,17 @@ function toSavedToast(
   detail: UangkuRefreshDetail | undefined,
   pathname: string
 ): ToastContent | null {
-  if (!detail?.savedDates?.length) {
+  if (!detail?.savedCount) {
     return null;
   }
+  const { savedDates = [] } = detail;
   const currentMonth = getCurrentMonthKey();
-  const otherMonth = detail.savedDates
+  const otherMonth = savedDates
     .map((date) => date.slice(0, 7))
     .find((month) => month !== currentMonth);
-  const showLink = Boolean(otherMonth) || pathname !== "/transactions";
+  const showLink =
+    savedDates.length > 0 &&
+    (Boolean(otherMonth) || pathname !== "/transactions");
   return {
     id: crypto.randomUUID(),
     testId: otherMonth ? "save-month-toast" : "save-success-toast",
