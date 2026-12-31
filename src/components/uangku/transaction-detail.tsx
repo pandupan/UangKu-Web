@@ -123,7 +123,7 @@ export function TransactionDetail({
   return (
     <Sheet
       footer={
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {settle ? (
             <button
               className="btn btn-mint"
@@ -182,7 +182,7 @@ export function TransactionDetail({
     >
       <div className="grid justify-items-center gap-1 pb-5 text-center">
         <TransactionIcon tx={tx} />
-        <p className="mt-2 text-lg font-bold break-words">{tx.description}</p>
+        <p className="mt-2 text-lg font-bold wrap-anywhere">{tx.description}</p>
         <p className="font-display text-3xl font-semibold tabular-nums">
           {formatSignedAmount(tx)}
         </p>
@@ -191,7 +191,7 @@ export function TransactionDetail({
         {getFacts(tx).map(([label, value]) => (
           <div className="flex justify-between gap-6" key={label}>
             <dt className="text-soft shrink-0">{label}</dt>
-            <dd className="min-w-0 text-right font-bold break-words">
+            <dd className="min-w-0 text-right font-bold wrap-anywhere">
               {value}
             </dd>
           </div>

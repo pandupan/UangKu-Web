@@ -1,892 +1,474 @@
 "use client";
 
-import {
-  Camera,
-  CheckCircle2,
-  ImagePlus,
-  RotateCcw,
-  ScanLine,
-  ShieldAlert,
-  X,
-} from "lucide-react";
-import type { ChangeEvent, RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Spinner } from "@/components/ui/spinner";
+import { Camera, ImagePlus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
   formatMonthLabel,
   getCurrentMonthKey,
   getTodayDateInput,
 } from "@/lib/dates";
-import {
-  apiFetch,
-  dispatchUangkuRefresh,
-  splitEqualIDR,
-  useModalEntered,
-} from "./api";
+import { apiFetch, dispatchUangkuRefresh } from "./api";
+import { CameraView } from "./camera-view";
+import { EmptyState, Notice } from "./controls";
+import { DiscardPrompt, useDiscardGuard } from "./discard-guard";
+import { draftToPayload, validateDraftItems } from "./draft-payload";
+import { Sheet } from "./sheet";
+import type { ActiveCoupleContextInfo } from "./shell-context";
 import type {
   CategoryItem,
-  CreateTransactionInput,
-  PartnerWalletBrief,
   VoiceCategorizeResponse,
   VoiceDraftItem,
   WalletItem,
 } from "./types";
 import { VoiceDraftCard } from "./voice-draft-card";
 
-const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 interface ReceiptModalProps {
-  activeCoupleSpace: {
-    id: string;
-    name: string;
-    partnerId: string | null;
-    partnerName: string | null;
-    partnerWallets: PartnerWalletBrief[];
-  } | null;
+  activeCoupleSpace: ActiveCoupleContextInfo | null;
   categories: readonly CategoryItem[];
   onClose: () => void;
-  onSaved?: () => void;
   open: boolean;
   wallets: readonly WalletItem[];
 }
 
-function resolveDraftCoupleFields(
-  draft: VoiceDraftItem,
-  activeCoupleSpace: ReceiptModalProps["activeCoupleSpace"]
-) {
-  const coupleId = activeCoupleSpace?.partnerId ? activeCoupleSpace.id : null;
-  const canShare = draft.type === "EXPENSE" && Boolean(coupleId);
-  const isEachPays = canShare && draft.splitMode === "EACH_PAYS";
-  const isTalangi =
-    canShare && (draft.splitMode === "EQUAL" || draft.splitMode === "CUSTOM");
-
-  if (!(isEachPays || isTalangi)) {
-    return {
-      isCoupleShared: draft.isCoupleShared,
-      coupleSpaceId: null,
-      splitMode: "NONE" as const,
-      payerShareAmount: null,
-      partnerShareAmount: null,
-      partnerWalletId: null,
-    };
-  }
-
-  const equalFallback = splitEqualIDR(draft.amount);
-  return {
-    isCoupleShared: true,
-    coupleSpaceId: coupleId,
-    splitMode: isEachPays ? ("EACH_PAYS" as const) : draft.splitMode,
-    payerShareAmount: draft.payerShareAmount ?? equalFallback.payerShareAmount,
-    partnerShareAmount:
-      draft.partnerShareAmount ?? equalFallback.partnerShareAmount,
-    partnerWalletId: isEachPays
-      ? (draft.partnerWalletId ??
-        activeCoupleSpace?.partnerWallets[0]?.id ??
-        null)
-      : null,
-  };
+interface Photo {
+  file: File;
+  url: string;
 }
 
-function mapDraftToTransactionItem(
-  draft: VoiceDraftItem,
-  defaultWalletId: string | null,
-  activeCoupleSpace: ReceiptModalProps["activeCoupleSpace"]
-): CreateTransactionInput {
-  const coupleFields = resolveDraftCoupleFields(draft, activeCoupleSpace);
-  const walletId =
-    draft.type === "DEBT" ? null : (draft.walletId ?? defaultWalletId);
-  const categoryId =
-    draft.type === "EXPENSE" || draft.type === "INCOME"
-      ? draft.categoryId
-      : null;
-  const counterpartyName =
-    draft.type === "DEBT" || draft.type === "RECEIVABLE"
-      ? draft.counterpartyName
-      : null;
-
-  return {
-    type: draft.type,
-    amount: draft.amount,
-    description: draft.description.trim() || "Belanja dari Struk",
-    date: draft.date || getTodayDateInput(),
-    walletId,
-    targetWalletId: draft.type === "TRANSFER" ? draft.targetWalletId : null,
-    categoryId,
-    receiptKey: null,
-    ...coupleFields,
-    counterpartyName,
-    counterpartyUserId:
-      draft.type === "DEBT" || draft.type === "RECEIVABLE"
-        ? (draft.counterpartyUserId ?? null)
-        : null,
-  };
-}
-
-function validateDraftItems(
-  items: readonly CreateTransactionInput[]
-): string | null {
-  for (const item of items) {
-    if (!Number.isSafeInteger(item.amount) || item.amount <= 0) {
-      return "Pastikan setiap draf catatan memiliki nominal lebih dari Rp 0.";
-    }
-    if (item.splitMode === "EACH_PAYS" || item.splitMode === "CUSTOM") {
-      const payer = item.payerShareAmount ?? 0;
-      const partner = item.partnerShareAmount ?? 0;
-      if (payer + partner !== item.amount) {
-        return `Total porsi kamu dan pasangan pada "${item.description}" harus sama dengan nominal transaksi.`;
-      }
-    }
-  }
-  return null;
-}
-
-function ReceiptCapturePanel({
-  cameraOpen,
-  cameraLoading,
-  previewUrl,
-  scanning,
-  busy,
-  videoRef,
-  onPickFile,
-  onStartCamera,
-  onStopCamera,
-  onCaptureFrame,
-  onRetake,
-  onScan,
-}: {
-  busy: boolean;
-  cameraLoading: boolean;
-  cameraOpen: boolean;
-  onCaptureFrame: () => void;
-  onPickFile: () => void;
-  onRetake: () => void;
-  onScan: () => void;
-  onStartCamera: () => void;
-  onStopCamera: () => void;
-  previewUrl: string | null;
-  scanning: boolean;
-  videoRef: RefObject<HTMLVideoElement | null>;
-}) {
-  if (cameraOpen) {
-    return (
-      <div className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4">
-        <div className="border-ink relative overflow-hidden rounded-2xl border-2 bg-black outline-1 -outline-offset-1 outline-white/10">
-          <video
-            autoPlay
-            className="aspect-[4/3] w-full object-cover"
-            muted
-            playsInline
-            ref={videoRef}
-          />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            className="sticker-btn t-btn t-focus bg-raised text-cream min-h-11 rounded-full px-4 py-2 text-xs font-bold"
-            onClick={onStopCamera}
-            type="button"
-          >
-            Tutup Kamera
-          </button>
-          <button
-            className="sticker-btn t-btn t-focus bg-lavender-soft text-ink inline-flex min-h-12 items-center gap-2 rounded-full px-6 py-2.5 text-sm font-extrabold"
-            data-testid="receipt-shutter-btn"
-            onClick={onCaptureFrame}
-            type="button"
-          >
-            <Camera aria-hidden="true" className="h-5 w-5 shrink-0" />
-            <span>Potret Struk</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (previewUrl) {
-    return (
-      <div className="sticker-card-sm bg-cream text-ink space-y-4 rounded-2xl p-4">
-        <div className="border-ink bg-canvas overflow-hidden rounded-2xl border-2 outline-1 -outline-offset-1 outline-white/10">
-          {/* biome-ignore lint/performance/noImgElement: Ephemeral local blob preview; avoids bundling next/image in ReceiptModal lazy chunk */}
-          <img
-            alt="Pratinjau foto struk yang dipilih"
-            className="max-h-72 w-full object-contain"
-            height={480}
-            src={previewUrl}
-            width={640}
-          />
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-ink-soft text-xs font-medium">
-            Foto tidak disimpan, hanya dipakai untuk membaca nominal.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              className="sticker-btn t-btn t-focus text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#EFECE4] px-4 py-2 text-xs font-bold"
-              data-testid="receipt-retake-btn"
-              disabled={busy}
-              onClick={onRetake}
-              type="button"
-            >
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              <span>Foto Ulang</span>
-            </button>
-            <button
-              className="sticker-btn t-btn t-focus bg-ink inline-flex min-h-10 items-center gap-2 rounded-full px-5 py-2 text-xs font-extrabold text-white"
-              data-testid="receipt-scan-btn"
-              disabled={busy}
-              onClick={onScan}
-              type="button"
-            >
-              {scanning ? (
-                <Spinner size={13} />
-              ) : (
-                <ScanLine
-                  aria-hidden="true"
-                  className="text-lavender-soft h-3.5 w-3.5 shrink-0"
-                />
-              )}
-              <span>Baca Struk</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="sticker-card-sm bg-navy space-y-4 rounded-2xl p-5">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="border-ink bg-lavender-soft text-ink flex h-12 w-12 items-center justify-center rounded-2xl border-2 shadow-[2px_2px_0_#111111]">
-          <Camera aria-hidden="true" className="h-6 w-6" />
-        </div>
-        <p className="font-display text-cream text-base font-bold">
-          Pilih cara memfoto struk
-        </p>
-        <p className="text-soft max-w-md text-xs">
-          Cocok untuk struk minimarket, nota makan, atau bukti bayar. Foto tidak
-          disimpan, hanya dipakai untuk membaca nominal.
-        </p>
-      </div>
-
-      <div className="flex flex-col justify-center gap-2.5 sm:flex-row">
-        <button
-          className="sticker-btn t-btn t-focus bg-lavender-soft text-ink inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold"
-          disabled={cameraLoading}
-          onClick={onPickFile}
-          type="button"
-        >
-          <ImagePlus aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>Ambil Foto / Pilih Gambar</span>
-        </button>
-        <button
-          className="sticker-btn t-btn t-focus bg-cream text-ink inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold"
-          data-testid="receipt-camera-btn"
-          disabled={cameraLoading}
-          onClick={onStartCamera}
-          type="button"
-        >
-          {cameraLoading ? (
-            <Spinner size={15} />
-          ) : (
-            <Camera aria-hidden="true" className="h-4 w-4 shrink-0" />
-          )}
-          <span>Buka Kamera Langsung</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ReceiptDraftsSection({
-  drafts,
-  hasScanned,
-  summaryText,
-  activeCoupleSpace,
-  categories,
-  wallets,
-  onChangeDraft,
-  onRemoveDraft,
-  onRetake,
-  onSetOutOfMonthToToday,
-}: {
-  activeCoupleSpace: ReceiptModalProps["activeCoupleSpace"];
-  categories: readonly CategoryItem[];
-  drafts: VoiceDraftItem[];
-  hasScanned: boolean;
-  onChangeDraft: (updated: VoiceDraftItem) => void;
-  onRemoveDraft: (tempId: string) => void;
-  onRetake: () => void;
-  onSetOutOfMonthToToday: () => void;
-  summaryText: string;
-  wallets: readonly WalletItem[];
-}) {
-  const currentMonthKey = getCurrentMonthKey();
-  const otherMonthKeys = Array.from(
-    new Set(
-      drafts
-        .map((draft) => draft.date.slice(0, 7))
-        .filter((m) => m.length === 7 && m !== currentMonthKey)
-    )
-  );
-
-  let bodyContent = (
-    <div className="border-ink-soft bg-canvas rounded-2xl border-2 border-dashed px-5 py-7 text-center">
-      <div className="border-ink bg-raised text-lavender-soft mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2">
-        <ScanLine aria-hidden="true" className="h-5 w-5" />
-      </div>
-      <p className="font-display text-cream text-base font-bold">
-        Belum ada draf catatan
-      </p>
-      <p className="text-muted mx-auto mt-1 max-w-md text-xs">
-        Foto atau pilih gambar struk di atas, lalu tekan Baca Struk. Semua
-        rincian masih bisa kamu ubah sebelum disimpan.
-      </p>
-    </div>
-  );
-
-  if (drafts.length > 0) {
-    const otherMonthLabel =
-      otherMonthKeys.length === 1
-        ? formatMonthLabel(otherMonthKeys[0] ?? "")
-        : otherMonthKeys.map((m) => formatMonthLabel(m)).join(", ");
-
-    bodyContent = (
-      <div className="space-y-3">
-        {otherMonthKeys.length > 0 ? (
-          <div
-            className="sticker-card-sm bg-kuning text-ink flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 text-xs"
-            data-testid="receipt-other-month-notice"
-            role="status"
-          >
-            <p className="min-w-0 flex-1 leading-relaxed font-bold">
-              Tanggal di struk terbaca di bulan {otherMonthLabel} (bukan bulan
-              ini). Catatan akan tersimpan di bulan tersebut, atau ubah ke hari
-              ini agar langsung muncul di ringkasan bulan ini.
-            </p>
-            <button
-              className="sticker-btn t-btn t-focus text-ink min-h-9 shrink-0 cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold"
-              data-testid="receipt-set-today-btn"
-              onClick={onSetOutOfMonthToToday}
-              type="button"
-            >
-              Ubah ke Hari Ini
-            </button>
-          </div>
-        ) : null}
-        {drafts.map((draft, idx) => (
-          <VoiceDraftCard
-            activeCoupleSpace={activeCoupleSpace}
-            categories={categories}
-            draft={draft}
-            index={idx}
-            key={draft.tempId}
-            onChange={onChangeDraft}
-            onRemove={onRemoveDraft}
-            wallets={wallets}
-          />
-        ))}
-      </div>
-    );
-  } else if (hasScanned) {
-    bodyContent = (
-      <div className="border-bata bg-canvas rounded-2xl border-2 border-dashed px-5 py-6 text-center">
-        <p className="font-display text-cream text-base font-bold">
-          Nominal di foto belum terbaca jelas
-        </p>
-        <p className="text-soft mx-auto mt-1 max-w-md text-xs">
-          {summaryText ||
-            "Coba pastikan struk tidak buram, cukup terang, dan seluruh total terlihat."}
-        </p>
-        <button
-          className="sticker-btn t-btn t-focus bg-lavender-soft text-ink mt-4 inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold"
-          onClick={onRetake}
-          type="button"
-        >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>Foto Ulang</span>
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3" data-testid="receipt-approval-section">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="font-display text-cream text-lg font-bold">
-            Cek Draf Catatan
-          </h3>
-          {summaryText ? (
-            <p className="text-soft text-xs">{summaryText}</p>
-          ) : null}
-        </div>
-        {drafts.length > 0 ? (
-          <span className="border-ink bg-lavender-soft text-ink rounded-full border-2 px-3 py-0.5 text-xs font-extrabold">
-            {drafts.length} draf siap dicek
-          </span>
-        ) : null}
-      </div>
-
-      {bodyContent}
-    </div>
-  );
-}
-
-export function ReceiptModal({
-  open,
-  wallets,
-  categories,
+/** Alurnya: pilih foto, dibaca di server, dicek pengguna, lalu disimpan. */
+function useReceipt({
   activeCoupleSpace,
   onClose,
-  onSaved,
-}: ReceiptModalProps) {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  wallets,
+}: Pick<ReceiptModalProps, "activeCoupleSpace" | "onClose" | "wallets">) {
+  const [photo, setPhoto] = useState<Photo | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraLoading, setCameraLoading] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const [hasScanned, setHasScanned] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [summaryText, setSummaryText] = useState("");
-  const [drafts, setDrafts] = useState<VoiceDraftItem[]>([]);
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState("");
+  /** `null` berarti belum ada foto yang berhasil dibaca. */
+  const [drafts, setDrafts] = useState<VoiceDraftItem[] | null>(null);
 
-  const entered = useModalEntered(open);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const previewUrlRef = useRef<string | null>(null);
-
-  const stopCameraStream = useCallback(() => {
-    const stream = streamRef.current;
-    if (stream) {
-      for (const track of stream.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setCameraOpen(false);
-    setCameraLoading(false);
-  }, []);
-
-  const replacePreviewUrl = useCallback((nextUrl: string | null) => {
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-    }
-    previewUrlRef.current = nextUrl;
-    setPreviewUrl(nextUrl);
-  }, []);
-
-  const resetCaptureState = useCallback(() => {
-    stopCameraStream();
-    replacePreviewUrl(null);
-    setSelectedFile(null);
-    setHasScanned(false);
-    setSummaryText("");
-    setDrafts([]);
-    setErrorText(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
-  }, [replacePreviewUrl, stopCameraStream]);
-
+  const photoUrl = photo?.url;
   useEffect(
     () => () => {
-      stopCameraStream();
-      if (previewUrlRef.current) {
-        URL.revokeObjectURL(previewUrlRef.current);
-        previewUrlRef.current = null;
+      if (photoUrl) {
+        URL.revokeObjectURL(photoUrl);
       }
     },
-    [stopCameraStream]
+    [photoUrl]
   );
 
-  useEffect(() => {
-    if (!open) {
-      stopCameraStream();
-      return;
-    }
-    setErrorText(null);
-  }, [open, stopCameraStream]);
-
-  useEffect(() => {
-    if (cameraOpen && videoRef.current && streamRef.current) {
-      videoRef.current.srcObject = streamRef.current;
-      void videoRef.current.play().catch(() => {
-        // Browser keeps user-triggered stream attached for retry
-      });
-    }
-  }, [cameraOpen]);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !saving) {
-        stopCameraStream();
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, saving, stopCameraStream, onClose]);
-
-  const applyPickedFile = useCallback(
-    (file: File) => {
-      if (!file.type.startsWith("image/")) {
-        setErrorText("Pilih file gambar seperti JPG, PNG, atau WebP.");
-        return;
-      }
-      if (file.size > MAX_RECEIPT_BYTES) {
-        setErrorText(
-          "Ukuran foto maksimal 5 MB. Coba pilih foto yang lebih kecil."
-        );
-        return;
-      }
-      stopCameraStream();
-      setSelectedFile(file);
-      replacePreviewUrl(URL.createObjectURL(file));
-      setHasScanned(false);
-      setDrafts([]);
-      setSummaryText("");
-      setErrorText(null);
-    },
-    [replacePreviewUrl, stopCameraStream]
-  );
-
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (file) {
-      applyPickedFile(file);
-    }
-    event.target.value = "";
+  function restart() {
+    setPhoto(null);
+    setDrafts(null);
+    setError(null);
   }
 
-  async function handleStartCamera() {
-    setErrorText(null);
-
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia
-    ) {
-      setErrorText(
-        "Kamera langsung belum tersedia di perangkat ini. Gunakan tombol Ambil Foto / Pilih Gambar."
-      );
-      return;
-    }
-
-    setCameraLoading(true);
+  async function read(file: File) {
+    setBusy("reading");
+    setError(null);
+    const body = new FormData();
+    body.append("image", file);
+    body.append("clientDate", getTodayDateInput());
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraOpen(true);
-    } catch {
-      setErrorText(
-        "Izin kamera belum aktif. Aktifkan izin kamera atau gunakan tombol Ambil Foto / Pilih Gambar."
-      );
-    } finally {
-      setCameraLoading(false);
-    }
-  }
-
-  function handleCaptureFrame() {
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
-      setErrorText("Kamera masih bersiap. Tunggu sebentar lalu coba lagi.");
-      return;
-    }
-
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      setErrorText("Gagal memotret dari kamera. Coba pilih file gambar.");
-      return;
-    }
-
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          setErrorText("Gagal memotret dari kamera. Coba ulang sebentar.");
-          return;
-        }
-        applyPickedFile(
-          new File([blob], "foto-struk.jpg", { type: "image/jpeg" })
-        );
-      },
-      "image/jpeg",
-      0.9
-    );
-  }
-
-  async function handleScanReceipt() {
-    if (!selectedFile) {
-      setErrorText("Ambil atau pilih foto struk dulu.");
-      return;
-    }
-
-    setErrorText(null);
-    setScanning(true);
-    setHasScanned(false);
-
-    const formData = new FormData();
-    formData.append("image", selectedFile);
-    formData.append("clientDate", getTodayDateInput());
-
-    try {
-      const data = await apiFetch<VoiceCategorizeResponse>(
+      const result = await apiFetch<VoiceCategorizeResponse>(
         "/api/receipt/scan",
-        {
-          method: "POST",
-          body: formData,
-        }
+        { method: "POST", body }
       );
-
-      setDrafts(data.drafts);
-      setSummaryText(data.summary);
-      setHasScanned(true);
-    } catch (err) {
-      setErrorText(
-        err instanceof Error
-          ? err.message
-          : "Struk belum terbaca. Coba foto ulang di tempat yang lebih terang."
+      setDrafts(result.drafts);
+      setSummary(result.summary);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Struk belum terbaca. Coba foto di tempat yang lebih terang."
       );
     } finally {
-      setScanning(false);
+      setBusy(null);
     }
   }
 
-  async function handleSaveAllDrafts() {
-    if (drafts.length === 0) {
+  function pickPhoto(file: File) {
+    setCameraOpen(false);
+    if (!file.type.startsWith("image/")) {
+      setError("Pilih file gambar, misalnya JPG atau PNG.");
       return;
     }
-    setErrorText(null);
-    const defaultWalletId = wallets.find((w) => !w.isArchived)?.id ?? null;
-    const items = drafts.map((draft) =>
-      mapDraftToTransactionItem(draft, defaultWalletId, activeCoupleSpace)
+    if (file.size > MAX_PHOTO_BYTES) {
+      setError("Fotonya terlalu besar. Pakai yang di bawah 5 MB ya.");
+      return;
+    }
+    setPhoto({ file, url: URL.createObjectURL(file) });
+    void read(file);
+  }
+
+  async function save() {
+    const defaultWalletId =
+      wallets.find((wallet) => !wallet.isArchived)?.id ?? null;
+    const items = (drafts ?? []).map((draft) =>
+      draftToPayload(draft, defaultWalletId, activeCoupleSpace)
     );
-
-    const validationError = validateDraftItems(items);
-    if (validationError) {
-      setErrorText(validationError);
+    const problem = validateDraftItems(items);
+    if (problem) {
+      setError(problem);
       return;
     }
-
-    setSaving(true);
+    setBusy("saving");
+    setError(null);
     try {
       await apiFetch("/api/transactions", {
         method: "POST",
         body: JSON.stringify({ items }),
       });
+      onClose();
       dispatchUangkuRefresh({
-        savedDates: items.map((item) => item.date),
         savedCount: items.length,
+        savedDates: items.map((item) => item.date),
         source: "receipt",
       });
-      resetCaptureState();
-      onSaved?.();
-      onClose();
-    } catch (err) {
-      setErrorText(
-        err instanceof Error
-          ? err.message
-          : "Tidak bisa menyimpan catatan. Periksa koneksi lalu coba lagi."
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Catatan belum tersimpan. Coba lagi ya."
       );
-    } finally {
-      setSaving(false);
+      setBusy(null);
     }
   }
 
-  function handleClose() {
-    stopCameraStream();
-    onClose();
+  return {
+    busy,
+    cameraOpen,
+    drafts,
+    error,
+    photo,
+    pickPhoto,
+    readAgain: () => photo && void read(photo.file),
+    restart,
+    save,
+    setCameraOpen,
+    setDrafts,
+    setError,
+    summary,
+  };
+}
+
+/** Foto struk dibaca menjadi catatan, lalu dicek pengguna sebelum disimpan. */
+export function ReceiptModal({
+  activeCoupleSpace,
+  categories,
+  onClose,
+  open,
+  wallets,
+}: ReceiptModalProps) {
+  const {
+    busy,
+    cameraOpen,
+    drafts,
+    error,
+    photo,
+    pickPhoto,
+    readAgain,
+    restart,
+    save,
+    setCameraOpen,
+    setDrafts,
+    setError,
+    summary,
+  } = useReceipt({ activeCoupleSpace, onClose, wallets });
+  const count = drafts?.length ?? 0;
+  const guard = useDiscardGuard(count > 0, onClose);
+
+  const isIdle = !(photo || cameraOpen);
+
+  return (
+    <Sheet
+      footer={
+        guard.isAsking ? (
+          <DiscardPrompt onDiscard={onClose} onKeep={guard.keepEditing} />
+        ) : (
+          <div className="grid grid-cols-1 gap-3">
+            {error ? (
+              <Notice testId="receipt-error-banner">{error}</Notice>
+            ) : null}
+            {photo && busy !== "reading" ? (
+              <PhotoActions
+                count={count}
+                isSaving={busy === "saving"}
+                onRead={drafts === null ? readAgain : null}
+                onRestart={restart}
+                onSave={() => void save()}
+              />
+            ) : null}
+          </div>
+        )
+      }
+      locked={busy === "saving"}
+      onClose={guard.requestClose}
+      open={open}
+      size={count > 0 ? "lg" : "md"}
+      testId="receipt-modal"
+      title={count > 0 ? "Sudah benar?" : "Foto struk"}
+    >
+      {isIdle ? (
+        <PhotoSource
+          onOpenCamera={() => {
+            setError(null);
+            setCameraOpen(true);
+          }}
+          onPick={pickPhoto}
+        />
+      ) : null}
+      {cameraOpen ? (
+        <CameraView
+          onCapture={pickPhoto}
+          onError={(message) => {
+            setCameraOpen(false);
+            setError(message);
+          }}
+        />
+      ) : null}
+      {photo ? (
+        <PhotoReview
+          isReading={busy === "reading"}
+          isSmall={count > 0}
+          url={photo.url}
+        >
+          {drafts ? (
+            <DraftList
+              activeCoupleSpace={activeCoupleSpace}
+              categories={categories}
+              drafts={drafts}
+              onChange={(next) => {
+                setError(null);
+                if (next.length === 0) {
+                  restart();
+                } else {
+                  setDrafts(next);
+                }
+              }}
+              summary={summary}
+              wallets={wallets}
+            />
+          ) : null}
+        </PhotoReview>
+      ) : null}
+    </Sheet>
+  );
+}
+
+function PhotoSource({
+  onOpenCamera,
+  onPick,
+}: {
+  onOpenCamera: () => void;
+  onPick: (photo: File) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  return (
+    <div className="grid grid-cols-1 gap-3">
+      <p className="text-soft">
+        Struk belanja, nota, atau bukti bayar. Fotonya hanya dibaca, tidak
+        disimpan.
+      </p>
+      <input
+        accept="image/*"
+        data-testid="receipt-file-input"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            onPick(file);
+          }
+        }}
+        ref={fileRef}
+        type="file"
+      />
+      <button
+        className="btn btn-primary"
+        data-testid="receipt-pick-btn"
+        onClick={() => fileRef.current?.click()}
+        type="button"
+      >
+        <ImagePlus aria-hidden="true" className="h-5 w-5" />
+        Ambil atau pilih foto
+      </button>
+      <button
+        className="btn"
+        data-testid="receipt-camera-btn"
+        onClick={onOpenCamera}
+        type="button"
+      >
+        <Camera aria-hidden="true" className="h-5 w-5" />
+        Buka kamera di sini
+      </button>
+    </div>
+  );
+}
+
+function PhotoReview({
+  children,
+  isReading,
+  isSmall,
+  url,
+}: {
+  children: React.ReactNode;
+  isReading: boolean;
+  isSmall: boolean;
+  url: string;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      {/* biome-ignore lint/performance/noImgElement: foto lokal yang belum diunggah */}
+      <img
+        alt="Struk yang kamu pilih"
+        className={`w-full rounded-2xl object-contain ${isSmall ? "max-h-40" : "max-h-[45dvh]"}`}
+        height={320}
+        src={url}
+        width={480}
+      />
+      {isReading ? (
+        <p
+          className="text-center font-bold"
+          data-testid="receipt-loading-pill"
+          role="status"
+        >
+          Membaca struk, tunggu sebentar
+        </p>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
+function PhotoActions({
+  count,
+  isSaving,
+  onRead,
+  onRestart,
+  onSave,
+}: {
+  count: number;
+  isSaving: boolean;
+  /** `null` bila fotonya sudah berhasil dibaca. */
+  onRead: (() => void) | null;
+  onRestart: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <>
+      {count > 0 ? (
+        <button
+          className="btn btn-primary"
+          data-testid="receipt-save-all-btn"
+          disabled={isSaving}
+          onClick={onSave}
+          type="button"
+        >
+          {isSaving ? "Menyimpan" : `Simpan ${count} catatan`}
+        </button>
+      ) : null}
+      {onRead ? (
+        <button
+          className="btn btn-primary"
+          data-testid="receipt-scan-btn"
+          onClick={onRead}
+          type="button"
+        >
+          Coba baca lagi
+        </button>
+      ) : null}
+      <button
+        className="btn"
+        data-testid="receipt-retake-btn"
+        disabled={isSaving}
+        onClick={onRestart}
+        type="button"
+      >
+        Ganti foto
+      </button>
+    </>
+  );
+}
+
+function DraftList({
+  activeCoupleSpace,
+  categories,
+  drafts,
+  onChange,
+  summary,
+  wallets,
+}: Pick<ReceiptModalProps, "activeCoupleSpace" | "categories" | "wallets"> & {
+  drafts: VoiceDraftItem[];
+  onChange: (drafts: VoiceDraftItem[]) => void;
+  summary: string;
+}) {
+  if (drafts.length === 0) {
+    return (
+      <EmptyState title="Nominalnya belum terbaca">
+        {summary ||
+          "Coba foto lagi. Pastikan terang, tidak buram, dan totalnya terlihat."}
+      </EmptyState>
+    );
   }
 
-  if (!open) {
-    return null;
-  }
-
-  const busy = scanning || saving;
+  const currentMonth = getCurrentMonthKey();
+  const isOtherMonth = (draft: VoiceDraftItem) =>
+    draft.date.slice(0, 7) !== currentMonth;
+  const otherMonths = new Set(
+    drafts
+      .filter(isOtherMonth)
+      .map((draft) => formatMonthLabel(draft.date.slice(0, 7)))
+  );
 
   return (
     <div
-      aria-labelledby="receipt-modal-title"
-      aria-modal="true"
-      className={`t-modal-backdrop fixed inset-0 z-[65] flex items-center justify-center bg-black/80 p-3 sm:p-5 ${entered ? "is-open" : ""}`}
-      data-testid="receipt-modal"
-      role="dialog"
+      className="grid grid-cols-1 gap-3"
+      data-testid="receipt-approval-section"
     >
-      <div
-        className={`t-modal sticker-card-lg bg-card flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
-      >
-        <div className="bg-plum-dots border-ink flex items-start justify-between gap-3 border-b-[2.5px] px-5 py-4">
-          <div>
-            <h2
-              className="font-display text-cream text-xl font-bold sm:text-2xl"
-              id="receipt-modal-title"
+      {otherMonths.size > 0 ? (
+        <Notice
+          action={
+            <button
+              className="btn"
+              data-testid="receipt-set-today-btn"
+              onClick={() =>
+                onChange(
+                  drafts.map((draft) =>
+                    isOtherMonth(draft)
+                      ? { ...draft, date: getTodayDateInput() }
+                      : draft
+                  )
+                )
+              }
+              type="button"
             >
-              Foto Struk
-            </h2>
-            <p className="text-soft mt-0.5 text-xs sm:text-sm">
-              Foto struk belanja atau bukti bayar, lalu cek sebelum disimpan.
-            </p>
-          </div>
-          <button
-            aria-label="Tutup jendela Foto Struk"
-            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
-            data-testid="receipt-close-btn"
-            disabled={saving}
-            onClick={handleClose}
-            type="button"
-          >
-            <X aria-hidden="true" className="h-4 w-4 shrink-0" />
-          </button>
-        </div>
-
-        <input
-          accept="image/*"
-          capture="environment"
-          className="sr-only"
-          data-testid="receipt-file-input"
-          onChange={handleFileChange}
-          ref={fileInputRef}
-          tabIndex={-1}
-          type="file"
+              Pakai hari ini
+            </button>
+          }
+          testId="receipt-other-month-notice"
+          tone="info"
+        >
+          Tanggal di struk: {[...otherMonths].join(", ")}. Catatannya masuk ke
+          bulan itu.
+        </Notice>
+      ) : null}
+      {drafts.map((draft, index) => (
+        <VoiceDraftCard
+          activeCoupleSpace={activeCoupleSpace}
+          categories={categories}
+          draft={draft}
+          index={index}
+          key={draft.tempId}
+          onChange={(updated) => onChange(drafts.with(index, updated))}
+          onRemove={() => onChange(drafts.toSpliced(index, 1))}
+          wallets={wallets}
         />
-
-        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
-          <ReceiptCapturePanel
-            busy={busy}
-            cameraLoading={cameraLoading}
-            cameraOpen={cameraOpen}
-            onCaptureFrame={handleCaptureFrame}
-            onPickFile={() => fileInputRef.current?.click()}
-            onRetake={resetCaptureState}
-            onScan={() => void handleScanReceipt()}
-            onStartCamera={() => void handleStartCamera()}
-            onStopCamera={stopCameraStream}
-            previewUrl={previewUrl}
-            scanning={scanning}
-            videoRef={videoRef}
-          />
-
-          {scanning ? (
-            <div
-              className="sticker-card-sm bg-canvas space-y-2 rounded-2xl px-4 py-3.5"
-              data-testid="receipt-loading-pill"
-            >
-              <div className="text-lavender-soft flex items-center gap-2.5 text-sm font-bold">
-                <Spinner size={15} />
-                <span>Membaca nominal di struk...</span>
-              </div>
-              <div className="border-ink bg-raised h-2.5 overflow-hidden rounded-full border-2">
-                <div className="bg-lavender-soft h-full w-full origin-left scale-x-75 rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none" />
-              </div>
-            </div>
-          ) : null}
-
-          {errorText ? (
-            <div
-              className="border-ink bg-bata text-ink flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 p-3 text-xs font-bold"
-              data-testid="receipt-error-banner"
-              role="alert"
-            >
-              <div className="flex min-w-0 items-start gap-2">
-                <ShieldAlert
-                  aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                />
-                <span>{errorText}</span>
-              </div>
-              {selectedFile ? (
-                <button
-                  className="sticker-btn t-btn t-focus text-ink min-h-9 shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold"
-                  onClick={resetCaptureState}
-                  type="button"
-                >
-                  Foto Ulang
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          <ReceiptDraftsSection
-            activeCoupleSpace={activeCoupleSpace}
-            categories={categories}
-            drafts={drafts}
-            hasScanned={hasScanned}
-            onChangeDraft={(updated) => {
-              setDrafts((prev) =>
-                prev.map((item) =>
-                  item.tempId === updated.tempId ? updated : item
-                )
-              );
-            }}
-            onRemoveDraft={(tempId) => {
-              setDrafts((prev) =>
-                prev.filter((item) => item.tempId !== tempId)
-              );
-            }}
-            onRetake={resetCaptureState}
-            onSetOutOfMonthToToday={() => {
-              const today = getTodayDateInput();
-              const currentMonth = getCurrentMonthKey();
-              setDrafts((prev) =>
-                prev.map((item) =>
-                  item.date && item.date.slice(0, 7) !== currentMonth
-                    ? { ...item, date: today }
-                    : item
-                )
-              );
-            }}
-            summaryText={summaryText}
-            wallets={wallets}
-          />
-        </div>
-
-        <div className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] px-5 py-3.5">
-          <p className="text-lavender-soft text-xs font-semibold">
-            Saldo dompet belum berubah sebelum kamu tekan Simpan Semua.
-          </p>
-          <div className="flex items-center gap-2.5">
-            <button
-              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
-              disabled={saving}
-              onClick={handleClose}
-              type="button"
-            >
-              Batal
-            </button>
-            <button
-              className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 items-center gap-2 rounded-full px-5 py-2 text-sm font-extrabold"
-              data-testid="receipt-save-all-btn"
-              disabled={saving || drafts.length === 0 || scanning}
-              onClick={() => void handleSaveAllDrafts()}
-              type="button"
-            >
-              {saving ? (
-                <Spinner size={14} />
-              ) : (
-                <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
-              )}
-              <span>
-                {drafts.length > 0
-                  ? `Simpan Semua (${drafts.length})`
-                  : "Simpan Semua"}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+      ))}
     </div>
   );
 }

@@ -62,6 +62,7 @@ export function AmountField({
   big = false,
   error,
   hint,
+  inputMode = "numeric",
   label,
   onChange,
   testId,
@@ -72,6 +73,8 @@ export function AmountField({
   big?: boolean;
   error?: string | null;
   hint?: string;
+  /** "none" bila lembarnya punya papan angka sendiri. */
+  inputMode?: "none" | "numeric";
   label: string;
   onChange: (value: number) => void;
   testId?: string;
@@ -90,13 +93,13 @@ export function AmountField({
         autoComplete="off"
         className={
           big
-            ? "font-display placeholder:text-muted w-full bg-transparent py-2 text-center text-5xl font-semibold tabular-nums"
+            ? `font-display placeholder:text-muted w-full rounded-2xl bg-transparent py-2 text-center font-semibold tabular-nums ${value >= 1_000_000_000 ? "text-3xl" : "text-5xl"}`
             : "field tabular-nums"
         }
         data-autofocus={autoFocus ? "" : undefined}
         data-testid={testId}
         id={id}
-        inputMode="numeric"
+        inputMode={inputMode}
         onChange={(event) => onChange(parseIntegerIDR(event.target.value))}
         placeholder="Rp 0"
         type="text"
