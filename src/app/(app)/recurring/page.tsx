@@ -44,6 +44,7 @@ export default function RecurringPage() {
           <button
             className="btn btn-primary px-3.5"
             data-testid="recurring-add-btn"
+            disabled={!user}
             onClick={() => setSheet({})}
             type="button"
           >

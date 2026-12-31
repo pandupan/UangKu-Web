@@ -23,6 +23,7 @@ export default function CategoriesPage() {
           <button
             className="btn btn-primary px-3.5"
             data-testid="categories-add-btn"
+            disabled={!user}
             onClick={() => setSheet({})}
             type="button"
           >

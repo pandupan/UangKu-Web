@@ -200,9 +200,9 @@ test("transfer dari halaman Dompet memindahkan saldo tanpa mengubah total", asyn
   await page.getByTestId("tx-amount-input").fill("100000");
   await page.getByTestId("tx-description-input").fill("Tarik tunai");
   await page.getByTestId("tx-wallet-select").click();
-  await page.getByRole("option", { name: "BCA" }).click();
+  await page.getByTestId(`tx-wallet-select-option-${bca.id}`).click();
   await page.getByTestId("tx-target-wallet-select").click();
-  await page.getByRole("option", { name: "Tunai" }).click();
+  await page.getByTestId(`tx-target-wallet-select-option-${cash.id}`).click();
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId("transaction-modal")).toBeHidden();
 

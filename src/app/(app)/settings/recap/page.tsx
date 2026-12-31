@@ -103,7 +103,7 @@ export default function RecapPage() {
           <Panel title="Kirim sekarang">
             <div className="grid grid-cols-1 gap-4">
               <p className="text-soft break-words">Ke {user.email}</p>
-              <div className="flex gap-3">
+              <div className="flex flex-wrap gap-3">
                 {PERIODS.map(({ label, period }) => (
                   <button
                     className="btn btn-white flex-1"

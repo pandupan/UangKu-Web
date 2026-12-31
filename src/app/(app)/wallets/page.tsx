@@ -69,6 +69,7 @@ export default function WalletsPage() {
             <button
               className="btn btn-white flex-1"
               data-testid="wallets-add-btn"
+              disabled={!user}
               onClick={() => setAdding(true)}
               type="button"
             >
