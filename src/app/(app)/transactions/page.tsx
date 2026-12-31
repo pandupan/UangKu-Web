@@ -146,7 +146,7 @@ function TransactionsContent() {
               ) : null}
             </button>
           </div>
-          <div className="relative -mx-5 overflow-x-auto px-5 py-1 *:w-max *:flex-nowrap md:mx-0 md:px-0 md:*:w-auto md:*:flex-wrap">
+          <div className="-mx-5 overflow-x-auto px-5 py-1 *:w-max *:flex-nowrap md:mx-0 md:px-0 md:*:w-auto md:*:flex-wrap">
             <ChipGroup
               label="Jenis catatan"
               onChange={(chip) =>
@@ -168,7 +168,7 @@ function TransactionsContent() {
           ) : null}
         </div>
 
-        {pages.totals ? <Totals totals={pages.totals} /> : null}
+        {pages.totals?.count ? <Totals totals={pages.totals} /> : null}
 
         <div
           aria-busy={pages.isLoading}

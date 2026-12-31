@@ -92,16 +92,11 @@ export async function openForm(page: Page) {
   await expect(page.getByTestId("transaction-modal")).toBeVisible();
 }
 
-/** Mengetuk pilihan seperti pengguna: labelnya, bukan radio yang tersembunyi. */
-export async function choose(page: Page, testId: string) {
-  await page
-    .locator("label")
-    .filter({ has: page.getByTestId(testId) })
-    .click();
-}
-
 export async function chooseCategory(page: Page, name: string) {
-  await page.getByTestId("tx-category-select").getByText(name).click();
+  await page
+    .getByTestId("tx-category-select")
+    .getByRole("radio", { name })
+    .click();
 }
 
 export async function save(page: Page) {

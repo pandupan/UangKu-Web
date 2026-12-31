@@ -1,7 +1,6 @@
 import {
   addPerson,
   befriend,
-  choose,
   chooseCategory,
   dateKey,
   listTransactions,
@@ -49,10 +48,10 @@ test("pemasukan menambah dompet yang dipilih, dan dompetnya diingat", async ({
   const { page } = user;
   const { gopay, expectBalances } = await seedWallets(user);
   await openForm(page);
-  await choose(page, "tx-type-INCOME");
+  await page.getByTestId("tx-type-INCOME").click();
   await page.getByTestId("tx-amount-input").fill("7500000");
   await chooseCategory(page, "Gaji");
-  await choose(page, `tx-wallet-select-option-${gopay}`);
+  await page.getByTestId(`tx-wallet-select-option-${gopay}`).click();
   await save(page);
   await expect(row(page, "Gaji")).toContainText("+Rp 7.500.000");
   await expectBalances(1_000_000, 9_500_000);
@@ -63,7 +62,7 @@ test("pemasukan menambah dompet yang dipilih, dan dompetnya diingat", async ({
   await expect(
     page.getByTestId(`tx-wallet-select-option-${gopay}`)
   ).not.toBeChecked();
-  await choose(page, "tx-type-INCOME");
+  await page.getByTestId("tx-type-INCOME").click();
   await expect(
     page.getByTestId(`tx-wallet-select-option-${gopay}`)
   ).toBeChecked();
@@ -73,9 +72,9 @@ test("transfer memindahkan saldo antar dompet", async ({ user }) => {
   const { page } = user;
   const { gopay, expectBalances, tunai } = await seedWallets(user);
   await openForm(page);
-  await choose(page, "tx-type-other");
+  await page.getByTestId("tx-type-other").click();
   await page.getByTestId("tx-amount-input").fill("300000");
-  await choose(page, `tx-wallet-select-option-${gopay}`);
+  await page.getByTestId(`tx-wallet-select-option-${gopay}`).click();
   // Dompet asal tidak bisa jadi tujuan.
   await expect(
     page.getByTestId(`tx-target-wallet-select-option-${gopay}`)
@@ -91,8 +90,8 @@ test("piutang mengurangi saldo, hutang tidak", async ({ user }) => {
   const { page } = user;
   const { expectBalances } = await seedWallets(user);
   await openForm(page);
-  await choose(page, "tx-type-other");
-  await choose(page, "tx-type-RECEIVABLE");
+  await page.getByTestId("tx-type-other").click();
+  await page.getByTestId("tx-type-RECEIVABLE").click();
   await page.getByTestId("tx-amount-input").fill("150000");
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId("tx-form-error")).toContainText(
@@ -104,8 +103,8 @@ test("piutang mengurangi saldo, hutang tidak", async ({ user }) => {
   await expectBalances(850_000, 2_000_000);
 
   await openForm(page);
-  await choose(page, "tx-type-other");
-  await choose(page, "tx-type-DEBT");
+  await page.getByTestId("tx-type-other").click();
+  await page.getByTestId("tx-type-DEBT").click();
   await expect(page.getByTestId("tx-wallet-select")).toHaveCount(0);
   await page.getByTestId("tx-amount-input").fill("75000");
   await page.getByTestId("tx-counterparty-input").fill("Dina");
@@ -188,7 +187,7 @@ test("mengubah catatan membetulkan saldo kedua dompet", async ({ user }) => {
   await expect(page.getByTestId("tx-type-EXPENSE")).toHaveCount(0);
   await expect(page.getByTestId("tx-amount-input")).toHaveValue("Rp 50.000");
   await page.getByTestId("tx-amount-input").fill("80000");
-  await choose(page, `tx-wallet-select-option-${gopay}`);
+  await page.getByTestId(`tx-wallet-select-option-${gopay}`).click();
   await page.getByTestId("tx-description-input").fill("Belanja bulanan");
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId("transaction-modal")).toBeHidden();
@@ -225,7 +224,7 @@ test("tanggal lain dipilih dari kalender, dan bulannya ikut terbuka", async ({
   await openForm(page);
   await page.getByTestId("tx-amount-input").fill("12000");
   await page.getByTestId("tx-more-btn").click();
-  await choose(page, "tx-date-yesterday");
+  await page.getByTestId("tx-date-yesterday").click();
   await page.getByTestId("tx-date-input").click();
   await page.getByRole("button", { name: "Bulan sebelumnya" }).last().click();
   const lastMonth = new Date(`${dateKey().slice(0, 7)}-01T00:00:00Z`);
@@ -308,7 +307,7 @@ test("menutup lembar berisi isian bertanya dulu", async ({ user }) => {
 
   // Belum ada yang diketik: langsung tertutup walau jenisnya sudah diganti.
   await openForm(page);
-  await choose(page, "tx-type-INCOME");
+  await page.getByTestId("tx-type-INCOME").click();
   await page.keyboard.press("Escape");
   await expect(modal).toBeHidden();
 
@@ -484,10 +483,10 @@ test("piutang ke teman ikut muncul sebagai hutang di akunnya", async ({
   await befriend(user, person);
 
   await openForm(page);
-  await choose(page, "tx-type-other");
-  await choose(page, "tx-type-RECEIVABLE");
+  await page.getByTestId("tx-type-other").click();
+  await page.getByTestId("tx-type-RECEIVABLE").click();
   await page.getByTestId("tx-amount-input").fill("60000");
-  await choose(page, `tx-person-option-${id}`);
+  await page.getByTestId(`tx-person-option-${id}`).click();
   await expect(page.getByTestId("tx-counterparty-input")).toHaveCount(0);
   await save(page);
   await expectBalances(940_000, 2_000_000);
@@ -514,7 +513,7 @@ test("bagi dengan pasangan: talangi, atur porsi, dan bayar masing-masing", async
   await expect(page.getByTestId("tx-split-summary")).toHaveText(
     "Sari Utami perlu bayar Rp 50.000 ke kamu."
   );
-  await choose(page, "tx-split-custom-btn");
+  await page.getByTestId("tx-split-custom-btn").click();
   await page.getByTestId("tx-partner-share-input").fill("200000");
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId("tx-form-error")).toContainText("melebihi");
@@ -531,8 +530,10 @@ test("bagi dengan pasangan: talangi, atur porsi, dan bayar masing-masing", async
   await openForm(page);
   await page.getByTestId("tx-amount-input").fill("40000");
   await page.getByTestId("tx-couple-toggle").click();
-  await choose(page, "tx-couple-mode-EACH_PAYS");
-  await choose(page, `tx-partner-wallet-select-option-${partnerWallets.gopay}`);
+  await page.getByTestId("tx-couple-mode-EACH_PAYS").click();
+  await page
+    .getByTestId(`tx-partner-wallet-select-option-${partnerWallets.gopay}`)
+    .click();
   await expect(page.getByTestId("tx-split-summary")).toHaveText(
     "Rp 20.000 keluar dari dompetmu, Rp 20.000 dari dompet Sari Utami."
   );
@@ -572,8 +573,8 @@ test("papan angka di layar sentuh", async ({ baseURL, browser }, info) => {
   await expect(amount).toHaveValue("Rp 450");
 
   // Mengetik nama memakai papan ketik HP, jadi papan angkanya menyingkir.
-  await choose(page, "tx-type-other");
-  await choose(page, "tx-type-DEBT");
+  await page.getByTestId("tx-type-other").click();
+  await page.getByTestId("tx-type-DEBT").click();
   await page.getByTestId("tx-counterparty-input").tap();
   await expect(page.getByTestId("amount-pad")).toHaveCount(0);
   await page.getByTestId("tx-counterparty-input").fill("Bayu");

@@ -4,7 +4,6 @@ import {
   addPerson,
   addTransaction,
   befriend,
-  choose,
   dateKey,
   openForm,
   openList,
@@ -76,18 +75,18 @@ test("saringan jenis masuk ke URL dan tombol kembali membatalkannya", async ({
   await openList(page);
   await expect(rows(page)).toHaveCount(3);
 
-  await choose(page, "filter-pill-INCOME");
+  await page.getByTestId("filter-pill-INCOME").click();
   await expectQuery(page, "?type=INCOME");
   await expect(rows(page)).toHaveCount(1);
   await expect(row(page, "Gaji kantor")).toBeVisible();
 
   // Hutang lama tetap terlihat walau bukan dari bulan ini.
-  await choose(page, "filter-pill-DEBT");
+  await page.getByTestId("filter-pill-DEBT").click();
   await expect(row(page, "Makan bareng")).toBeVisible();
   await expect(page.getByTestId("month-picker-label")).toHaveText(
     "Semua bulan"
   );
-  await choose(page, "filter-pill-UNPAID");
+  await page.getByTestId("filter-pill-UNPAID").click();
   await expectQuery(page, "?debtStatus=UNPAID");
   await expect(rows(page)).toHaveCount(2);
 
@@ -110,8 +109,8 @@ test("lembar Saring: dompet, kategori, lalu dihapus satu per satu", async ({
   const { food, tunai } = await seedRecords(user);
   await openList(page);
   await page.getByTestId("open-filter-btn").click();
-  await choose(page, `filter-walletId-option-${tunai}`);
-  await choose(page, `filter-categoryId-option-${food}`);
+  await page.getByTestId(`filter-walletId-option-${tunai}`).click();
+  await page.getByTestId(`filter-categoryId-option-${food}`).click();
   // Belum berlaku sampai ditekan Tampilkan.
   await expectQuery(page, "");
   await page.getByTestId("filter-apply-btn").click();
@@ -142,7 +141,7 @@ test("lembar Saring: status lunas dan hapus semua", async ({ user }) => {
   await seedRecords(user);
   await openList(page);
   await page.getByTestId("open-filter-btn").click();
-  await choose(page, "filter-debtStatus-option-SETTLED");
+  await page.getByTestId("filter-debtStatus-option-SETTLED").click();
   await page.getByTestId("filter-apply-btn").click();
   await expect(page.getByTestId("transactions-empty")).toContainText(
     "Tidak ada yang cocok"
@@ -151,7 +150,7 @@ test("lembar Saring: status lunas dan hapus semua", async ({ user }) => {
   await expect(rows(page)).toHaveCount(3);
 
   await page.getByTestId("open-filter-btn").click();
-  await choose(page, "filter-debtStatus-option-SETTLED");
+  await page.getByTestId("filter-debtStatus-option-SETTLED").click();
   await page.getByTestId("filter-reset-btn").click();
   await expectQuery(page, "");
   await expect(rows(page)).toHaveCount(3);
@@ -241,7 +240,7 @@ test("melunasi piutang dan hutang lewat dompet yang dipilih", async ({
   await expect(
     page.getByRole("heading", { name: "Bayu sudah bayar Rp\u00a0150.000" })
   ).toBeVisible();
-  await choose(page, `settle-wallet-select-option-${gopay}`);
+  await page.getByTestId(`settle-wallet-select-option-${gopay}`).click();
   await page.getByTestId("settle-external-submit-btn").click();
   await expect(row(page, "Pinjam Bayu")).toHaveCount(0);
   await expectBalances(830_000, 7_150_000);
@@ -318,7 +317,7 @@ test("mengunduh CSV, JSON, dan PDF dengan isi yang benar", async ({ user }) => {
   await page.getByTestId("open-export-btn").click();
 
   const download = async (format: string) => {
-    await choose(page, `export-format-${format}`);
+    await page.getByTestId(`export-format-${format}`).click();
     const [file] = await Promise.all([
       page.waitForEvent("download"),
       page.getByTestId("export-download-btn").click(),
@@ -335,7 +334,7 @@ test("mengunduh CSV, JSON, dan PDF dengan isi yang benar", async ({ user }) => {
   expect(csv).toContain("5000000");
   expect(csv).not.toContain("Makan bareng");
 
-  await choose(page, "export-scope-all");
+  await page.getByTestId("export-scope-all").click();
   const json = JSON.parse((await download("json")).toString("utf8"));
   expect(json.summary).toMatchObject({
     count: 4,
@@ -344,7 +343,7 @@ test("mengunduh CSV, JSON, dan PDF dengan isi yang benar", async ({ user }) => {
   });
 
   // Rentang tanggal: hanya hari dua bulan lalu.
-  await choose(page, "export-scope-range");
+  await page.getByTestId("export-scope-range").click();
   const pickDate = async (testId: string, months: number) => {
     await page.getByTestId(testId).click();
     const previous = page
@@ -365,7 +364,7 @@ test("mengunduh CSV, JSON, dan PDF dengan isi yang benar", async ({ user }) => {
   const range = JSON.parse((await download("json")).toString("utf8"));
   expect(range.transactions).toMatchObject([{ description: "Makan bareng" }]);
 
-  await choose(page, "export-scope-month");
+  await page.getByTestId("export-scope-month").click();
   const pdf = await download("pdf");
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   expect(pdf.length).toBeGreaterThan(3000);
@@ -396,7 +395,7 @@ test("catatan panjang dan nominal ratusan miliar tetap rapi", async ({
   await expect(page.getByTestId("transaction-detail")).toBeVisible();
   expect(Math.max(...(await measure()))).toBeLessThanOrEqual(0);
   await page.getByTestId("tx-settle-btn").click();
-  await choose(page, `settle-wallet-select-option-${gopay}`);
+  await page.getByTestId(`settle-wallet-select-option-${gopay}`).click();
   expect(Math.max(...(await measure()))).toBeLessThanOrEqual(0);
 });
 

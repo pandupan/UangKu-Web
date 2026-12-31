@@ -36,12 +36,13 @@ export function ChipGroup<T extends string>({
     >
       {options.map((option) => (
         <label
-          className={`chip ${fill ? "min-w-0 flex-1" : ""}`}
+          className={`chip relative ${fill ? "min-w-0 flex-1 text-center" : ""}`}
           key={option.value}
         >
+          {/* Radio tembus pandang selebar chip, supaya bingkai fokus pembaca layar pas di chipnya. */}
           <input
             checked={option.value === value}
-            className="sr-only"
+            className="absolute inset-0 size-full opacity-0"
             data-testid={option.testId}
             name={name}
             onChange={() => onChange(option.value)}

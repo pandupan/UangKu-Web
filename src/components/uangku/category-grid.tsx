@@ -7,7 +7,7 @@ import type { CategoryItem } from "./types";
 
 const COLLAPSED_COUNT = 8;
 const BOX_CLASS =
-  "chip min-h-16 min-w-0 flex-col gap-1 px-0 py-2 text-center leading-tight tracking-tight";
+  "chip relative min-h-16 min-w-0 flex-col gap-1 px-0 py-2 text-center leading-tight tracking-tight";
 
 /** Kategori sebagai kotak ikon. Yang berlebih disimpan di balik tombol "Semua". */
 export function CategoryGrid({
@@ -40,7 +40,7 @@ export function CategoryGrid({
         <label className={BOX_CLASS} key={category.id}>
           <input
             checked={category.id === value}
-            className="sr-only"
+            className="absolute inset-0 size-full opacity-0"
             data-testid={`tx-category-select-option-${category.id}`}
             name={name}
             onChange={() => onChange(category.id)}
