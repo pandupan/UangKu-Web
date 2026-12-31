@@ -1,18 +1,5 @@
 import type { MetadataRoute } from "next";
-
-const DEFAULT_SITE_URL = "https://uangku-web.uangku-pandupan.workers.dev";
-const TRAILING_SLASHES_REGEX = /\/+$/u;
-
-function resolveSiteUrl(): string {
-  const candidate = (process.env.BETTER_AUTH_URL || DEFAULT_SITE_URL)
-    .trim()
-    .replace(TRAILING_SLASHES_REGEX, "");
-  try {
-    return new URL(candidate).origin;
-  } catch {
-    return DEFAULT_SITE_URL;
-  }
-}
+import { SITE_URL } from "@/lib/site";
 
 const PUBLIC_ALLOW_PATHS = [
   "/",
@@ -46,8 +33,6 @@ const AI_SEARCH_CRAWLERS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = resolveSiteUrl();
-
   return {
     rules: [
       {
@@ -61,7 +46,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: PRIVATE_DISALLOW_PATHS,
       })),
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { mutate } from "swr";
 import type { FileUploadResponse, WalletTypeValue } from "./types";
 
 const REFRESH_EVENT = "uangku:data-refresh";
@@ -19,7 +20,6 @@ export class ApiError extends Error {
 
 export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
-    credentials: "include",
     ...init,
     headers: {
       ...(init?.body instanceof FormData
@@ -34,6 +34,11 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
     data = (await response.json()) as Record<string, unknown>;
   } catch {
     data = null;
+  }
+
+  if (response.status === 401) {
+    // Sesi habis atau belum masuk. Muat halaman penuh supaya data lama di memori ikut hilang.
+    window.location.replace("/login");
   }
 
   if (!response.ok) {
@@ -81,12 +86,17 @@ export interface UangkuRefreshDetail {
   source?: "receipt" | "voice" | "manual" | "settle";
 }
 
+/** Panggil setelah menyimpan sesuatu: data yang tampil dimuat ulang dan pemberitahuan muncul. */
 export function dispatchUangkuRefresh(detail?: UangkuRefreshDetail): void {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent<UangkuRefreshDetail>(REFRESH_EVENT, { detail })
-    );
-  }
+  void refreshData();
+  window.dispatchEvent(
+    new CustomEvent<UangkuRefreshDetail>(REFRESH_EVENT, { detail })
+  );
+}
+
+/** Memuat ulang semua data API yang sedang tampil. */
+export async function refreshData(): Promise<void> {
+  await mutate((key) => typeof key === "string" && key.startsWith("/api/"));
 }
 
 export function useUangkuRefresh(

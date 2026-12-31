@@ -68,7 +68,7 @@ function SettleModalActions({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
       <button
-        className="sticker-btn t-btn t-focus min-h-10 cursor-pointer rounded-full bg-[#2E2D38] px-4 py-2 text-sm font-bold text-[#FAF8F4]"
+        className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 cursor-pointer rounded-full px-4 py-2 text-sm font-bold"
         disabled={submitting}
         onClick={onClose}
         type="button"
@@ -79,7 +79,7 @@ function SettleModalActions({
       {mode === "CONFIRM" ? (
         <>
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#E85D26] px-4 py-2 text-sm font-bold text-[#111111]"
+            className="sticker-btn t-btn t-focus bg-bata text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold"
             data-testid="settle-reject-btn"
             disabled={submitting}
             onClick={() => onAction("REJECT")}
@@ -89,7 +89,7 @@ function SettleModalActions({
             <span>Tolak</span>
           </button>
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
+            className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-sm font-bold"
             data-testid="settle-confirm-btn"
             disabled={submitting}
             onClick={() => onAction("CONFIRM")}
@@ -107,7 +107,7 @@ function SettleModalActions({
 
       {mode === "MARK_PAID" ? (
         <button
-          className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-sm font-bold"
           data-testid="settle-mark-paid-submit-btn"
           disabled={submitting || uploading}
           onClick={() => onAction("MARK_PAID")}
@@ -124,7 +124,7 @@ function SettleModalActions({
 
       {mode === "SETTLE_EXTERNAL" ? (
         <button
-          className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-bold text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-sm font-bold"
           data-testid="settle-external-submit-btn"
           disabled={submitting}
           onClick={() => onAction("SETTLE_EXTERNAL")}
@@ -155,26 +155,26 @@ function SettleProofUploadField({
 }) {
   return (
     <div className="space-y-2">
-      <span className="block text-xs font-bold text-[#FAF8F4]">
+      <span className="text-cream block text-xs font-bold">
         Foto bukti transfer (opsional)
       </span>
       {proofKey ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-2">
+        <div className="border-ink bg-canvas flex items-center justify-between gap-3 rounded-2xl border-2 p-2">
           <div className="flex min-w-0 items-center gap-2.5">
             {/* biome-ignore lint/performance/noImgElement: Preview of uploaded settlement proof */}
             <img
               alt="Pratinjau bukti pelunasan"
-              className="h-12 w-12 shrink-0 rounded-lg border border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
+              className="border-ink h-12 w-12 shrink-0 rounded-lg border object-cover outline-1 -outline-offset-1 outline-white/10"
               height={48}
               src={getFileUrlFromKey(proofKey)}
               width={48}
             />
-            <span className="truncate text-xs font-semibold text-[#8AE8A8]">
+            <span className="text-mint truncate text-xs font-semibold">
               Foto bukti terunggah
             </span>
           </div>
           <button
-            className="t-btn t-focus shrink-0 rounded-full bg-[#2A2A34] px-3 py-1.5 text-xs font-bold text-[#FAF8F4] hover:bg-[#3A3A48]"
+            className="t-btn t-focus bg-raised text-cream shrink-0 rounded-full px-3 py-1.5 text-xs font-bold hover:bg-[#3A3A48]"
             onClick={onClear}
             type="button"
           >
@@ -182,13 +182,13 @@ function SettleProofUploadField({
           </button>
         </div>
       ) : (
-        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#FFD54F]">
+        <label className="sticker-btn t-btn bg-raised text-cream focus-within:outline-kuning flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold focus-within:outline-2 focus-within:outline-offset-2">
           {uploading ? (
             <Spinner size={14} />
           ) : (
             <ImagePlus
               aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-[#FFD54F]"
+              className="text-kuning h-4 w-4 shrink-0"
             />
           )}
           <span>{uploading ? "Mengunggah..." : "Unggah Foto Bukti"}</span>
@@ -347,23 +347,23 @@ export function SettleModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between gap-3 border-b-[2.5px] px-5 py-4">
           <div className="min-w-0">
             <h2
-              className="font-display text-xl font-bold text-[#FAF8F4]"
+              className="font-display text-cream text-xl font-bold"
               id="settle-modal-title"
             >
               {getModalHeading(mode, transaction)}
             </h2>
-            <p className="truncate text-xs text-[#D0CCDC]">
+            <p className="text-soft truncate text-xs">
               {transaction.description}
             </p>
           </div>
           <button
             aria-label="Tutup jendela pelunasan"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -373,36 +373,36 @@ export function SettleModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
           {/* Summary Box */}
-          <div className="rounded-2xl border-2 border-[#111111] bg-[#161618] p-4">
+          <div className="border-ink bg-canvas rounded-2xl border-2 p-4">
             <div className="flex items-center justify-between gap-3">
-              <span className="shrink-0 text-xs font-semibold text-[#A8A4B3]">
+              <span className="text-muted shrink-0 text-xs font-semibold">
                 {transaction.type === "RECEIVABLE"
                   ? "Dari Pihak"
                   : "Kepada Pihak"}
               </span>
-              <span className="min-w-0 truncate text-sm font-bold text-[#FAF8F4]">
+              <span className="text-cream min-w-0 truncate text-sm font-bold">
                 {counterpartyLabel}
               </span>
             </div>
             <div className="mt-2 flex items-center justify-between gap-3">
-              <span className="shrink-0 text-xs font-semibold text-[#A8A4B3]">
+              <span className="text-muted shrink-0 text-xs font-semibold">
                 Nominal Pelunasan
               </span>
-              <span className="font-display shrink-0 text-2xl font-bold text-[#FFD54F] tabular-nums">
+              <span className="font-display text-kuning shrink-0 text-2xl font-bold tabular-nums">
                 {formatIDR(transaction.amount)}
               </span>
             </div>
           </div>
 
           {mode === "MARK_PAID" ? (
-            <div className="rounded-2xl border-2 border-[#111111] bg-[#FFD54F] p-3 text-xs font-semibold text-[#111111]">
+            <div className="border-ink bg-kuning text-ink rounded-2xl border-2 p-3 text-xs font-semibold">
               Saldo dompet kamu dan {counterpartyLabel} belum berubah sampai{" "}
               {counterpartyLabel} menekan <strong>Konfirmasi Terima</strong>.
             </div>
           ) : null}
 
           {mode === "CONFIRM" ? (
-            <div className="rounded-2xl border-2 border-[#111111] bg-[#8AE8A8] p-3 text-xs font-semibold text-[#111111]">
+            <div className="border-ink bg-mint text-ink rounded-2xl border-2 p-3 text-xs font-semibold">
               Saat kamu menekan <strong>Konfirmasi Terima</strong>, saldo dompet{" "}
               {counterpartyLabel} otomatis berkurang dan saldo dompet pilihanmu
               bertambah {formatIDR(transaction.amount)}.
@@ -411,13 +411,13 @@ export function SettleModal({
 
           {mode === "CONFIRM" && existingProof ? (
             <div className="space-y-1.5">
-              <span className="block text-xs font-bold text-[#D0CCDC]">
+              <span className="text-soft block text-xs font-bold">
                 Foto bukti dari {counterpartyLabel}
               </span>
               {/* biome-ignore lint/performance/noImgElement: User-uploaded settlement proof served via /api/files */}
               <img
                 alt="Lampiran Bukti Pelunasan"
-                className="max-h-44 w-full rounded-2xl border-2 border-[#111111] bg-[#161618] object-contain outline-1 -outline-offset-1 outline-white/10"
+                className="border-ink bg-canvas max-h-44 w-full rounded-2xl border-2 object-contain outline-1 -outline-offset-1 outline-white/10"
                 height={176}
                 src={getFileUrlFromKey(existingProof)}
                 width={320}
@@ -428,7 +428,7 @@ export function SettleModal({
           {/* Wallet Selector */}
           <div>
             <label
-              className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1.5 block text-xs font-bold"
               htmlFor="settle-wallet-select"
             >
               {getWalletPrompt(mode, transaction)}
@@ -455,7 +455,7 @@ export function SettleModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold"
               role="alert"
             >
               {error}

@@ -178,17 +178,17 @@ export function UndoToast({ toast, onUndo, onDismiss }: UndoToastProps) {
     >
       {renderedToast ? (
         <div
-          className={`t-toast sticker-card overflow-hidden rounded-2xl bg-[#222226] text-[#FAF8F4] ${isOpen ? "is-open" : ""}`}
+          className={`t-toast sticker-card bg-card text-cream overflow-hidden rounded-2xl ${isOpen ? "is-open" : ""}`}
           data-testid="undo-toast"
           ref={cardRef}
         >
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
-              <p className="text-sm leading-snug font-bold text-[#FAF8F4]">
+              <p className="text-cream text-sm leading-snug font-bold">
                 {renderedToast.message}
               </p>
               {errorText ? (
-                <p className="mt-0.5 text-xs font-semibold text-[#E85D26]">
+                <p className="text-bata mt-0.5 text-xs font-semibold">
                   {errorText}
                 </p>
               ) : null}
@@ -196,7 +196,7 @@ export function UndoToast({ toast, onUndo, onDismiss }: UndoToastProps) {
 
             <div className="flex shrink-0 items-center gap-2">
               <button
-                className="sticker-btn t-btn t-focus inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+                className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold"
                 data-testid="undo-toast-btn"
                 disabled={undoing}
                 onClick={() => void handleUndoClick()}
@@ -215,7 +215,7 @@ export function UndoToast({ toast, onUndo, onDismiss }: UndoToastProps) {
 
               <button
                 aria-label="Tutup pemberitahuan"
-                className="t-btn t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-[#2E2D38] text-[#FAF8F4] hover:bg-[#3E3C4C]"
+                className="t-btn t-focus border-ink bg-raised text-cream flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 hover:bg-[#3E3C4C]"
                 data-testid="undo-toast-dismiss-btn"
                 disabled={undoing}
                 onClick={onDismiss}
@@ -226,9 +226,9 @@ export function UndoToast({ toast, onUndo, onDismiss }: UndoToastProps) {
             </div>
           </div>
 
-          <div aria-hidden="true" className="h-1 w-full bg-[#161618]">
+          <div aria-hidden="true" className="bg-canvas h-1 w-full">
             <div
-              className="t-toast-progress h-full w-full bg-[#FFD54F]"
+              className="t-toast-progress bg-kuning h-full w-full"
               key={renderedToast.id}
               style={{
                 animationDuration: `${durationMs}ms`,

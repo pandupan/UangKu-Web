@@ -183,10 +183,10 @@ function buildContinuousWindow(
 
 function getAxisLabelTone(isSelected: boolean, isActive: boolean): string {
   if (isSelected) {
-    return "font-bold text-[#FFD54F]";
+    return "font-bold text-kuning";
   }
   if (isActive) {
-    return "font-semibold text-[#D8D4E3]";
+    return "font-semibold text-soft";
   }
   return "text-[#8A8698]";
 }
@@ -277,23 +277,23 @@ function CumulativeAreaPlot({
     plotMin < 0 && plotMax > 0 && zeroYPct > 12 && zeroYPct < 88;
 
   return (
-    <div className="rounded-2xl border-2 border-[#111111] bg-[#161618] p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold text-[#C8C3D6]">
+    <div className="border-ink bg-canvas rounded-2xl border-2 p-3 sm:p-4">
+      <div className="text-soft flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#111111] bg-[#8AE8A8]" />
+            <span className="border-ink bg-mint h-2.5 w-2.5 rounded-full border" />
             Masuk
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#111111] bg-[#E85D26]" />
+            <span className="border-ink bg-bata h-2.5 w-2.5 rounded-full border" />
             Keluar
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full border border-[#111111] bg-[#FFD54F]" />
+            <span className="border-ink bg-kuning h-2.5 w-2.5 rounded-full border" />
             Keduanya
           </span>
         </div>
-        <span className="font-mono-code text-[10px] text-[#A8A4B3]">
+        <span className="text-muted text-[10px] tabular-nums">
           Saldo kumulatif periode
         </span>
       </div>
@@ -302,7 +302,7 @@ function CumulativeAreaPlot({
         {/* Y-Axis Labels */}
         <div
           aria-hidden="true"
-          className="font-mono-code flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] text-[#A8A4B3] tabular-nums sm:w-16"
+          className="text-muted flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] tabular-nums sm:w-16"
         >
           <span className="truncate">{formatCompactValueOnly(plotMax)}</span>
           <span className="truncate">{formatCompactValueOnly(midVal)}</span>
@@ -392,8 +392,8 @@ function CumulativeAreaPlot({
                     aria-hidden="true"
                     className={`block rounded-full motion-safe:transition-transform ${
                       point.hasActivity
-                        ? `border-2 border-[#111111] ${isSelected ? "h-4 w-4 ring-2 ring-[#FFD54F] ring-offset-1 ring-offset-[#161618]" : "h-3 w-3"}`
-                        : `${isSelected ? "h-2.5 w-2.5 bg-[#FAF8F4] ring-2 ring-[#FFD54F]" : "h-1.5 w-1.5 bg-[#525060]/60"}`
+                        ? `border-ink border-2 ${isSelected ? "ring-kuning ring-offset-canvas h-4 w-4 ring-2 ring-offset-1" : "h-3 w-3"}`
+                        : `${isSelected ? "bg-cream ring-kuning h-2.5 w-2.5 ring-2" : "bg-ink-soft/60 h-1.5 w-1.5"}`
                     }`}
                     style={
                       point.hasActivity
@@ -416,7 +416,7 @@ function CumulativeAreaPlot({
               const isSelected = selectedDate === point.date;
               return (
                 <span
-                  className={`font-mono-code absolute -translate-x-1/2 text-[10px] tabular-nums ${getAxisLabelTone(isSelected, point.hasActivity)}`}
+                  className={`absolute -translate-x-1/2 text-[10px] tabular-nums ${getAxisLabelTone(isSelected, point.hasActivity)}`}
                   key={point.date}
                   style={{ left: `${x}%` }}
                 >
@@ -445,7 +445,7 @@ function ExpenseOnlyBarsPlot({
 
   if (expenseDays.length === 0 || maxExpense <= 0) {
     return (
-      <div className="flex h-52 items-center justify-center rounded-2xl border-2 border-dashed border-[#46445A] bg-[#161618] p-6 text-center text-sm text-[#A8A4B3]">
+      <div className="border-ink-soft bg-canvas text-muted flex h-52 items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center text-sm">
         Belum ada pengeluaran tercatat pada bulan ini.
       </div>
     );
@@ -459,19 +459,19 @@ function ExpenseOnlyBarsPlot({
   const showValueLabels = points.length <= 10;
 
   return (
-    <div className="rounded-2xl border-2 border-[#111111] bg-[#161618] p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold text-[#C8C3D6]">
+    <div className="border-ink bg-canvas rounded-2xl border-2 p-3 sm:p-4">
+      <div className="text-soft flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm border border-[#111111] bg-[#E85D26]" />
+            <span className="border-ink bg-bata h-2.5 w-2.5 rounded-sm border" />
             Pengeluaran harian
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-0 w-4 border-t-2 border-dashed border-[#FFD54F]" />
+            <span className="border-kuning h-0 w-4 border-t-2 border-dashed" />
             Rata-rata hari aktif: {formatIDRCompact(avgExpense)}
           </span>
         </div>
-        <span className="font-mono-code text-[10px] text-[#A8A4B3]">
+        <span className="text-muted text-[10px] tabular-nums">
           Maks {formatIDRCompact(maxExpense)}
         </span>
       </div>
@@ -480,7 +480,7 @@ function ExpenseOnlyBarsPlot({
         {/* Y-Axis Labels */}
         <div
           aria-hidden="true"
-          className="font-mono-code flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] text-[#A8A4B3] tabular-nums sm:w-16"
+          className="text-muted flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] tabular-nums sm:w-16"
         >
           <span className="truncate">{formatCompactValueOnly(plotMax)}</span>
           <span className="truncate">{formatCompactValueOnly(midVal)}</span>
@@ -501,7 +501,7 @@ function ExpenseOnlyBarsPlot({
 
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute right-0 left-0 z-10 border-t-2 border-dashed border-[#FFD54F]/80"
+              className="border-kuning/80 pointer-events-none absolute right-0 left-0 z-10 border-t-2 border-dashed"
               style={{ bottom: `${avgLinePct}%` }}
             />
 
@@ -529,8 +529,8 @@ function ExpenseOnlyBarsPlot({
                   >
                     {showTopVal ? (
                       <span
-                        className={`font-mono-code mb-1 hidden text-[9px] leading-none font-bold whitespace-nowrap tabular-nums sm:block ${
-                          isSelected ? "text-[#FFD54F]" : "text-[#D8D4E3]"
+                        className={`mb-1 hidden text-[9px] leading-none font-bold whitespace-nowrap tabular-nums sm:block ${
+                          isSelected ? "text-kuning" : "text-soft"
                         }`}
                       >
                         {formatCompactValueOnly(point.expense)}
@@ -539,9 +539,9 @@ function ExpenseOnlyBarsPlot({
                     {point.expense > 0 ? (
                       <span
                         aria-hidden="true"
-                        className={`block w-full max-w-[30px] rounded-t-md border-2 border-[#111111] bg-[#E85D26] motion-safe:transition-[filter,transform] ${
+                        className={`border-ink bg-bata block w-full max-w-[30px] rounded-t-md border-2 motion-safe:transition-[filter,transform] ${
                           isSelected
-                            ? "ring-2 ring-[#FFD54F] ring-offset-1 ring-offset-[#161618] brightness-110"
+                            ? "ring-kuning ring-offset-canvas ring-2 ring-offset-1 brightness-110"
                             : "group-hover:brightness-110"
                         }`}
                         style={{ height: `${heightPct}%` }}
@@ -550,7 +550,7 @@ function ExpenseOnlyBarsPlot({
                       <span
                         aria-hidden="true"
                         className={`block h-[3px] w-full max-w-[20px] rounded-full ${
-                          isSelected ? "bg-[#FFD54F]" : "bg-[#3A384A]"
+                          isSelected ? "bg-kuning" : "bg-[#3A384A]"
                         }`}
                       />
                     )}
@@ -570,7 +570,7 @@ function ExpenseOnlyBarsPlot({
               const isSelected = selectedDate === point.date;
               return (
                 <span
-                  className={`font-mono-code min-w-0 flex-1 text-center text-[10px] tabular-nums ${
+                  className={`min-w-0 flex-1 text-center text-[10px] tabular-nums ${
                     show ? "opacity-100" : "opacity-0 sm:opacity-100"
                   } ${getAxisLabelTone(isSelected, point.expense > 0)}`}
                   key={point.date}
@@ -602,11 +602,11 @@ function CashflowLedgerTable({
   return (
     <section
       aria-label="Tabel arus kas harian"
-      className="overflow-x-auto rounded-2xl border-2 border-[#111111] bg-[#161618]"
+      className="border-ink bg-canvas overflow-x-auto rounded-2xl border-2"
     >
       <table className="w-full border-collapse text-[11px] sm:text-xs">
         <thead>
-          <tr className="border-b-2 border-[#111111] bg-[#222226] text-[#C8C3D6]">
+          <tr className="border-ink bg-card text-soft border-b-2">
             <th
               className="px-2 py-2 text-start font-bold whitespace-nowrap sm:px-3 sm:py-2.5"
               scope="col"
@@ -639,18 +639,18 @@ function CashflowLedgerTable({
               className="border-b border-white/10 last:border-b-0"
               key={row.date}
             >
-              <td className="px-2 py-2 font-semibold whitespace-nowrap text-[#FAF8F4] sm:px-3 sm:py-2.5">
+              <td className="text-cream px-2 py-2 font-semibold whitespace-nowrap sm:px-3 sm:py-2.5">
                 {formatDateID(row.date)}
               </td>
-              <td className="px-2 py-2 text-end font-semibold whitespace-nowrap text-[#8AE8A8] tabular-nums sm:px-3 sm:py-2.5">
+              <td className="text-mint px-2 py-2 text-end font-semibold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
                 {row.income > 0 ? `+${formatIDR(row.income)}` : "Rp 0"}
               </td>
-              <td className="px-2 py-2 text-end font-semibold whitespace-nowrap text-[#FF9B71] tabular-nums sm:px-3 sm:py-2.5">
+              <td className="text-coral px-2 py-2 text-end font-semibold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
                 {row.expense > 0 ? `-${formatIDR(row.expense)}` : "Rp 0"}
               </td>
               <td
                 className={`px-2 py-2 text-end font-bold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5 ${
-                  row.net >= 0 ? "text-[#FFD54F]" : "text-[#FF9B71]"
+                  row.net >= 0 ? "text-kuning" : "text-coral"
                 }`}
               >
                 {getSignedIDR(row.net)}
@@ -659,19 +659,17 @@ function CashflowLedgerTable({
           ))}
         </tbody>
         <tfoot>
-          <tr className="border-t-2 border-[#111111] bg-[#1E1C36] font-extrabold">
-            <td className="px-2 py-2 text-[#FAF8F4] sm:px-3 sm:py-2.5">
-              Total
-            </td>
-            <td className="px-2 py-2 text-end whitespace-nowrap text-[#8AE8A8] tabular-nums sm:px-3 sm:py-2.5">
+          <tr className="border-ink bg-navy border-t-2 font-extrabold">
+            <td className="text-cream px-2 py-2 sm:px-3 sm:py-2.5">Total</td>
+            <td className="text-mint px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
               +{formatIDR(totalIncome)}
             </td>
-            <td className="px-2 py-2 text-end whitespace-nowrap text-[#FF9B71] tabular-nums sm:px-3 sm:py-2.5">
+            <td className="text-coral px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
               -{formatIDR(totalExpense)}
             </td>
             <td
               className={`px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5 ${
-                netTotal >= 0 ? "text-[#FFD54F]" : "text-[#FF9B71]"
+                netTotal >= 0 ? "text-kuning" : "text-coral"
               }`}
             >
               {getSignedIDR(netTotal)}
@@ -729,7 +727,7 @@ export function DailyCashflowBarChart({
 
   if (points.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-2xl border-2 border-dashed border-[#46445A] bg-[#19182D] p-6 text-center text-sm text-[#A8A4B3]">
+      <div className="border-ink-soft text-muted flex h-48 items-center justify-center rounded-2xl border-2 border-dashed bg-[#19182D] p-6 text-center text-sm">
         Belum ada data arus kas pada bulan ini.
       </div>
     );
@@ -768,46 +766,46 @@ export function DailyCashflowBarChart({
     <div className="min-w-0 space-y-3">
       {/* Compact Metric Row */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold text-[#A8A4B3] uppercase">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#8AE8A8]" />
+        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
+          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
+            <span className="bg-mint h-2 w-2 shrink-0 rounded-full" />
             <span className="truncate">Total Masuk</span>
           </p>
-          <p className="font-display mt-0.5 truncate text-sm font-bold text-[#8AE8A8] tabular-nums">
+          <p className="font-display text-mint mt-0.5 truncate text-sm font-bold tabular-nums">
             {formatIDR(metrics.totalIncome)}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold text-[#A8A4B3] uppercase">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#E85D26]" />
+        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
+          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
+            <span className="bg-bata h-2 w-2 shrink-0 rounded-full" />
             <span className="truncate">Total Keluar</span>
           </p>
-          <p className="font-display mt-0.5 truncate text-sm font-bold text-[#FF9B71] tabular-nums">
+          <p className="font-display text-coral mt-0.5 truncate text-sm font-bold tabular-nums">
             {formatIDR(metrics.totalExpense)}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold text-[#A8A4B3] uppercase">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#FFD54F]" />
+        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
+          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
+            <span className="bg-kuning h-2 w-2 shrink-0 rounded-full" />
             <span className="truncate">Selisih</span>
           </p>
           <p
             className={`font-display mt-0.5 truncate text-sm font-bold tabular-nums ${
-              metrics.netTotal >= 0 ? "text-[#FFD54F]" : "text-[#FF9B71]"
+              metrics.netTotal >= 0 ? "text-kuning" : "text-coral"
             }`}
           >
             {getSignedIDR(metrics.netTotal)}
           </p>
         </div>
 
-        <div className="min-w-0 rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold text-[#A8A4B3] uppercase">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#A78BFA]" />
+        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
+          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
+            <span className="bg-lavender h-2 w-2 shrink-0 rounded-full" />
             <span className="truncate">Hari Aktif</span>
           </p>
-          <p className="font-display mt-0.5 truncate text-sm font-bold text-[#FAF8F4] tabular-nums">
+          <p className="font-display text-cream mt-0.5 truncate text-sm font-bold tabular-nums">
             {metrics.activeDaysCount} hari
           </p>
         </div>
@@ -817,7 +815,7 @@ export function DailyCashflowBarChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           aria-label="Pilih tampilan grafik arus kas"
-          className="inline-flex rounded-full border-2 border-[#111111] bg-[#161618] p-1"
+          className="border-ink bg-canvas inline-flex rounded-full border-2 p-1"
           role="tablist"
         >
           {CASHFLOW_TABS.map((tab, index) => {
@@ -828,8 +826,8 @@ export function DailyCashflowBarChart({
                 aria-selected={isActive}
                 className={`t-focus min-h-8 rounded-full px-3 py-1 text-xs font-extrabold whitespace-nowrap motion-safe:transition-colors ${
                   isActive
-                    ? "border border-[#111111] bg-[#FFD54F] text-[#111111]"
-                    : "border border-transparent text-[#C8C3D6] hover:text-white"
+                    ? "border-ink bg-kuning text-ink border"
+                    : "text-soft border border-transparent hover:text-white"
                 }`}
                 data-testid={`cashflow-tab-${tab.id}`}
                 id={`${baseId}-tab-${tab.id}`}
@@ -849,21 +847,21 @@ export function DailyCashflowBarChart({
           })}
         </div>
 
-        <span className="font-mono-code text-[11px] text-[#A8A4B3]">
+        <span className="text-muted text-[11px] tabular-nums">
           {points.length} hari ditampilkan
         </span>
       </div>
 
       {/* Outlier Scale Hint */}
       {activeTab === "cumulative" && metrics.hasOutlierIncome ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FFD54F]/40 bg-[#FFD54F]/10 px-3 py-2 text-[11px] text-[#F7E8B0]">
+        <div className="border-kuning/40 bg-kuning/10 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] text-[#F7E8B0]">
           <span>
             Pemasukan jauh lebih besar dari pengeluaran harian. Pilih tab{" "}
-            <strong className="text-[#FFD54F]">Pengeluaran</strong> agar grafik
+            <strong className="text-kuning">Pengeluaran</strong> agar grafik
             belanja tetap terbaca jelas.
           </span>
           <button
-            className="t-focus shrink-0 rounded-full border border-[#111111] bg-[#FFD54F] px-2.5 py-0.5 text-[10px] font-extrabold text-[#111111]"
+            className="t-focus border-ink bg-kuning text-ink shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold"
             onClick={() => setActiveTab("expense")}
             type="button"
           >
@@ -906,28 +904,28 @@ export function DailyCashflowBarChart({
       {activeTab === "table" ? null : (
         <div
           aria-live="polite"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2 text-xs"
+          className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs"
           role="status"
         >
           {resolvedSelected ? (
             <>
-              <span className="font-bold text-[#FAF8F4]">
+              <span className="text-cream font-bold">
                 {formatDateID(resolvedSelected.date)}
               </span>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                <span className="text-[#8AE8A8]">
+                <span className="text-mint">
                   Masuk{" "}
                   <strong className="font-bold">
                     {formatIDR(resolvedSelected.income)}
                   </strong>
                 </span>
-                <span className="text-[#FF9B71]">
+                <span className="text-coral">
                   Keluar{" "}
                   <strong className="font-bold">
                     {formatIDR(resolvedSelected.expense)}
                   </strong>
                 </span>
-                <span className="text-[#FFD54F]">
+                <span className="text-kuning">
                   {activeTab === "cumulative" ? "Kumulatif " : "Selisih "}
                   <strong className="font-bold">
                     {getSignedIDR(
@@ -940,7 +938,7 @@ export function DailyCashflowBarChart({
               </div>
             </>
           ) : (
-            <span className="text-[#A8A4B3]">
+            <span className="text-muted">
               Pilih tanggal pada grafik untuk melihat detail.
             </span>
           )}
@@ -961,7 +959,7 @@ export function CategorySpendingDonut({
 
   if (validItems.length === 0 || total <= 0) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-2xl border-2 border-dashed border-[#46445A] bg-[#19182D] p-6 text-center text-sm text-[#A8A4B3]">
+      <div className="border-ink-soft text-muted flex h-48 items-center justify-center rounded-2xl border-2 border-dashed bg-[#19182D] p-6 text-center text-sm">
         Belum ada pengeluaran tercatat bulan ini.
       </div>
     );
@@ -1030,14 +1028,14 @@ export function CategorySpendingDonut({
           />
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
-          <span className="max-w-full truncate text-[10px] font-bold tracking-wider text-[#A8A4B3] uppercase">
+          <span className="text-muted max-w-full truncate text-[10px] font-bold tracking-wider uppercase">
             {focusedItem ? focusedItem.name : "Total"}
           </span>
-          <span className="font-display text-sm font-bold text-[#FAF8F4] tabular-nums">
+          <span className="font-display text-cream text-sm font-bold tabular-nums">
             {formatIDRCompact(focusedItem ? focusedItem.amount : total)}
           </span>
           {focusedPct === null ? null : (
-            <span className="font-mono-code text-[10px] font-bold text-[#FFD54F] tabular-nums">
+            <span className="text-kuning text-[10px] font-bold tabular-nums">
               {focusedPct}%
             </span>
           )}
@@ -1055,8 +1053,8 @@ export function CategorySpendingDonut({
                 aria-pressed={isActive}
                 className={`t-focus flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-start text-xs motion-safe:transition-colors ${
                   isActive
-                    ? "border-[#FFD54F] bg-[#1E1C36]"
-                    : "border-[#111111] bg-[#161618] hover:bg-[#1C1C22]"
+                    ? "border-kuning bg-navy"
+                    : "border-ink bg-canvas hover:bg-[#1C1C22]"
                 }`}
                 onClick={() => setActiveKey(isActive ? null : key)}
                 onMouseEnter={() => setActiveKey(key)}
@@ -1066,21 +1064,21 @@ export function CategorySpendingDonut({
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <span
                     aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-[#111111]"
+                    className="border-ink h-3.5 w-3.5 shrink-0 rounded-full border-2"
                     style={{ backgroundColor: item.color || "#FFD54F" }}
                   />
                   <span
-                    className="truncate font-semibold text-[#FAF8F4]"
+                    className="text-cream truncate font-semibold"
                     title={item.name}
                   >
                     {item.name}
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="font-bold text-[#FAF8F4] tabular-nums">
+                  <span className="text-cream font-bold tabular-nums">
                     {formatIDR(item.amount)}
                   </span>
-                  <span className="font-mono-code rounded-full bg-[#2A2A32] px-1.5 py-0.5 text-[10px] text-[#FFD54F] tabular-nums">
+                  <span className="bg-raised text-kuning rounded-full px-1.5 py-0.5 text-[10px] tabular-nums">
                     {pct}%
                   </span>
                 </div>
@@ -1121,24 +1119,24 @@ export function CoupleComparisonBars({
 
         return (
           <div
-            className="min-w-0 rounded-2xl border-2 border-[#111111] bg-[#161618] p-4"
+            className="border-ink bg-canvas min-w-0 rounded-2xl border-2 p-4"
             key={member.userId}
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-[#111111]"
+                  className="border-ink inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2"
                   style={{ backgroundColor: accentColor }}
                 />
                 <span
-                  className="font-display truncate text-base font-bold text-[#FAF8F4]"
+                  className="font-display text-cream truncate text-base font-bold"
                   title={member.user.name}
                 >
                   {member.user.name}
                 </span>
               </div>
-              <span className="font-mono-code shrink-0 text-xs text-[#A8A4B3]">
+              <span className="text-muted shrink-0 text-xs tabular-nums">
                 {member.role === "OWNER" ? "Pembuat Ruang" : "Pasangan"}
               </span>
             </div>
@@ -1146,8 +1144,8 @@ export function CoupleComparisonBars({
             <div className="space-y-2.5 text-xs">
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-[#A8A4B3]">Total Dibayarkan</span>
-                  <span className="font-bold text-[#FAF8F4] tabular-nums">
+                  <span className="text-muted">Total Dibayarkan</span>
+                  <span className="text-cream font-bold tabular-nums">
                     {formatIDR(paid)}
                   </span>
                 </div>
@@ -1156,7 +1154,7 @@ export function CoupleComparisonBars({
                   aria-valuemax={maxVal}
                   aria-valuemin={0}
                   aria-valuenow={paid}
-                  className="h-3 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2A2A34]"
+                  className="border-ink bg-raised h-3 overflow-hidden rounded-full border-2"
                   role="progressbar"
                 >
                   <div
@@ -1171,8 +1169,8 @@ export function CoupleComparisonBars({
 
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-[#A8A4B3]">Porsi Beban Efektif</span>
-                  <span className="font-bold text-[#C4B5FD] tabular-nums">
+                  <span className="text-muted">Porsi Beban Efektif</span>
+                  <span className="text-lavender-soft font-bold tabular-nums">
                     {formatIDR(share)}
                   </span>
                 </div>
@@ -1181,11 +1179,11 @@ export function CoupleComparisonBars({
                   aria-valuemax={maxVal}
                   aria-valuemin={0}
                   aria-valuenow={share}
-                  className="h-3 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2A2A34]"
+                  className="border-ink bg-raised h-3 overflow-hidden rounded-full border-2"
                   role="progressbar"
                 >
                   <div
-                    className="h-full rounded-full bg-[#A78BFA] motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
+                    className="bg-lavender h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
                     style={{
                       width: `${share > 0 ? Math.max(6, sharePct) : 0}%`,
                     }}

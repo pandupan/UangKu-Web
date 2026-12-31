@@ -220,6 +220,7 @@ export interface DashboardCoupleSummary {
   inviteCode?: string;
   memberCount?: number;
   netDebtText?: string;
+  partnerId?: string | null;
   partnerName?: string | null;
   partnerWallets?: PartnerWalletBrief[];
   pendingConfirmationsCount: number;
@@ -241,6 +242,8 @@ export interface DashboardResponse {
   recentTransactions: TransactionItem[];
   spendingByCategory: SpendingByCategoryItem[];
   totalPersonalBalance: number;
+  /** Hutang dan piutang yang belum lunas, terbaru dulu (paling banyak 20). */
+  unsettledTransactions: TransactionItem[];
   user: UserSummary;
   wallets: WalletItem[];
 }

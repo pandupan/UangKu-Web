@@ -1,23 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Fredoka, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Fredoka, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
+import { SITE_URL } from "@/lib/site";
 import "./globals.css";
-
-const DEFAULT_SITE_URL = "https://uangku-web.uangku-pandupan.workers.dev";
-const TRAILING_SLASHES_REGEX = /\/+$/u;
-
-function resolveSiteUrl(): string {
-  const candidate = (process.env.BETTER_AUTH_URL || DEFAULT_SITE_URL)
-    .trim()
-    .replace(TRAILING_SLASHES_REGEX, "");
-  try {
-    return new URL(candidate).origin;
-  } catch {
-    return DEFAULT_SITE_URL;
-  }
-}
-
-const SITE_URL = resolveSiteUrl();
 
 const SITE_DESCRIPTION =
   "Aplikasi pencatatan keuangan pribadi dan pasangan berbahasa Indonesia lewat catatan suara, multi-dompet, hutang piutang, ruang pasangan, teman, dan laporan PDF.";
@@ -33,13 +18,6 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-jakarta",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["500", "600"],
-  variable: "--font-jetbrains",
   display: "swap",
 });
 
@@ -184,11 +162,11 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      className={`dark ${fredoka.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${fredoka.variable} ${plusJakartaSans.variable}`}
       data-theme="dark"
       lang="id"
     >
-      <body className="bg-plus-grid min-h-screen text-[#FAF8F4] antialiased selection:bg-[#FFD54F] selection:text-[#111111]">
+      <body className="bg-plus-grid text-cream selection:bg-kuning selection:text-ink min-h-screen antialiased">
         <script
           // biome-ignore lint/security/noDangerouslySetInnerHtml: Static JSON-LD structured data with "<" escaped per Next.js docs
           dangerouslySetInnerHTML={{ __html: JSON_LD_HTML }}

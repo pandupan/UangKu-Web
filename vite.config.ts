@@ -1,10 +1,16 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { staticAssetsAdapter } from "@vinext/cloudflare/cache/static-assets-adapter";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [
-    vinext(),
+    vinext({
+      // Semua halaman statis dirender saat build lalu disajikan dari Static
+      // Assets, jadi Worker tidak perlu merender HTML. Data tetap lewat /api.
+      prerender: true,
+      cache: { cdn: staticAssetsAdapter() },
+    }),
     cloudflare({
       viteEnvironment: {
         name: "rsc",

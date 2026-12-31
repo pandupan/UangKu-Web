@@ -241,9 +241,9 @@ export function WalletFormModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between border-b-[2.5px] px-5 py-4">
           <h2
             className="font-display text-xl font-bold text-white"
             id="wallet-modal-title"
@@ -252,7 +252,7 @@ export function WalletFormModal({
           </h2>
           <button
             aria-label="Tutup jendela dompet"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -265,30 +265,30 @@ export function WalletFormModal({
           onSubmit={handleSubmit}
         >
           {/* Live Wallet Sticker Preview */}
-          <div className="flex items-center gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3">
+          <div className="border-ink bg-canvas flex items-center gap-3 rounded-2xl border-2 p-3">
             <WalletIcon icon={icon} size="md" type={type} />
             <div className="min-w-0 flex-1">
-              <p className="font-display truncate text-base font-bold text-[#FAF8F4]">
+              <p className="font-display text-cream truncate text-base font-bold">
                 {name.trim() || "Nama Dompet"}
               </p>
-              <span className="font-mono-code inline-block rounded-full border border-[#111111] bg-[#2E2D38] px-2 py-0.5 text-[10px] font-bold text-[#FFD54F]">
+              <span className="border-ink bg-raised text-kuning inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums">
                 {currentTypeInfo.code}
               </span>
             </div>
-            <span className="font-display shrink-0 text-sm font-bold text-[#FAF8F4] tabular-nums">
+            <span className="font-display text-cream shrink-0 text-sm font-bold tabular-nums">
               {formatIDR(parseIntegerIDR(balanceInput))}
             </span>
           </div>
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="wallet-name"
             >
               Nama Dompet
             </label>
             <input
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] sm:text-sm"
+              className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-bold sm:text-sm"
               data-testid="wallet-name-input"
               id="wallet-name"
               onChange={(e) => setName(e.target.value)}
@@ -302,7 +302,7 @@ export function WalletFormModal({
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="wallet-type"
               >
                 Tipe Dompet
@@ -319,13 +319,13 @@ export function WalletFormModal({
 
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="wallet-balance"
               >
                 {editingWallet ? "Saldo Saat Ini (Rp)" : "Saldo Awal (Rp)"}
               </label>
               <input
-                className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums"
+                className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums"
                 data-testid="wallet-balance-input"
                 id="wallet-balance"
                 inputMode="numeric"
@@ -338,7 +338,7 @@ export function WalletFormModal({
 
           {/* Bank / E-Wallet / Sekuritas Logo Picker + Custom Upload */}
           <div>
-            <span className="mb-1.5 block text-xs font-bold text-[#FAF8F4]">
+            <span className="text-cream mb-1.5 block text-xs font-bold">
               Logo atau Foto Dompet
             </span>
             <WalletIconPicker
@@ -350,7 +350,7 @@ export function WalletFormModal({
           </div>
 
           <div>
-            <span className="mb-1.5 block text-xs font-bold text-[#FAF8F4]">
+            <span className="text-cream mb-1.5 block text-xs font-bold">
               Warna Aksen Kartu
             </span>
             <div className="flex flex-wrap gap-2">
@@ -358,7 +358,7 @@ export function WalletFormModal({
                 <button
                   aria-label={`Pilih warna ${swatch}`}
                   aria-pressed={color === swatch}
-                  className={`t-focus h-8 w-8 shrink-0 rounded-full border-2 border-[#111111] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
+                  className={`t-focus border-ink h-8 w-8 shrink-0 rounded-full border-2 transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
                     color === swatch
                       ? "scale-110 ring-2 ring-white motion-reduce:scale-100"
                       : ""
@@ -373,7 +373,7 @@ export function WalletFormModal({
           </div>
 
           {hasActiveCoupleSpace && type !== "SHARED" ? (
-            <div className="uangku-switch rounded-2xl border-2 border-[#111111] bg-[#161618] p-3">
+            <div className="uangku-switch border-ink bg-canvas rounded-2xl border-2 p-3">
               <Switch
                 checked={isSharedWithPartner}
                 description="Tampilkan saldo dompet ini di ringkasan Ruang Pasangan"
@@ -386,7 +386,7 @@ export function WalletFormModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
               role="alert"
             >
               {error}
@@ -395,7 +395,7 @@ export function WalletFormModal({
 
           <div className="flex justify-end gap-2 pt-2">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={submitting || uploadingPhoto}
               onClick={onClose}
               type="button"
@@ -403,7 +403,7 @@ export function WalletFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="wallet-submit-btn"
               disabled={submitting || uploadingPhoto}
               type="submit"
@@ -532,13 +532,13 @@ export function TransferModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between border-b-[2.5px] px-5 py-4">
           <div className="flex items-center gap-2">
             <ArrowLeftRight
               aria-hidden="true"
-              className="h-5 w-5 text-[#C4B5FD]"
+              className="text-lavender-soft h-5 w-5"
             />
             <h2
               className="font-display text-xl font-bold text-white"
@@ -549,7 +549,7 @@ export function TransferModal({
           </div>
           <button
             aria-label="Tutup jendela transfer"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -561,14 +561,14 @@ export function TransferModal({
           className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-5"
           onSubmit={handleSubmit}
         >
-          <div className="rounded-xl border-2 border-[#111111] bg-[#161618] p-3 text-xs text-[#C4B5FD]">
+          <div className="border-ink bg-canvas text-lavender-soft rounded-xl border-2 p-3 text-xs">
             Transfer memindahkan saldo antar dompet tanpa dihitung sebagai
             pemasukan maupun pengeluaran bulanan.
           </div>
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="transfer-source"
             >
               Dompet Asal
@@ -585,7 +585,7 @@ export function TransferModal({
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="transfer-target"
             >
               Dompet Tujuan
@@ -603,13 +603,13 @@ export function TransferModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="transfer-amount"
               >
                 Nominal (Rp)
               </label>
               <input
-                className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums"
+                className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums"
                 data-testid="transfer-amount-input"
                 id="transfer-amount"
                 inputMode="numeric"
@@ -623,7 +623,7 @@ export function TransferModal({
 
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="transfer-date"
               >
                 Tanggal
@@ -639,13 +639,13 @@ export function TransferModal({
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="transfer-desc"
             >
               Catatan
             </label>
             <input
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] sm:text-sm"
+              className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-semibold sm:text-sm"
               id="transfer-desc"
               onChange={(e) => setDescription(e.target.value)}
               type="text"
@@ -655,7 +655,7 @@ export function TransferModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
               role="alert"
             >
               {error}
@@ -664,7 +664,7 @@ export function TransferModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -672,7 +672,7 @@ export function TransferModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#C4B5FD] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-lavender-soft text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="transfer-submit-btn"
               disabled={submitting}
               type="submit"
@@ -796,9 +796,9 @@ export function BudgetFormModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between border-b-[2.5px] px-5 py-4">
           <h2
             className="font-display text-xl font-bold text-white"
             id="budget-modal-title"
@@ -807,7 +807,7 @@ export function BudgetFormModal({
           </h2>
           <button
             aria-label="Tutup jendela anggaran"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -821,7 +821,7 @@ export function BudgetFormModal({
         >
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="budget-category"
             >
               Kategori Pengeluaran
@@ -839,13 +839,13 @@ export function BudgetFormModal({
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="budget-limit"
             >
               Batas Bulanan (Rp, {formatMonthLabel(month)})
             </label>
             <input
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums"
+              className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums"
               data-testid="budget-limit-input"
               id="budget-limit"
               inputMode="numeric"
@@ -856,7 +856,7 @@ export function BudgetFormModal({
               value={limitInput}
             />
             {parseIntegerIDR(limitInput) > 0 ? (
-              <p className="font-mono-code mt-1 text-[11px] text-[#FFD54F]">
+              <p className="text-kuning mt-1 text-[11px] tabular-nums">
                 {formatIDR(parseIntegerIDR(limitInput))}
               </p>
             ) : null}
@@ -864,7 +864,7 @@ export function BudgetFormModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
               role="alert"
             >
               {error}
@@ -873,7 +873,7 @@ export function BudgetFormModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -881,7 +881,7 @@ export function BudgetFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="budget-submit-btn"
               disabled={submitting}
               type="submit"
@@ -969,9 +969,9 @@ export function CategoryFormModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between border-b-[2.5px] px-5 py-4">
           <h2
             className="font-display text-xl font-bold text-white"
             id="category-modal-title"
@@ -980,7 +980,7 @@ export function CategoryFormModal({
           </h2>
           <button
             aria-label="Tutup jendela kategori"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -996,9 +996,7 @@ export function CategoryFormModal({
             <button
               aria-pressed={kind === "EXPENSE"}
               className={`sticker-btn t-btn t-focus min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
-                kind === "EXPENSE"
-                  ? "bg-[#E85D26] text-[#111111]"
-                  : "bg-[#161618] text-[#FAF8F4]"
+                kind === "EXPENSE" ? "bg-bata text-ink" : "bg-canvas text-cream"
               }`}
               onClick={() => setKind("EXPENSE")}
               type="button"
@@ -1008,9 +1006,7 @@ export function CategoryFormModal({
             <button
               aria-pressed={kind === "INCOME"}
               className={`sticker-btn t-btn t-focus min-h-10 flex-1 rounded-full py-2 text-xs font-extrabold ${
-                kind === "INCOME"
-                  ? "bg-[#8AE8A8] text-[#111111]"
-                  : "bg-[#161618] text-[#FAF8F4]"
+                kind === "INCOME" ? "bg-mint text-ink" : "bg-canvas text-cream"
               }`}
               onClick={() => setKind("INCOME")}
               type="button"
@@ -1021,13 +1017,13 @@ export function CategoryFormModal({
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="category-name"
             >
               Nama Kategori
             </label>
             <input
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] sm:text-sm"
+              className="border-ink bg-cream text-ink w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-bold sm:text-sm"
               data-testid="category-name-input"
               id="category-name"
               onChange={(e) => setName(e.target.value)}
@@ -1039,7 +1035,7 @@ export function CategoryFormModal({
           </div>
 
           <div>
-            <span className="mb-1.5 block text-xs font-bold text-[#FAF8F4]">
+            <span className="text-cream mb-1.5 block text-xs font-bold">
               Warna Kategori
             </span>
             <div className="flex gap-2">
@@ -1047,7 +1043,7 @@ export function CategoryFormModal({
                 <button
                   aria-label={`Pilih warna ${swatch}`}
                   aria-pressed={color === swatch}
-                  className={`t-focus h-8 w-8 shrink-0 rounded-full border-2 border-[#111111] transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
+                  className={`t-focus border-ink h-8 w-8 shrink-0 rounded-full border-2 transition-[transform,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
                     color === swatch
                       ? "scale-110 ring-2 ring-white motion-reduce:scale-100"
                       : ""
@@ -1063,7 +1059,7 @@ export function CategoryFormModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
               role="alert"
             >
               {error}
@@ -1072,7 +1068,7 @@ export function CategoryFormModal({
 
           <div className="flex justify-end gap-2">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -1080,7 +1076,7 @@ export function CategoryFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="category-submit-btn"
               disabled={submitting}
               type="submit"

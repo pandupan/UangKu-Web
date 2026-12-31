@@ -69,9 +69,9 @@ function ColorSwatchPicker({
           <button
             aria-label={`${ariaLabelPrefix} ${swatch.label}`}
             aria-pressed={isSelected}
-            className={`t-btn t-focus flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-[#111111] ${
+            className={`t-btn t-focus border-ink flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 ${
               isSelected
-                ? "ring-2 ring-[#FAF8F4] ring-offset-2 ring-offset-[#161618]"
+                ? "ring-cream ring-offset-canvas ring-2 ring-offset-2"
                 : "opacity-85 hover:opacity-100"
             }`}
             key={swatch.hex}
@@ -82,7 +82,7 @@ function ColorSwatchPicker({
             {isSelected ? (
               <Check
                 aria-hidden="true"
-                className="h-4 w-4 text-[#111111]"
+                className="text-ink h-4 w-4"
                 strokeWidth={3}
               />
             ) : null}
@@ -116,22 +116,22 @@ export function VoiceWalletDraftCard({
 
   return (
     <div
-      className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
+      className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4"
       data-testid={`voice-wallet-draft-card-${index}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <WalletIcon icon={draft.icon} size="md" type={draft.type} />
-          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+          <span className="border-ink bg-raised text-kuning rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
             Dompet #{index + 1}
           </span>
-          <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+          <span className="border-ink bg-mint text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold">
             Dompet Baru
           </span>
         </div>
         <button
           aria-label={`Hapus dompet baru ${index + 1}`}
-          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-bata text-ink flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full"
           data-testid={`voice-wallet-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
@@ -143,13 +143,13 @@ export function VoiceWalletDraftCard({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`wallet-draft-name-${draft.tempId}`}
           >
             Nama Dompet
           </label>
           <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-semibold focus:ring-2 focus:outline-none sm:text-sm"
             data-testid={`voice-wallet-draft-name-${index}`}
             id={`wallet-draft-name-${draft.tempId}`}
             maxLength={60}
@@ -162,7 +162,7 @@ export function VoiceWalletDraftCard({
 
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`wallet-draft-type-${draft.tempId}`}
           >
             Tipe
@@ -178,13 +178,13 @@ export function VoiceWalletDraftCard({
 
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`wallet-draft-balance-${draft.tempId}`}
           >
             Saldo Awal (Rp)
           </label>
           <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums focus:ring-2 focus:outline-none sm:text-sm"
             data-testid={`voice-wallet-draft-balance-${index}`}
             id={`wallet-draft-balance-${draft.tempId}`}
             inputMode="numeric"
@@ -198,7 +198,7 @@ export function VoiceWalletDraftCard({
         </div>
 
         <div className="sm:col-span-2">
-          <span className="mb-1.5 block text-xs font-bold text-[#D0CCDC]">
+          <span className="text-soft mb-1.5 block text-xs font-bold">
             Warna Stiker
           </span>
           <ColorSwatchPicker
@@ -210,7 +210,7 @@ export function VoiceWalletDraftCard({
       </div>
 
       {draft.reasoning ? (
-        <p className="rounded-xl border border-white/15 bg-[#1E1C36] px-3 py-2 text-[11px] leading-relaxed text-[#D8D3E8]">
+        <p className="bg-navy text-soft rounded-xl border border-white/15 px-3 py-2 text-[11px] leading-relaxed">
           {draft.reasoning}
         </p>
       ) : null}
@@ -233,26 +233,26 @@ export function VoiceCategoryDraftCard({
 }: VoiceCategoryDraftCardProps) {
   return (
     <div
-      className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
+      className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4"
       data-testid={`voice-category-draft-card-${index}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
             aria-hidden="true"
-            className="h-7 w-7 shrink-0 rounded-full border-2 border-[#111111] shadow-[2px_2px_0_#111111]"
+            className="border-ink h-7 w-7 shrink-0 rounded-full border-2 shadow-[2px_2px_0_#111111]"
             style={{ backgroundColor: draft.color }}
           />
-          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+          <span className="border-ink bg-raised text-kuning rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
             Kategori #{index + 1}
           </span>
-          <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#C4B5FD] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+          <span className="border-ink bg-lavender-soft text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold">
             Kategori Baru
           </span>
         </div>
         <button
           aria-label={`Hapus kategori baru ${index + 1}`}
-          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-bata text-ink flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full"
           data-testid={`voice-category-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
@@ -264,13 +264,13 @@ export function VoiceCategoryDraftCard({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`category-draft-name-${draft.tempId}`}
           >
             Nama Kategori
           </label>
           <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-semibold focus:ring-2 focus:outline-none sm:text-sm"
             data-testid={`voice-category-draft-name-${index}`}
             id={`category-draft-name-${draft.tempId}`}
             maxLength={50}
@@ -282,16 +282,14 @@ export function VoiceCategoryDraftCard({
         </div>
 
         <div>
-          <span className="mb-1 block text-xs font-bold text-[#D0CCDC]">
-            Jenis
-          </span>
+          <span className="text-soft mb-1 block text-xs font-bold">Jenis</span>
           <div className="flex gap-2">
             <button
               aria-pressed={draft.kind === "EXPENSE"}
               className={`sticker-btn t-btn t-focus min-h-[44px] flex-1 cursor-pointer rounded-full px-3 py-2 text-xs font-extrabold ${
                 draft.kind === "EXPENSE"
-                  ? "bg-[#E85D26] text-[#111111]"
-                  : "bg-[#2C294A] text-[#FAF8F4]"
+                  ? "bg-bata text-ink"
+                  : "text-cream bg-[#2C294A]"
               }`}
               data-testid={`voice-category-draft-kind-expense-${index}`}
               onClick={() => onChange({ ...draft, kind: "EXPENSE" })}
@@ -303,8 +301,8 @@ export function VoiceCategoryDraftCard({
               aria-pressed={draft.kind === "INCOME"}
               className={`sticker-btn t-btn t-focus min-h-[44px] flex-1 cursor-pointer rounded-full px-3 py-2 text-xs font-extrabold ${
                 draft.kind === "INCOME"
-                  ? "bg-[#8AE8A8] text-[#111111]"
-                  : "bg-[#2C294A] text-[#FAF8F4]"
+                  ? "bg-mint text-ink"
+                  : "text-cream bg-[#2C294A]"
               }`}
               data-testid={`voice-category-draft-kind-income-${index}`}
               onClick={() => onChange({ ...draft, kind: "INCOME" })}
@@ -316,7 +314,7 @@ export function VoiceCategoryDraftCard({
         </div>
 
         <div className="sm:col-span-2">
-          <span className="mb-1.5 block text-xs font-bold text-[#D0CCDC]">
+          <span className="text-soft mb-1.5 block text-xs font-bold">
             Warna Stiker
           </span>
           <ColorSwatchPicker
@@ -328,7 +326,7 @@ export function VoiceCategoryDraftCard({
       </div>
 
       {draft.reasoning ? (
-        <p className="rounded-xl border border-white/15 bg-[#1E1C36] px-3 py-2 text-[11px] leading-relaxed text-[#D8D3E8]">
+        <p className="bg-navy text-soft rounded-xl border border-white/15 px-3 py-2 text-[11px] leading-relaxed">
           {draft.reasoning}
         </p>
       ) : null}
@@ -344,27 +342,27 @@ function getSettlementDraftBadge(action: VoiceSettlementDraftItem["action"]): {
     case "MARK_PAID":
       return {
         label: "Pelunasan Hutang",
-        className: "bg-[#8AE8A8] text-[#111111]",
+        className: "bg-mint text-ink",
       };
     case "CONFIRM":
       return {
         label: "Konfirmasi Terima",
-        className: "bg-[#8AE8A8] text-[#111111]",
+        className: "bg-mint text-ink",
       };
     case "SETTLE_EXTERNAL":
       return {
         label: "Tandai Lunas",
-        className: "bg-[#8AE8A8] text-[#111111]",
+        className: "bg-mint text-ink",
       };
     case "WAIT_DEBTOR":
       return {
         label: "Menunggu Pengirim",
-        className: "bg-[#FFD54F] text-[#111111]",
+        className: "bg-kuning text-ink",
       };
     default:
       return {
         label: "Belum Cocok",
-        className: "bg-[#FFD54F] text-[#111111]",
+        className: "bg-kuning text-ink",
       };
   }
 }
@@ -409,16 +407,16 @@ export function VoiceSettlementDraftCard({
 
   return (
     <div
-      className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
+      className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4"
       data-testid={`voice-settlement-draft-card-${index}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+          <span className="border-ink bg-raised text-kuning rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
             Pelunasan #{index + 1}
           </span>
           <span
-            className={`inline-flex items-center gap-1 rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
+            className={`border-ink inline-flex items-center gap-1 rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold ${badge.className}`}
           >
             {draft.action === "CONFIRM" ? (
               <ShieldCheck
@@ -436,7 +434,7 @@ export function VoiceSettlementDraftCard({
         </div>
         <button
           aria-label={`Hapus pelunasan ${index + 1}`}
-          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-bata text-ink flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full"
           data-testid={`voice-settlement-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
@@ -445,19 +443,19 @@ export function VoiceSettlementDraftCard({
         </button>
       </div>
 
-      <div className="rounded-xl border-2 border-[#111111] bg-[#222226] p-3 text-xs">
+      <div className="border-ink bg-card rounded-xl border-2 p-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate font-extrabold text-[#FAF8F4]">
+            <p className="text-cream truncate font-extrabold">
               {draft.matchedDescription ?? `Pelunasan ke ${counterpartyLabel}`}
             </p>
-            <p className="mt-0.5 text-[#C8C3D6]">
+            <p className="text-soft mt-0.5">
               {draft.direction === "RECEIVE_REPAYMENT" ? "Dari" : "Kepada"}{" "}
-              <strong className="text-[#FAF8F4]">{counterpartyLabel}</strong>
+              <strong className="text-cream">{counterpartyLabel}</strong>
             </p>
           </div>
           {draft.amount > 0 ? (
-            <span className="font-display shrink-0 text-lg font-bold text-[#8AE8A8] tabular-nums">
+            <span className="font-display text-mint shrink-0 text-lg font-bold tabular-nums">
               {formatIDR(draft.amount)}
             </span>
           ) : null}
@@ -467,7 +465,7 @@ export function VoiceSettlementDraftCard({
       {isActionable ? (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`settlement-draft-wallet-${draft.tempId}`}
           >
             {draft.action === "CONFIRM"
@@ -496,8 +494,8 @@ export function VoiceSettlementDraftCard({
         <p
           className={`rounded-xl border px-3 py-2 text-[11px] leading-relaxed font-semibold ${
             isActionable
-              ? "border-[#111111] bg-[#1E1C36] text-[#8AE8A8]"
-              : "border-[#111111] bg-[#FFD54F] text-[#111111]"
+              ? "border-ink bg-navy text-mint"
+              : "border-ink bg-kuning text-ink"
           }`}
         >
           {draft.reasoning}

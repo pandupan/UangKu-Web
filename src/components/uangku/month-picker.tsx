@@ -15,11 +15,11 @@ export function MonthPicker({
   const isAll = month === "ALL";
 
   return (
-    <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#222226] px-2 py-1 shadow-[3px_3px_0_#111111]">
+    <div className="border-ink bg-card inline-flex items-center gap-1.5 rounded-full border-2 px-2 py-1 shadow-[3px_3px_0_#111111]">
       {!isAll && (
         <button
           aria-label="Bulan sebelumnya"
-          className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#111111] bg-white text-[#111111] transition hover:bg-[#FFD54F]"
+          className="border-ink text-ink hover:bg-kuning flex h-7 w-7 items-center justify-center rounded-full border-2 bg-white transition"
           data-testid="month-prev-btn"
           onClick={() => onChange(shiftMonthKey(month, -1))}
           type="button"
@@ -29,17 +29,17 @@ export function MonthPicker({
       )}
 
       <span
-        className="font-display inline-flex items-center gap-1.5 px-2 text-sm font-bold text-[#FAF8F4]"
+        className="font-display text-cream inline-flex items-center gap-1.5 px-2 text-sm font-bold"
         data-testid="month-picker-label"
       >
-        <Calendar className="h-3.5 w-3.5 text-[#FFD54F]" />
+        <Calendar className="text-kuning h-3.5 w-3.5" />
         {isAll ? "Semua Bulan" : formatMonthLabel(month)}
       </span>
 
       {!isAll && (
         <button
           aria-label="Bulan berikutnya"
-          className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#111111] bg-white text-[#111111] transition hover:bg-[#FFD54F]"
+          className="border-ink text-ink hover:bg-kuning flex h-7 w-7 items-center justify-center rounded-full border-2 bg-white transition"
           data-testid="month-next-btn"
           onClick={() => onChange(shiftMonthKey(month, 1))}
           type="button"
@@ -50,10 +50,8 @@ export function MonthPicker({
 
       {allowAll ? (
         <button
-          className={`rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-extrabold ${
-            isAll
-              ? "bg-[#FFD54F] text-[#111111]"
-              : "bg-[#161618] text-[#D0CCDC] hover:bg-[#2F2F38]"
+          className={`border-ink rounded-full border-2 px-2.5 py-0.5 text-[11px] font-extrabold ${
+            isAll ? "bg-kuning text-ink" : "bg-canvas text-soft hover:bg-raised"
           }`}
           data-testid="month-toggle-all-btn"
           onClick={() => {

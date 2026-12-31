@@ -34,6 +34,8 @@ import {
   materializeDueRecurringTransactions,
 } from "@/lib/recurring";
 
+const MAX_UNSETTLED_ON_DASHBOARD = 20;
+
 type ActiveSpaceItem = NonNullable<
   Awaited<ReturnType<typeof getUserActiveCoupleSpace>>
 >;
@@ -155,6 +157,7 @@ async function buildCoupleQuickSummary(
       spaceName: activeSpace.name,
       inviteCode: activeSpace.inviteCode,
       memberCount: activeSpace.members.length,
+      partnerId: partnerMember?.userId ?? null,
       partnerName: partnerMember?.user.name ?? null,
       partnerWallets,
       totalSharedBalance: summary.totalSharedBalance,
@@ -437,16 +440,8 @@ export async function GET(request: Request): Promise<Response> {
             type: { in: ["DEBT", "RECEIVABLE"] },
             debtStatus: { in: ["UNPAID", "PENDING_CONFIRMATION"] },
           },
-          select: {
-            userId: true,
-            type: true,
-            amount: true,
-            debtStatus: true,
-            splitMode: true,
-            payerShareAmount: true,
-            partnerShareAmount: true,
-            counterpartyUserId: true,
-          },
+          select: TRANSACTION_LIST_SELECT,
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         }),
         prisma.transaction.findMany({
           where: personalTxScope,
@@ -545,6 +540,9 @@ export async function GET(request: Request): Promise<Response> {
         recentTransactions: recentTransactions.map((tx) =>
           serializeTransaction(tx)
         ),
+        unsettledTransactions: unsettledDebts
+          .slice(0, MAX_UNSETTLED_ON_DASHBOARD)
+          .map((tx) => serializeTransaction(tx)),
         spendingByCategory,
         dailyTrend,
         couple: coupleSummary,

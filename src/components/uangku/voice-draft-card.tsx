@@ -153,8 +153,8 @@ function DraftCoupleControls({
     draft.partnerShareAmount ?? defaultSplit.partnerShareAmount;
 
   return (
-    <div className="space-y-3 rounded-xl border-2 border-[#111111] bg-[#1E1C36] p-3 text-xs">
-      <div className="flex items-center gap-1.5 font-bold text-[#FFD54F]">
+    <div className="border-ink bg-navy space-y-3 rounded-xl border-2 p-3 text-xs">
+      <div className="text-kuning flex items-center gap-1.5 font-bold">
         <Users aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span>Mode Ruang Pasangan ({partnerLabel})</span>
       </div>
@@ -172,13 +172,13 @@ function DraftCoupleControls({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
               <label
-                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                className="text-soft mb-1 block text-[11px] font-bold"
                 htmlFor={`draft-each-payer-${draft.tempId}`}
               >
                 Porsi Kamu (Rp)
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                 data-testid={`voice-draft-payer-share-${index}`}
                 id={`draft-each-payer-${draft.tempId}`}
                 inputMode="numeric"
@@ -197,13 +197,13 @@ function DraftCoupleControls({
 
             <div>
               <label
-                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                className="text-soft mb-1 block text-[11px] font-bold"
                 htmlFor={`draft-each-partner-${draft.tempId}`}
               >
                 Porsi {partnerLabel} (Rp)
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                 data-testid={`voice-draft-partner-share-${index}`}
                 id={`draft-each-partner-${draft.tempId}`}
                 inputMode="numeric"
@@ -226,7 +226,7 @@ function DraftCoupleControls({
           {partnerWalletOptions.length > 0 ? (
             <div>
               <label
-                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                className="text-soft mb-1 block text-[11px] font-bold"
                 htmlFor={`draft-partner-wallet-${draft.tempId}`}
               >
                 Dompet {partnerLabel}
@@ -244,7 +244,7 @@ function DraftCoupleControls({
             </div>
           ) : null}
 
-          <p className="rounded-xl border border-white/15 bg-[#161618] px-3 py-2 text-[11px] leading-relaxed text-[#8AE8A8]">
+          <p className="bg-canvas text-mint rounded-xl border border-white/15 px-3 py-2 text-[11px] leading-relaxed">
             Saldo dompet kamu dan pasangan langsung berkurang sesuai porsi
             masing-masing, tanpa hutang.
           </p>
@@ -258,8 +258,8 @@ function DraftCoupleControls({
               aria-pressed={draft.splitMode === "EQUAL"}
               className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "EQUAL"
-                  ? "bg-[#FFD54F] text-[#111111]"
-                  : "bg-[#2C294A] text-[#FAF8F4]"
+                  ? "bg-kuning text-ink"
+                  : "text-cream bg-[#2C294A]"
               }`}
               onClick={() => handleTalangiSplitStyle("EQUAL")}
               type="button"
@@ -270,8 +270,8 @@ function DraftCoupleControls({
               aria-pressed={draft.splitMode === "CUSTOM"}
               className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-1.5 text-xs font-bold ${
                 draft.splitMode === "CUSTOM"
-                  ? "bg-[#FFD54F] text-[#111111]"
-                  : "bg-[#2C294A] text-[#FAF8F4]"
+                  ? "bg-kuning text-ink"
+                  : "text-cream bg-[#2C294A]"
               }`}
               onClick={() => handleTalangiSplitStyle("CUSTOM")}
               type="button"
@@ -284,13 +284,13 @@ function DraftCoupleControls({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label
-                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  className="text-soft mb-1 block text-[11px] font-bold"
                   htmlFor={`draft-talangi-payer-${draft.tempId}`}
                 >
                   Porsi Kamu (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                   id={`draft-talangi-payer-${draft.tempId}`}
                   inputMode="numeric"
                   onChange={(e) =>
@@ -305,13 +305,13 @@ function DraftCoupleControls({
               </div>
               <div>
                 <label
-                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  className="text-soft mb-1 block text-[11px] font-bold"
                   htmlFor={`draft-talangi-partner-${draft.tempId}`}
                 >
                   Porsi {partnerLabel} (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                   id={`draft-talangi-partner-${draft.tempId}`}
                   inputMode="numeric"
                   onChange={(e) =>
@@ -326,13 +326,13 @@ function DraftCoupleControls({
               </div>
             </div>
           ) : (
-            <p className="rounded-xl border border-white/15 bg-[#161618] px-3 py-2 text-[11px] text-[#D0CCDC]">
+            <p className="bg-canvas text-soft rounded-xl border border-white/15 px-3 py-2 text-[11px]">
               Porsi kamu:{" "}
-              <strong className="text-[#8AE8A8] tabular-nums">
+              <strong className="text-mint tabular-nums">
                 {formatIDR(payerPreview)}
               </strong>{" "}
               · Piutang ke {partnerLabel}:{" "}
-              <strong className="text-[#FFD54F] tabular-nums">
+              <strong className="text-kuning tabular-nums">
                 {formatIDR(partnerPreview)}
               </strong>
             </p>
@@ -359,13 +359,13 @@ function DraftFriendLinkField({
   return (
     <div className="space-y-2">
       <label
-        className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+        className="text-soft mb-1 block text-xs font-bold"
         htmlFor={`draft-party-${draft.tempId}`}
       >
         Kontak / Pihak
       </label>
       <input
-        className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+        className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-bold focus:ring-2 focus:outline-none sm:text-sm"
         id={`draft-party-${draft.tempId}`}
         onChange={(e) =>
           onChange({
@@ -383,7 +383,7 @@ function DraftFriendLinkField({
       />
       {draft.counterpartyUserId ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#111111] bg-[#8AE8A8] px-3 py-2 text-xs font-bold text-[#111111]"
+          className="border-ink bg-mint text-ink flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs font-bold"
           data-testid={`voice-draft-friend-linked-${index}`}
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -396,7 +396,7 @@ function DraftFriendLinkField({
             </span>
           </span>
           <button
-            className="t-btn t-focus shrink-0 cursor-pointer rounded-full border-2 border-[#111111] bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#111111] hover:bg-[#FFD54F]"
+            className="t-btn t-focus border-ink text-ink hover:bg-kuning shrink-0 cursor-pointer rounded-full border-2 bg-white px-2.5 py-0.5 text-[11px] font-extrabold"
             data-testid={`voice-draft-friend-unlink-${index}`}
             onClick={() =>
               onChange({
@@ -414,7 +414,7 @@ function DraftFriendLinkField({
       ) : null}
       {!draft.counterpartyUserId && candidates.length > 0 ? (
         <div
-          className="space-y-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-2.5 text-xs font-bold text-[#111111]"
+          className="border-ink bg-kuning text-ink space-y-2 rounded-xl border-2 px-3 py-2.5 text-xs font-bold"
           data-testid={`voice-draft-friend-candidates-${index}`}
         >
           <p className="leading-snug">
@@ -425,7 +425,7 @@ function DraftFriendLinkField({
           <div className="flex flex-wrap gap-1.5">
             {candidates.map((cand) => (
               <button
-                className="t-btn t-focus cursor-pointer rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-[11px] font-extrabold text-[#111111] hover:bg-[#8AE8A8]"
+                className="t-btn t-focus border-ink text-ink hover:bg-mint cursor-pointer rounded-full border-2 bg-white px-3 py-1 text-[11px] font-extrabold"
                 data-testid={`voice-draft-friend-candidate-${index}-${cand.id}`}
                 key={cand.id}
                 onClick={() =>
@@ -444,7 +444,7 @@ function DraftFriendLinkField({
               </button>
             ))}
             <button
-              className="t-btn t-focus cursor-pointer rounded-full border-2 border-[#111111] bg-[#161618] px-3 py-1 text-[11px] font-bold text-[#FAF8F4] hover:bg-[#2E2D38]"
+              className="t-btn t-focus border-ink bg-canvas text-cream hover:bg-raised cursor-pointer rounded-full border-2 px-3 py-1 text-[11px] font-bold"
               onClick={() =>
                 onChange({
                   ...draft,
@@ -493,7 +493,7 @@ function DraftConditionalFields({
       {draft.type === "DEBT" ? null : (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-wallet-${draft.tempId}`}
           >
             {draft.type === "TRANSFER" ? "Dompet Asal" : "Dompet"}
@@ -512,7 +512,7 @@ function DraftConditionalFields({
       {draft.type === "TRANSFER" ? (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-target-${draft.tempId}`}
           >
             Dompet Tujuan
@@ -531,7 +531,7 @@ function DraftConditionalFields({
       {draft.type === "EXPENSE" || draft.type === "INCOME" ? (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-cat-${draft.tempId}`}
           >
             Kategori
@@ -597,7 +597,7 @@ function DraftPendingBadges({
     <>
       {showWalletBadge ? (
         <span
-          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          className="border-ink bg-mint text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold"
           data-testid={`voice-draft-new-wallet-badge-${index}`}
         >
           Dompet baru: {matchedPendingWallet.name.trim() || "Dompet Baru"}
@@ -605,7 +605,7 @@ function DraftPendingBadges({
       ) : null}
       {showTargetBadge ? (
         <span
-          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          className="border-ink bg-mint text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold"
           data-testid={`voice-draft-new-target-wallet-badge-${index}`}
         >
           Tujuan baru: {matchedPendingTargetWallet.name.trim() || "Dompet Baru"}
@@ -613,7 +613,7 @@ function DraftPendingBadges({
       ) : null}
       {showCategoryBadge ? (
         <span
-          className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#C4B5FD] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]"
+          className="border-ink bg-lavender-soft text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold"
           data-testid={`voice-draft-new-category-badge-${index}`}
         >
           Kategori baru: {matchedPendingCategory.name.trim() || "Kategori Baru"}
@@ -905,17 +905,17 @@ export function VoiceDraftCard({
 
   return (
     <div
-      className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4"
+      className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4"
       data-testid={`voice-draft-card-${index}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-code rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]">
+          <span className="border-ink bg-raised text-kuning rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
             Catatan #{index + 1}
           </span>
           <TransactionTypeBadge isPatungan={isPatungan} type={draft.type} />
           {isEachPays ? (
-            <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#8AE8A8] px-2.5 py-0.5 text-[11px] font-bold text-[#111111]">
+            <span className="border-ink bg-mint text-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold">
               Bayar Masing-Masing
             </span>
           ) : null}
@@ -929,7 +929,7 @@ export function VoiceDraftCard({
         </div>
         <button
           aria-label={`Hapus catatan ${index + 1}`}
-          className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-bata text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
           data-testid={`voice-draft-remove-${index}`}
           onClick={() => onRemove(draft.tempId)}
           type="button"
@@ -941,7 +941,7 @@ export function VoiceDraftCard({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-type-${draft.tempId}`}
           >
             Jenis
@@ -957,13 +957,13 @@ export function VoiceDraftCard({
 
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-amount-${draft.tempId}`}
           >
             Nominal (Rp)
           </label>
           <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums focus:ring-2 focus:outline-none sm:text-sm"
             data-testid={`voice-draft-amount-${index}`}
             id={`draft-amount-${draft.tempId}`}
             inputMode="numeric"
@@ -976,13 +976,13 @@ export function VoiceDraftCard({
 
         <div className="sm:col-span-2">
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-desc-${draft.tempId}`}
           >
             Deskripsi
           </label>
           <input
-            className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+            className="border-ink bg-cream text-ink focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-semibold focus:ring-2 focus:outline-none sm:text-sm"
             data-testid={`voice-draft-description-${index}`}
             id={`draft-desc-${draft.tempId}`}
             onChange={(e) =>
@@ -1010,7 +1010,7 @@ export function VoiceDraftCard({
 
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#D0CCDC]"
+            className="text-soft mb-1 block text-xs font-bold"
             htmlFor={`draft-date-${draft.tempId}`}
           >
             Tanggal

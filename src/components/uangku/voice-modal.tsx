@@ -385,14 +385,12 @@ function VoiceRecordPanel({
   recording: boolean;
 }) {
   return (
-    <div className="sticker-card-sm flex flex-col items-center justify-between gap-4 rounded-2xl bg-[#1E1C36] p-4 sm:flex-row sm:px-5">
+    <div className="sticker-card-sm bg-navy flex flex-col items-center justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:px-5">
       <div className="flex items-center gap-3.5">
         <button
           aria-label={recording ? "Berhenti merekam" : "Rekam suara"}
-          className={`sticker-btn t-btn t-focus inline-flex min-h-12 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold text-[#111111] ${
-            recording
-              ? "bg-[#E85D26] motion-safe:animate-pulse"
-              : "bg-[#FFD54F]"
+          className={`sticker-btn t-btn t-focus text-ink inline-flex min-h-12 items-center gap-2.5 rounded-full px-5 py-2.5 text-sm font-extrabold ${
+            recording ? "bg-bata motion-safe:animate-pulse" : "bg-kuning"
           }`}
           data-testid="voice-record-btn"
           disabled={isProcessing}
@@ -412,16 +410,16 @@ function VoiceRecordPanel({
 
         {recording ? (
           <div className="flex items-center gap-2.5">
-            <span className="font-mono-code rounded-full border-2 border-[#111111] bg-[#E85D26] px-2.5 py-1 text-xs font-extrabold text-[#111111] tabular-nums">
+            <span className="border-ink bg-bata text-ink rounded-full border-2 px-2.5 py-1 text-xs font-extrabold tabular-nums">
               {formatTimer(recordSeconds)}
             </span>
             <div
               aria-hidden="true"
-              className="flex h-8 items-center gap-1 rounded-full border-2 border-[#111111] bg-[#161618] px-3"
+              className="border-ink bg-canvas flex h-8 items-center gap-1 rounded-full border-2 px-3"
             >
               {WAVE_BARS.map((delayMs) => (
                 <span
-                  className="voice-wave-bar h-4 w-1 rounded-full bg-[#FFD54F]"
+                  className="voice-wave-bar bg-kuning h-4 w-1 rounded-full"
                   key={delayMs}
                   style={{ animationDelay: `${delayMs}ms` }}
                 />
@@ -429,7 +427,7 @@ function VoiceRecordPanel({
             </div>
           </div>
         ) : (
-          <p className="text-xs font-medium text-[#D8D3E8]">
+          <p className="text-soft text-xs font-medium">
             Bisa catat transaksi, tambah dompet, atau buat kategori baru
             sekaligus.
           </p>
@@ -635,19 +633,19 @@ function VoiceOutOfContextBanner({
 }) {
   return (
     <div
-      className="sticker-card-sm space-y-3 rounded-2xl bg-[#FFD54F] p-4 text-[#111111]"
+      className="sticker-card-sm bg-kuning text-ink space-y-3 rounded-2xl p-4"
       data-testid="voice-out-of-context-banner"
       role="status"
     >
       <div className="flex items-start gap-2.5">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FAF8F4] text-[#111111]">
+        <div className="border-ink bg-cream text-ink mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2">
           <Compass aria-hidden="true" className="h-4 w-4 shrink-0" />
         </div>
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-display text-sm font-bold text-[#111111]">
+          <p className="font-display text-ink text-sm font-bold">
             Khusus catatan keuangan
           </p>
-          <p className="text-xs leading-relaxed font-semibold text-[#111111]">
+          <p className="text-ink text-xs leading-relaxed font-semibold">
             {summaryText ||
               "Maaf, Catat Suara UangKU khusus untuk mencatat transaksi, dompet, atau kategori keuangan."}
           </p>
@@ -655,13 +653,13 @@ function VoiceOutOfContextBanner({
       </div>
 
       <div className="space-y-1.5">
-        <span className="block text-[11px] font-extrabold text-[#111111]">
+        <span className="text-ink block text-[11px] font-extrabold">
           Coba salah satu contoh ini:
         </span>
         <div className="flex flex-wrap gap-1.5">
           {OUT_OF_CONTEXT_EXAMPLES.map((sample, idx) => (
             <button
-              className="t-btn t-focus min-h-9 rounded-full border-2 border-[#111111] bg-[#FAF8F4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] hover:bg-white"
+              className="t-btn t-focus border-ink bg-cream text-ink min-h-9 rounded-full border-2 px-3 py-1.5 text-left text-xs font-bold hover:bg-white"
               data-testid={`voice-out-of-context-chip-${idx}`}
               disabled={disabled}
               key={sample}
@@ -732,29 +730,29 @@ function VoiceApprovalSection({
     <div className="space-y-4" data-testid="voice-approval-section">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
+          <h3 className="font-display text-cream text-lg font-bold">
             Cek Draf Catatan
           </h3>
           {summaryText ? (
-            <p className="text-xs text-[#C8C3D6]">{summaryText}</p>
+            <p className="text-soft text-xs">{summaryText}</p>
           ) : null}
         </div>
         {totalDraftCount > 0 ? (
-          <span className="shrink-0 rounded-full border-2 border-[#111111] bg-[#FFD54F] px-3 py-0.5 text-xs font-extrabold whitespace-nowrap text-[#111111]">
+          <span className="border-ink bg-kuning text-ink shrink-0 rounded-full border-2 px-3 py-0.5 text-xs font-extrabold whitespace-nowrap">
             {totalDraftCount} draf siap dicek
           </span>
         ) : null}
       </div>
 
       {totalDraftCount === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
-          <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#FFD54F]">
+        <div className="border-ink-soft bg-canvas rounded-2xl border-2 border-dashed px-5 py-7 text-center">
+          <div className="border-ink bg-raised text-kuning mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2">
             <Mic aria-hidden="true" className="h-5 w-5" />
           </div>
-          <p className="font-display text-base font-bold text-[#FAF8F4]">
+          <p className="font-display text-cream text-base font-bold">
             Belum ada draf catatan
           </p>
-          <p className="mx-auto mt-1 max-w-md text-xs text-[#A8A4B3]">
+          <p className="text-muted mx-auto mt-1 max-w-md text-xs">
             Rekam suara atau ketik transaksi, dompet baru, atau kategori baru di
             atas, lalu tekan Buat Draf Catatan. Kamu masih bisa mengubah semua
             rincian sebelum disimpan.
@@ -768,10 +766,10 @@ function VoiceApprovalSection({
               data-testid="voice-wallet-drafts-section"
             >
               <div className="flex items-center gap-2">
-                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                <h4 className="font-display text-cream text-sm font-bold">
                   Dompet Baru
                 </h4>
-                <span className="rounded-full border border-[#111111] bg-[#8AE8A8] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                <span className="border-ink bg-mint text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
                   {walletDrafts.length}
                 </span>
               </div>
@@ -795,10 +793,10 @@ function VoiceApprovalSection({
               data-testid="voice-category-drafts-section"
             >
               <div className="flex items-center gap-2">
-                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                <h4 className="font-display text-cream text-sm font-bold">
                   Kategori Baru
                 </h4>
-                <span className="rounded-full border border-[#111111] bg-[#C4B5FD] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                <span className="border-ink bg-lavender-soft text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
                   {categoryDrafts.length}
                 </span>
               </div>
@@ -822,10 +820,10 @@ function VoiceApprovalSection({
               data-testid="voice-settlement-drafts-section"
             >
               <div className="flex items-center gap-2">
-                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                <h4 className="font-display text-cream text-sm font-bold">
                   Pelunasan Hutang / Piutang
                 </h4>
-                <span className="rounded-full border border-[#111111] bg-[#8AE8A8] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                <span className="border-ink bg-mint text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
                   {settlementDrafts.length}
                 </span>
               </div>
@@ -850,10 +848,10 @@ function VoiceApprovalSection({
               data-testid="voice-transaction-drafts-section"
             >
               <div className="flex items-center gap-2">
-                <h4 className="font-display text-sm font-bold text-[#FAF8F4]">
+                <h4 className="font-display text-cream text-sm font-bold">
                   Transaksi
                 </h4>
-                <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                <span className="border-ink bg-kuning text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
                   {drafts.length}
                 </span>
               </div>
@@ -1263,25 +1261,25 @@ export function VoiceModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
         {/* Header */}
-        <div className="bg-plum-dots flex items-start justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-start justify-between gap-3 border-b-[2.5px] px-5 py-4">
           <div>
             <h2
-              className="font-display text-xl font-bold text-[#FAF8F4] sm:text-2xl"
+              className="font-display text-cream text-xl font-bold sm:text-2xl"
               id="voice-modal-title"
             >
               Catat Pakai Suara
             </h2>
-            <p className="mt-0.5 text-xs text-[#E2DCF0] sm:text-sm">
+            <p className="text-soft mt-0.5 text-xs sm:text-sm">
               Ucapkan transaksi kamu secara santai, lalu cek hasilnya sebelum
               disimpan.
             </p>
           </div>
           <button
             aria-label="Tutup jendela Catat Pakai Suara"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             data-testid="voice-close-btn"
             onClick={onClose}
             type="button"
@@ -1302,10 +1300,10 @@ export function VoiceModal({
           {/* Friendly Animated Progress Pill */}
           {isProcessing ? (
             <div
-              className="sticker-card-sm space-y-2 rounded-2xl bg-[#161618] px-4 py-3.5"
+              className="sticker-card-sm bg-canvas space-y-2 rounded-2xl px-4 py-3.5"
               data-testid="voice-progress-pill"
             >
-              <div className="flex items-center gap-2.5 text-sm font-bold text-[#FFD54F]">
+              <div className="text-kuning flex items-center gap-2.5 text-sm font-bold">
                 <Spinner size={15} />
                 <span>
                   {phase === "transcribing"
@@ -1313,9 +1311,9 @@ export function VoiceModal({
                     : "Menyiapkan draf catatan..."}
                 </span>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
+              <div className="border-ink bg-raised h-2.5 overflow-hidden rounded-full border-2">
                 <div
-                  className={`h-full w-full origin-left rounded-full bg-[#FFD54F] transition-transform duration-500 ease-out motion-reduce:transition-none ${
+                  className={`bg-kuning h-full w-full origin-left rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none ${
                     phase === "transcribing" ? "scale-x-50" : "scale-x-[0.833]"
                   }`}
                 />
@@ -1324,16 +1322,16 @@ export function VoiceModal({
           ) : null}
 
           {/* Plain-Text Input Box */}
-          <div className="sticker-card-sm rounded-2xl bg-[#FAF8F4] p-4 text-[#111111]">
+          <div className="sticker-card-sm bg-cream text-ink rounded-2xl p-4">
             <label
-              className="font-display mb-2 block text-sm font-bold text-[#111111]"
+              className="font-display text-ink mb-2 block text-sm font-bold"
               htmlFor="voice-transcript-textarea"
             >
               Catatan suara (bisa diedit atau ketik langsung)
             </label>
 
             <textarea
-              className="w-full resize-none rounded-xl border-2 border-[#111111] bg-white p-3 text-base font-semibold text-[#111111] placeholder:text-[#6B6778] focus:ring-2 focus:ring-[#E85D26] focus:outline-none sm:text-sm"
+              className="border-ink text-ink focus:ring-bata w-full resize-none rounded-xl border-2 bg-white p-3 text-base font-semibold placeholder:text-[#6B6778] focus:ring-2 focus:outline-none sm:text-sm"
               data-testid="voice-transcript-input"
               id="voice-transcript-textarea"
               onChange={(e) => {
@@ -1350,7 +1348,7 @@ export function VoiceModal({
             />
 
             {micNotice ? (
-              <p className="mt-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3 py-2 text-xs font-bold text-[#111111]">
+              <p className="border-ink bg-kuning text-ink mt-2 rounded-xl border-2 px-3 py-2 text-xs font-bold">
                 {micNotice}
               </p>
             ) : null}
@@ -1362,7 +1360,7 @@ export function VoiceModal({
               <div className="flex flex-wrap gap-1.5">
                 {EXAMPLE_PROMPTS.map((sample, idx) => (
                   <button
-                    className="t-btn t-focus rounded-full border-2 border-[#111111] bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold text-[#111111] hover:bg-[#FFD54F]"
+                    className="t-btn t-focus border-ink text-ink hover:bg-kuning rounded-full border-2 bg-[#EFECE4] px-3 py-1.5 text-left text-xs font-bold"
                     data-testid={`voice-example-chip-${idx}`}
                     key={sample}
                     onClick={() => {
@@ -1378,12 +1376,12 @@ export function VoiceModal({
             </div>
 
             <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5">
-              <p className="text-[11px] font-medium text-[#524E5E]">
+              <p className="text-ink-soft text-[11px] font-medium">
                 Rekaman suara hanya dipakai untuk menulis catatan ini dan tidak
                 disimpan.
               </p>
               <button
-                className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-xs font-extrabold text-white"
+                className="sticker-btn t-btn t-focus bg-ink inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold text-white"
                 data-testid="voice-categorize-btn"
                 disabled={isProcessing || !transcript.trim()}
                 onClick={() => void runCategorize(transcript)}
@@ -1394,7 +1392,7 @@ export function VoiceModal({
                 ) : (
                   <NotebookPen
                     aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 text-[#FFD54F]"
+                    className="text-kuning h-3.5 w-3.5 shrink-0"
                   />
                 )}
                 <span>Buat Draf Catatan</span>
@@ -1404,7 +1402,7 @@ export function VoiceModal({
 
           {globalError ? (
             <div
-              className="flex items-start gap-2 rounded-2xl border-2 border-[#111111] bg-[#E85D26] p-3 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink flex items-start gap-2 rounded-2xl border-2 p-3 text-xs font-bold"
               data-testid="voice-error-banner"
               role="alert"
             >
@@ -1480,14 +1478,14 @@ export function VoiceModal({
         </div>
 
         {/* Sticky Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] border-[#111111] bg-[#161618] px-5 py-3.5">
-          <p className="text-xs font-semibold text-[#FFD54F]">
+        <div className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] px-5 py-3.5">
+          <p className="text-kuning text-xs font-semibold">
             Saldo dan daftar dompet belum berubah sebelum kamu tekan Simpan
             Semua.
           </p>
           <div className="flex items-center gap-2.5">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={saving}
               onClick={onClose}
               type="button"
@@ -1495,7 +1493,7 @@ export function VoiceModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 items-center gap-2 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="voice-save-all-btn"
               disabled={saving || totalDraftCount === 0 || isProcessing}
               onClick={() => void handleSaveAllDrafts()}

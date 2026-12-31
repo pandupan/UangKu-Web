@@ -258,11 +258,11 @@ export function QrCodeCard({
       data-testid={cardTestId}
     >
       <div className={`w-full space-y-1 ${headerClassName ?? ""}`}>
-        <h2 className="font-display text-xl font-bold break-words text-[#FAF8F4]">
+        <h2 className="font-display text-cream text-xl font-bold break-words">
           {title}
         </h2>
         {subtitle ? (
-          <p className="mx-auto max-w-xs text-xs leading-relaxed text-[#C8C3D6]">
+          <p className="text-soft mx-auto max-w-xs text-xs leading-relaxed">
             {subtitle}
           </p>
         ) : null}
@@ -295,12 +295,12 @@ export function QrCodeCard({
       {/* Copyable Monospace Code Pill with Copy -> Check Cross-fade */}
       <button
         aria-label={copied ? `Kode ${code} disalin` : `Salin kode ${code}`}
-        className="sticker-btn t-btn mt-4 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#FFD54F] px-4 py-1.5 text-[#111111]"
+        className="sticker-btn t-btn bg-kuning text-ink mt-4 inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-1.5"
         data-testid={codeTestId}
         onClick={() => void handleCopyCode()}
         type="button"
       >
-        <span className="font-mono-code text-sm font-extrabold tracking-widest uppercase">
+        <span className="text-sm font-extrabold tracking-widest uppercase tabular-nums">
           {code}
         </span>
         <span className="relative flex h-4 w-4 items-center justify-center">
@@ -314,7 +314,7 @@ export function QrCodeCard({
           />
           <Check
             aria-hidden="true"
-            className={`absolute h-4 w-4 text-[#111111] transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity ${
+            className={`text-ink absolute h-4 w-4 transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity ${
               copied
                 ? "blur-0 scale-100 opacity-100"
                 : "scale-[0.25] opacity-0 blur-[4px] motion-reduce:scale-100 motion-reduce:blur-none"
@@ -329,7 +329,7 @@ export function QrCodeCard({
       {/* Action Buttons */}
       <div className="mt-4 flex w-full flex-wrap items-center justify-center gap-2.5">
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn text-ink inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold"
           data-testid={
             testIdPrefix ? `${testIdPrefix}-qr-download-btn` : "qr-download-btn"
           }
@@ -346,7 +346,7 @@ export function QrCodeCard({
         </button>
 
         <button
-          className="sticker-btn t-btn inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#8AE8A8] px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn bg-mint text-ink inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold"
           data-testid={
             testIdPrefix ? `${testIdPrefix}-qr-share-btn` : "qr-share-btn"
           }
@@ -362,7 +362,7 @@ export function QrCodeCard({
       {feedback ? (
         <p
           aria-live="polite"
-          className="mt-3 text-xs font-bold text-[#8AE8A8]"
+          className="text-mint mt-3 text-xs font-bold"
           role="status"
         >
           {feedback}
@@ -371,7 +371,7 @@ export function QrCodeCard({
 
       {error ? (
         <p
-          className="mt-3 rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3 py-1.5 text-xs font-bold text-[#111111]"
+          className="border-ink bg-bata text-ink mt-3 rounded-xl border-2 px-3 py-1.5 text-xs font-bold"
           role="alert"
         >
           {error}
@@ -662,11 +662,11 @@ export function QrScannerModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4 text-white">
+        <div className="bg-plum-dots border-ink flex items-center justify-between gap-3 border-b-[2.5px] px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <span className="sticker-card-sm flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFD54F] text-[#111111]">
+            <span className="sticker-card-sm bg-kuning text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
               <Camera aria-hidden="true" className="h-4 w-4" />
             </span>
             <h2
@@ -678,7 +678,7 @@ export function QrScannerModal({
           </div>
           <button
             aria-label="Tutup pemindai QR"
-            className="sticker-btn t-btn t-btn--icon flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-btn--icon text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white"
             data-testid="qr-scanner-close-btn"
             onClick={() => {
               stopCamera();
@@ -692,7 +692,7 @@ export function QrScannerModal({
 
         <div className="space-y-4 overflow-y-auto overscroll-contain p-5">
           {/* Live Camera Viewfinder */}
-          <div className="relative aspect-square w-full overflow-hidden rounded-2xl border-[2.5px] border-[#111111] bg-[#161618]">
+          <div className="border-ink bg-canvas relative aspect-square w-full overflow-hidden rounded-2xl border-[2.5px]">
             <video
               aria-label="Pratinjau kamera pemindai QR"
               className={`h-full w-full object-cover transition-opacity duration-200 ${cameraStatus === "active" ? "opacity-100" : "opacity-0"}`}
@@ -706,14 +706,14 @@ export function QrScannerModal({
             {cameraStatus === "active" ? (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-10 rounded-2xl border-2 border-[#FFD54F]/90 shadow-[inset_0_0_0_2px_rgba(17,17,17,0.5)]"
+                className="border-kuning/90 pointer-events-none absolute inset-10 rounded-2xl border-2 shadow-[inset_0_0_0_2px_rgba(17,17,17,0.5)]"
               />
             ) : null}
 
             {cameraStatus === "starting" ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-5 text-center">
                 <Spinner size={24} />
-                <p className="text-xs font-bold text-[#FAF8F4]">
+                <p className="text-cream text-xs font-bold">
                   Menyalakan kamera...
                 </p>
               </div>
@@ -721,14 +721,14 @@ export function QrScannerModal({
 
             {cameraStatus === "error" ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#E85D26] text-[#111111]">
+                <span className="border-ink bg-bata text-ink flex h-12 w-12 items-center justify-center rounded-2xl border-2">
                   <Camera aria-hidden="true" className="h-5 w-5" />
                 </span>
-                <p className="text-xs leading-relaxed font-semibold text-[#E2DFEB]">
+                <p className="text-soft text-xs leading-relaxed font-semibold">
                   {cameraError}
                 </p>
                 <button
-                  className="sticker-btn t-btn inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-1.5 text-xs font-extrabold text-[#111111]"
+                  className="sticker-btn t-btn bg-kuning text-ink inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-extrabold"
                   data-testid="qr-scanner-retry-btn"
                   onClick={() => void startCamera()}
                   type="button"
@@ -740,14 +740,14 @@ export function QrScannerModal({
             ) : null}
           </div>
 
-          <p className="text-center text-xs text-[#C8C3D6]">
+          <p className="text-soft text-center text-xs">
             Arahkan kamera ke kode QR teman atau undangan pasangan. Semua proses
             pemindaian berjalan langsung di perangkat kamu.
           </p>
 
           {/* Local Photo Upload Fallback */}
-          <div className="rounded-2xl border-2 border-dashed border-[#5E596E] bg-[#161618] p-4 text-center">
-            <label className="sticker-btn t-btn inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-extrabold text-[#111111]">
+          <div className="border-ink-soft bg-canvas rounded-2xl border-2 border-dashed p-4 text-center">
+            <label className="sticker-btn t-btn text-ink inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-extrabold">
               {decodingFile ? (
                 <Spinner size={13} />
               ) : (
@@ -765,14 +765,14 @@ export function QrScannerModal({
                 type="file"
               />
             </label>
-            <p className="mt-2 text-[11px] text-[#A8A4B3]">
+            <p className="text-muted mt-2 text-[11px]">
               Cocok jika memakai laptop atau sudah punya tangkapan layar QR.
             </p>
           </div>
 
           {uploadError ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold"
               role="alert"
             >
               {uploadError}

@@ -110,12 +110,12 @@ function getOptionRowClasses(
     return "opacity-45";
   }
   if (isSelected) {
-    return "border-2 border-[#111111] bg-[#FFD54F] font-extrabold text-[#111111] shadow-[2px_2px_0_#111111]";
+    return "border-2 border-ink bg-kuning font-extrabold text-ink shadow-[2px_2px_0_#111111]";
   }
   if (isHighlighted) {
-    return "border-2 border-[#3E3E4B] bg-[#2D2D36] font-bold text-[#FAF8F4]";
+    return "border-2 border-[#3E3E4B] bg-[#2D2D36] font-bold text-cream";
   }
-  return "border-2 border-transparent font-semibold text-[#FAF8F4] hover:bg-[#2A2A32]";
+  return "border-2 border-transparent font-semibold text-cream hover:bg-raised";
 }
 
 function findNextEnabledIndex(
@@ -164,7 +164,7 @@ function OptionLeadingVisual({
     return (
       <span
         aria-hidden="true"
-        className="h-3 w-3 shrink-0 rounded-full border-[1.5px] border-[#111111]"
+        className="border-ink h-3 w-3 shrink-0 rounded-full border-[1.5px]"
         style={{ backgroundColor: colorDot }}
       />
     );
@@ -227,9 +227,7 @@ function StickerSelectOptionRow({
           {option.subtitle ? (
             <span
               className={`block truncate text-xs tabular-nums ${
-                isSelected
-                  ? "font-bold text-[#111111]/80"
-                  : "font-medium text-[#A8A4B3]"
+                isSelected ? "text-ink/80 font-bold" : "text-muted font-medium"
               }`}
             >
               {option.subtitle}
@@ -243,8 +241,8 @@ function StickerSelectOptionRow({
           <span
             className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${
               isSelected
-                ? "border-[#111111] bg-[#111111] text-[#FFD54F]"
-                : "border-[#111111] bg-[#2F2F3A] text-[#FAF8F4]"
+                ? "border-ink bg-ink text-kuning"
+                : "border-ink text-cream bg-[#2F2F3A]"
             }`}
           >
             {option.badge}
@@ -253,7 +251,7 @@ function StickerSelectOptionRow({
         {isSelected ? (
           <Check
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-[#111111]"
+            className="text-ink h-4 w-4 shrink-0"
             strokeWidth={3}
           />
         ) : null}
@@ -271,14 +269,14 @@ function StickerSelectTriggerValue({
 }) {
   if (!selectedOption) {
     return (
-      <span className="truncate font-semibold text-[#5B5868]">
+      <span className="text-ink-soft truncate font-semibold">
         {placeholder}
       </span>
     );
   }
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-      <span className="truncate font-bold text-[#111111]">
+      <span className="text-ink truncate font-bold">
         {selectedOption.label}
       </span>
       {selectedOption.subtitle ? (
@@ -308,18 +306,18 @@ function StickerSelectSearchBar({
   query: string;
 }) {
   return (
-    <div className="border-b-2 border-[#111111] bg-[#161618] p-2">
+    <div className="border-ink bg-canvas border-b-2 p-2">
       <div className="relative flex items-center">
         <Search
           aria-hidden="true"
-          className="pointer-events-none absolute left-3 h-4 w-4 text-[#A8A4B3]"
+          className="text-muted pointer-events-none absolute left-3 h-4 w-4"
         />
         <input
           aria-activedescendant={activeDescendantId}
           aria-autocomplete="list"
           aria-controls={listboxId}
           aria-label="Cari pilihan"
-          className="t-focus w-full rounded-xl border-2 border-[#34343F] bg-[#222226] py-1.5 pr-8 pl-9 text-base font-semibold text-[#FAF8F4] placeholder:text-[#A8A4B3] sm:text-sm"
+          className="t-focus border-raised bg-card text-cream placeholder:text-muted w-full rounded-xl border-2 py-1.5 pr-8 pl-9 text-base font-semibold sm:text-sm"
           onChange={(e) => onQueryChange(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder="Cari pilihan..."
@@ -330,7 +328,7 @@ function StickerSelectSearchBar({
         {query ? (
           <button
             aria-label="Hapus pencarian"
-            className="t-focus absolute right-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#A8A4B3] transition-[background-color,color] duration-150 ease-out hover:bg-[#34343F] hover:text-white"
+            className="t-focus text-muted hover:bg-raised absolute right-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-[background-color,color] duration-150 ease-out hover:text-white"
             onClick={onClear}
             type="button"
           >
@@ -617,7 +615,7 @@ export function StickerSelect({
     mounted && menuGeometry && typeof document !== "undefined"
       ? createPortal(
           <div
-            className={`t-dropdown ${dropdownStateClass} fixed z-[90] overflow-hidden rounded-2xl border-[2.5px] border-[#111111] bg-[#1D1D22] shadow-[0_8px_0_#111111]`}
+            className={`t-dropdown ${dropdownStateClass} border-ink fixed z-[90] overflow-hidden rounded-2xl border-[2.5px] bg-[#1D1D22] shadow-[0_8px_0_#111111]`}
             data-origin={dropdownOrigin}
             ref={menuRef}
             style={{
@@ -658,7 +656,7 @@ export function StickerSelect({
               tabIndex={showSearch ? -1 : 0}
             >
               {filteredOptions.length === 0 ? (
-                <p className="px-3 py-4 text-center text-xs font-semibold text-[#A8A4B3]">
+                <p className="text-muted px-3 py-4 text-center text-xs font-semibold">
                   {emptyText}
                 </p>
               ) : (
@@ -679,7 +677,8 @@ export function StickerSelect({
               )}
             </div>
           </div>,
-          document.body
+          // Di dalam <dialog>, menu harus ikut di dalamnya supaya tidak tertutup.
+          wrapperRef.current?.closest("dialog") ?? document.body
         )
       : null;
 
@@ -687,7 +686,7 @@ export function StickerSelect({
     <div className={`relative ${className}`} ref={wrapperRef}>
       {label ? (
         <label
-          className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+          className="text-cream mb-1 block text-xs font-bold"
           htmlFor={triggerId}
         >
           {label}
@@ -698,7 +697,7 @@ export function StickerSelect({
         aria-controls={listboxId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
-        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
+        className={`t-focus border-ink bg-cream text-ink flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] px-3.5 py-2 text-left text-base font-bold shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
           disabled ? "opacity-55" : "hover:bg-white"
         }`}
         data-testid={triggerTestId}
@@ -722,13 +721,13 @@ export function StickerSelect({
 
         <span className="flex shrink-0 items-center gap-1.5">
           {selectedOption?.badge ? (
-            <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+            <span className="border-ink bg-kuning text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
               {selectedOption.badge}
             </span>
           ) : null}
           <ChevronDown
             aria-hidden="true"
-            className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-200 ease-out motion-reduce:transition-none ${
+            className={`text-ink h-4 w-4 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
               isOpen ? "rotate-180" : "rotate-0"
             }`}
           />

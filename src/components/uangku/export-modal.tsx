@@ -412,21 +412,21 @@ export function ExportModal({
       title: "PDF Laporan",
       desc: "Ringkasan rapi dengan grafik dan tabel.",
       icon: FileText,
-      activeBg: "bg-[#FFD54F] text-[#111111]",
+      activeBg: "bg-kuning text-ink",
     },
     {
       id: "csv",
       title: "CSV Excel",
       desc: "Siap dibuka di Excel atau Google Sheets.",
       icon: FileSpreadsheet,
-      activeBg: "bg-[#8AE8A8] text-[#111111]",
+      activeBg: "bg-mint text-ink",
     },
     {
       id: "json",
       title: "JSON Backup",
       desc: "Arsip lengkap beserta ringkasan arus kas.",
       icon: FileJson,
-      activeBg: "bg-[#C4B5FD] text-[#111111]",
+      activeBg: "bg-lavender-soft text-ink",
     },
   ];
 
@@ -447,14 +447,14 @@ export function ExportModal({
         type="button"
       />
       <div
-        className={`t-modal ${stateClass} sticker-card-lg relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#222226] text-[#FAF8F4]`}
+        className={`t-modal ${stateClass} sticker-card-lg bg-card text-cream relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl`}
       >
         {/* Header */}
-        <div className="bg-plum-dots flex items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between gap-3 border-b-[2.5px] px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
+              className="border-ink bg-kuning text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 shadow-[2px_2px_0_#111111]"
             >
               <Download className="h-4 w-4 shrink-0" strokeWidth={2.5} />
             </span>
@@ -473,7 +473,7 @@ export function ExportModal({
 
           <button
             aria-label="Tutup modal laporan dan ekspor"
-            className="sticker-btn t-btn t-btn--icon t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-btn--icon t-focus text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white"
             disabled={downloading}
             onClick={onClose}
             ref={closeBtnRef}
@@ -490,7 +490,7 @@ export function ExportModal({
         >
           {/* Format File */}
           <fieldset className="space-y-2.5">
-            <legend className="text-xs font-bold text-[#FAF8F4]">
+            <legend className="text-cream text-xs font-bold">
               Pilih Format
             </legend>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -503,7 +503,7 @@ export function ExportModal({
                     className={`sticker-btn t-btn t-focus flex flex-col items-start gap-2 rounded-2xl p-3.5 text-left ${
                       active
                         ? item.activeBg
-                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                        : "bg-canvas text-cream hover:bg-raised"
                     }`}
                     data-testid={`export-format-${item.id}`}
                     key={item.id}
@@ -520,9 +520,7 @@ export function ExportModal({
                       </span>
                       <span
                         className={`mt-0.5 block text-[11px] leading-snug ${
-                          active
-                            ? "font-semibold text-[#111111]/80"
-                            : "text-[#A8A4B3]"
+                          active ? "text-ink/80 font-semibold" : "text-muted"
                         }`}
                       >
                         {item.desc}
@@ -536,7 +534,7 @@ export function ExportModal({
 
           {/* Cakupan Data */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-bold text-[#FAF8F4]">
+            <legend className="text-cream text-xs font-bold">
               Cakupan Data
             </legend>
             <div className="grid grid-cols-3 gap-2">
@@ -547,8 +545,8 @@ export function ExportModal({
                     aria-pressed={active}
                     className={`sticker-btn t-btn t-focus min-h-[42px] rounded-2xl px-3 py-2 text-xs font-extrabold ${
                       active
-                        ? "bg-[#FFD54F] text-[#111111]"
-                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                        ? "bg-kuning text-ink"
+                        : "bg-canvas text-cream hover:bg-raised"
                     }`}
                     data-testid={`export-datascope-${item.id}`}
                     disabled={item.disabled}
@@ -568,7 +566,7 @@ export function ExportModal({
             <p className="text-[11px] leading-snug text-[#B9B4C7]">
               {DATA_SCOPE_HELP[dataScope]}
               {resolvedHasCouple ? null : (
-                <span className="ml-1 text-[#FFD54F]">
+                <span className="text-kuning ml-1">
                   Pasangan belum terhubung.
                 </span>
               )}
@@ -577,7 +575,7 @@ export function ExportModal({
 
           {/* Rentang Waktu */}
           <fieldset className="space-y-2.5">
-            <legend className="text-xs font-bold text-[#FAF8F4]">
+            <legend className="text-cream text-xs font-bold">
               Rentang Waktu
             </legend>
             <div className="grid grid-cols-3 gap-2">
@@ -594,8 +592,8 @@ export function ExportModal({
                     aria-pressed={active}
                     className={`sticker-btn t-btn t-focus min-h-[42px] rounded-2xl px-3 py-2 text-xs font-extrabold ${
                       active
-                        ? "bg-[#8AE8A8] text-[#111111]"
-                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                        ? "bg-mint text-ink"
+                        : "bg-canvas text-cream hover:bg-raised"
                     }`}
                     data-testid={`export-scope-${item.id}`}
                     key={item.id}
@@ -659,7 +657,7 @@ export function ExportModal({
             ) : null}
 
             {scope === "all" ? (
-              <p className="rounded-2xl border-2 border-[#111111] bg-[#161618] px-3.5 py-2.5 text-xs font-medium text-[#D0CCDC]">
+              <p className="border-ink bg-canvas text-soft rounded-2xl border-2 px-3.5 py-2.5 text-xs font-medium">
                 Mengambil seluruh riwayat transaksi sesuai cakupan data yang
                 kamu pilih.
               </p>
@@ -669,7 +667,7 @@ export function ExportModal({
           {/* Error alert */}
           {error ? (
             <div
-              className="rounded-2xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-extrabold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-2xl border-2 px-3.5 py-2.5 text-xs font-extrabold"
               role="alert"
             >
               {error}
@@ -679,10 +677,10 @@ export function ExportModal({
           {/* Polite live status region */}
           <div aria-live="polite" role="status">
             {successMessage ? (
-              <div className="flex items-center gap-3 rounded-2xl border-2 border-[#111111] bg-[#8AE8A8] px-3.5 py-2.5 text-xs font-extrabold text-[#111111]">
+              <div className="border-ink bg-mint text-ink flex items-center gap-3 rounded-2xl border-2 px-3.5 py-2.5 text-xs font-extrabold">
                 <span
                   aria-hidden="true"
-                  className="t-success-check flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#111111] bg-white leading-none text-[#111111]"
+                  className="t-success-check border-ink text-ink flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 bg-white leading-none"
                   data-state="in"
                 >
                   <svg
@@ -710,7 +708,7 @@ export function ExportModal({
           {/* Footer actions */}
           <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-white/10 pt-3">
             <button
-              className="sticker-btn t-btn t-focus min-h-[44px] rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-[44px] rounded-full px-4 py-2 text-xs font-bold"
               disabled={downloading}
               onClick={onClose}
               type="button"
@@ -719,7 +717,7 @@ export function ExportModal({
             </button>
 
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#FFD54F] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="export-download-btn"
               disabled={downloading}
               type="submit"

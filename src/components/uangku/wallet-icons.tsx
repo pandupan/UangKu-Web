@@ -1123,7 +1123,7 @@ export function WalletIcon({
       /* biome-ignore lint/performance/noImgElement: User-uploaded wallet photo served from /api/files */
       <img
         alt=""
-        className={`shrink-0 border-2 border-[#111111] bg-[#161618] object-cover outline-1 -outline-offset-1 outline-white/10 ${metric.box} ${metric.radius} ${className}`}
+        className={`border-ink bg-canvas shrink-0 border-2 object-cover outline-1 -outline-offset-1 outline-white/10 ${metric.box} ${metric.radius} ${className}`}
         height={metric.px}
         src={encodePath(key)}
         width={metric.px}
@@ -1279,13 +1279,13 @@ export function WalletIconPicker({
       {/* Group sliding tabs (transitions-dev t-tabs) */}
       <div
         aria-label="Kelompok ikon dompet"
-        className="t-tabs w-full justify-between border-2 border-[#111111] p-1"
+        className="t-tabs border-ink w-full justify-between border-2 p-1"
         ref={tabBarRef}
         role="tablist"
       >
         <span
           aria-hidden="true"
-          className="t-tabs-pill border-2 border-[#111111] shadow-[2px_2px_0_#111111]"
+          className="t-tabs-pill border-ink border-2 shadow-[2px_2px_0_#111111]"
           ref={pillRef}
         />
         {WALLET_ICON_GROUPS.map((group, idx) => {
@@ -1313,7 +1313,7 @@ export function WalletIconPicker({
 
       {/* Preset icon grid */}
       <div
-        className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#111111] bg-[#161618] p-2 sm:grid-cols-4"
+        className="border-ink bg-canvas grid max-h-56 grid-cols-3 gap-2 overflow-y-auto overscroll-contain rounded-2xl border-2 p-2 sm:grid-cols-4"
         role="tabpanel"
       >
         {groupPresets.map((preset) => {
@@ -1325,8 +1325,8 @@ export function WalletIconPicker({
               aria-pressed={isSelected}
               className={`t-btn t-focus relative flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 text-center transition ${
                 isSelected
-                  ? "border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
-                  : "border-[#2D2D36] bg-[#222226] text-[#FAF8F4] hover:border-[#FFD54F]/60 hover:bg-[#2A2A32]"
+                  ? "border-ink bg-kuning text-ink shadow-[2px_2px_0_#111111]"
+                  : "bg-card text-cream hover:border-kuning/60 hover:bg-raised border-[#2D2D36]"
               }`}
               data-testid={`wallet-icon-option-${preset.id}`}
               key={preset.id}
@@ -1336,7 +1336,7 @@ export function WalletIconPicker({
               {isSelected ? (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full border border-[#111111] bg-[#111111] text-[#FFD54F]"
+                  className="border-ink bg-ink text-kuning absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full border"
                 >
                   <Check className="h-2.5 w-2.5" strokeWidth={3} />
                 </span>
@@ -1353,16 +1353,16 @@ export function WalletIconPicker({
       {/* Custom photo upload strip */}
       {onUploadPhoto ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#111111] bg-[#161618] p-2.5">
+          <div className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 p-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <WalletIcon icon={value} size="sm" />
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-[#FAF8F4]">
+                <p className="text-cream truncate text-xs font-bold">
                   {isCustomPhoto
                     ? "Foto kustom aktif"
                     : "Pakai logo atau foto sendiri"}
                 </p>
-                <p className="text-[11px] text-[#A8A4B3]">
+                <p className="text-muted text-[11px]">
                   JPG, PNG, atau WebP (maks. 5 MB)
                 </p>
               </div>
@@ -1372,7 +1372,7 @@ export function WalletIconPicker({
               {isCustomPhoto ? (
                 <button
                   aria-label="Kembali ke ikon bawaan"
-                  className="sticker-btn t-focus inline-flex items-center gap-1 rounded-full bg-[#2E2D38] px-2.5 py-1.5 text-[11px] font-bold text-[#FAF8F4]"
+                  className="sticker-btn t-focus bg-raised text-cream inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold"
                   onClick={() => onChange("wallet")}
                   type="button"
                 >
@@ -1382,7 +1382,7 @@ export function WalletIconPicker({
               ) : null}
 
               <label
-                className={`sticker-btn t-focus inline-flex items-center gap-1.5 rounded-full bg-[#FAF8F4] px-3 py-1.5 text-xs font-extrabold text-[#111111] ${
+                className={`sticker-btn t-focus bg-cream text-ink inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold ${
                   uploading ? "pointer-events-none opacity-60" : ""
                 }`}
               >
@@ -1402,7 +1402,7 @@ export function WalletIconPicker({
 
           {uploadError ? (
             <p
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3 py-1.5 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3 py-1.5 text-xs font-bold"
               role="alert"
             >
               {uploadError}

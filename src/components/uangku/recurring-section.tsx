@@ -36,9 +36,9 @@ const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
 };
 
 const FREQUENCY_BADGE_CLASS: Record<RecurringFrequency, string> = {
-  DAILY: "bg-[#8AE8A8] text-[#111111]",
-  WEEKLY: "bg-[#C4B5FD] text-[#111111]",
-  MONTHLY: "bg-[#FFD54F] text-[#111111]",
+  DAILY: "bg-mint text-ink",
+  WEEKLY: "bg-lavender-soft text-ink",
+  MONTHLY: "bg-kuning text-ink",
 };
 
 const WEEKDAY_OPTIONS: StickerSelectOption[] = [
@@ -459,9 +459,9 @@ function RecurringFormModal({
         type="button"
       />
       <div
-        className={`t-modal sticker-card-lg relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between gap-3 border-b-[2.5px] px-5 py-4">
           <div className="min-w-0">
             <h2
               className="font-display text-xl font-bold text-white"
@@ -471,13 +471,13 @@ function RecurringFormModal({
                 ? "Edit Transaksi Berulang"
                 : "Tambah Transaksi Berulang"}
             </h2>
-            <p className="text-xs text-[#D0CCDC]">
+            <p className="text-soft text-xs">
               Dicatat otomatis sesuai jadwal tanpa perlu input ulang.
             </p>
           </div>
           <button
             aria-label="Tutup jendela transaksi berulang"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white"
             disabled={submitting}
             onClick={onClose}
             type="button"
@@ -492,15 +492,15 @@ function RecurringFormModal({
         >
           {/* Jenis */}
           <fieldset className="space-y-1.5">
-            <legend className="text-xs font-bold text-[#FAF8F4]">
+            <legend className="text-cream text-xs font-bold">
               Jenis Transaksi
             </legend>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { id: "EXPENSE", label: "Pengeluaran", bg: "bg-[#E85D26]" },
-                  { id: "INCOME", label: "Pemasukan", bg: "bg-[#8AE8A8]" },
-                  { id: "TRANSFER", label: "Transfer", bg: "bg-[#C4B5FD]" },
+                  { id: "EXPENSE", label: "Pengeluaran", bg: "bg-bata" },
+                  { id: "INCOME", label: "Pemasukan", bg: "bg-mint" },
+                  { id: "TRANSFER", label: "Transfer", bg: "bg-lavender-soft" },
                 ] as const
               ).map((option) => {
                 const active = type === option.id;
@@ -509,8 +509,8 @@ function RecurringFormModal({
                     aria-pressed={active}
                     className={`sticker-btn t-btn t-focus min-h-10 cursor-pointer rounded-2xl px-3 py-2 text-xs font-extrabold ${
                       active
-                        ? `${option.bg} text-[#111111]`
-                        : "bg-[#161618] text-[#FAF8F4] hover:bg-[#2B2B34]"
+                        ? `${option.bg} text-ink`
+                        : "bg-canvas text-cream hover:bg-raised"
                     }`}
                     data-testid={`recurring-type-${option.id}`}
                     key={option.id}
@@ -530,13 +530,13 @@ function RecurringFormModal({
           {/* Keterangan */}
           <div>
             <label
-              className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1.5 block text-xs font-bold"
               htmlFor="recurring-description"
             >
               Keterangan
             </label>
             <input
-              className="t-focus w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] placeholder:text-[#787484] sm:text-sm"
+              className="t-focus border-ink bg-cream text-ink placeholder:text-ink-soft w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-bold sm:text-sm"
               data-testid="recurring-description-input"
               id="recurring-description"
               maxLength={120}
@@ -551,13 +551,13 @@ function RecurringFormModal({
           {/* Nominal */}
           <div>
             <label
-              className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1.5 block text-xs font-bold"
               htmlFor="recurring-amount"
             >
               Nominal (Rp)
             </label>
             <input
-              className="t-focus font-display w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] tabular-nums placeholder:text-[#787484] sm:text-sm"
+              className="t-focus font-display border-ink bg-cream text-ink placeholder:text-ink-soft w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-bold tabular-nums sm:text-sm"
               data-testid="recurring-amount-input"
               id="recurring-amount"
               inputMode="numeric"
@@ -568,7 +568,7 @@ function RecurringFormModal({
               value={amountInput}
             />
             {parsedAmount > 0 ? (
-              <p className="mt-1 text-[11px] font-semibold text-[#FFD54F] tabular-nums">
+              <p className="text-kuning mt-1 text-[11px] font-semibold tabular-nums">
                 {formatIDR(parsedAmount)}
               </p>
             ) : null}
@@ -615,7 +615,7 @@ function RecurringFormModal({
 
             {frequency === "DAILY" ? (
               <div className="flex items-end">
-                <p className="w-full rounded-2xl border-2 border-[#111111] bg-[#161618] px-3.5 py-2.5 text-xs font-semibold text-[#C8C3D6]">
+                <p className="border-ink bg-canvas text-soft w-full rounded-2xl border-2 px-3.5 py-2.5 text-xs font-semibold">
                   Berjalan otomatis setiap hari.
                 </p>
               </div>
@@ -684,7 +684,7 @@ function RecurringFormModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold"
               role="alert"
             >
               {error}
@@ -693,7 +693,7 @@ function RecurringFormModal({
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-white/10 pt-3">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 cursor-pointer rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 cursor-pointer rounded-full px-4 py-2 text-xs font-bold"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -701,7 +701,7 @@ function RecurringFormModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-5 py-2 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-extrabold"
               data-testid="recurring-submit-btn"
               disabled={submitting || usableWallets.length === 0}
               type="submit"
@@ -734,14 +734,14 @@ function RecurringListRow({
   const meta = TRANSACTION_TYPE_META[item.type];
   const amountPrefix = item.type === "TRANSFER" ? "" : meta.sign;
   const amountColor =
-    item.type === "TRANSFER" ? "text-[#C4B5FD]" : meta.textOnDark;
+    item.type === "TRANSFER" ? "text-lavender-soft" : meta.textOnDark;
   const walletLine = item.wallet
     ? `· ${item.wallet.name}${item.targetWallet ? ` → ${item.targetWallet.name}` : ""}`
     : null;
 
   return (
     <li
-      className={`rounded-2xl border-2 border-[#111111] bg-[#161618] p-4 transition-[opacity,border-color] duration-150 ease-out ${
+      className={`border-ink bg-canvas rounded-2xl border-2 p-4 transition-[opacity,border-color] duration-150 ease-out ${
         item.isActive ? "" : "opacity-70"
       }`}
       data-testid={`recurring-item-${item.id}`}
@@ -757,26 +757,26 @@ function RecurringListRow({
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-display text-base font-bold break-words text-[#FAF8F4]">
+              <h3 className="font-display text-cream text-base font-bold break-words">
                 {item.description}
               </h3>
               <span
-                className={`inline-flex shrink-0 items-center rounded-full border border-[#111111] px-2.5 py-0.5 text-[10px] font-extrabold ${FREQUENCY_BADGE_CLASS[item.frequency]}`}
+                className={`border-ink inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${FREQUENCY_BADGE_CLASS[item.frequency]}`}
               >
                 {FREQUENCY_LABELS[item.frequency]}
               </span>
               {item.isActive ? null : (
-                <span className="inline-flex shrink-0 items-center rounded-full border border-[#111111] bg-[#2E2D38] px-2 py-0.5 text-[10px] font-bold text-[#D0CCDC]">
+                <span className="border-ink bg-raised text-soft inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-bold">
                   Dijeda
                 </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#A8A4B3]">
+            <div className="text-muted flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <CalendarClock
                   aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 text-[#FFD54F]"
+                  className="text-kuning h-3.5 w-3.5 shrink-0"
                 />
                 <span>Berikutnya: {formatYmdShortID(item.nextRunDate)}</span>
               </span>
@@ -818,7 +818,7 @@ function RecurringListRow({
 
             <button
               aria-label={`Edit ${item.description}`}
-              className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#2E2D38] text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full"
               data-testid={`recurring-edit-btn-${item.id}`}
               onClick={() => onEdit(item)}
               type="button"
@@ -828,7 +828,7 @@ function RecurringListRow({
 
             <button
               aria-label={`Hapus ${item.description}`}
-              className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-bata text-ink flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full"
               data-testid={`recurring-delete-btn-${item.id}`}
               disabled={deleting}
               onClick={() => onDelete(item)}
@@ -970,7 +970,7 @@ export function RecurringSection({
           <EmptyState
             action={
               <button
-                className="sticker-btn t-btn t-focus inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+                className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold"
                 data-testid="recurring-add-btn"
                 onClick={() => {
                   setEditingItem(null);
@@ -1014,23 +1014,23 @@ export function RecurringSection({
   return (
     <section
       aria-labelledby="recurring-section-title"
-      className="sticker-card rounded-3xl bg-[#222226] p-6"
+      className="sticker-card bg-card rounded-3xl p-6"
       data-testid="recurring-section"
       id="recurring"
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="sticker-card-sm flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C4B5FD] text-[#111111]">
+          <span className="sticker-card-sm bg-lavender-soft text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
             <Repeat aria-hidden="true" className="h-4 w-4 shrink-0" />
           </span>
           <div className="min-w-0">
             <h2
-              className="font-display text-2xl font-bold text-[#FAF8F4]"
+              className="font-display text-cream text-2xl font-bold"
               id="recurring-section-title"
             >
               Transaksi Berulang
             </h2>
-            <p className="text-xs text-[#A8A4B3]">
+            <p className="text-muted text-xs">
               Catat otomatis gaji, listrik, sewa kos, atau tabungan rutin
             </p>
           </div>
@@ -1038,7 +1038,7 @@ export function RecurringSection({
 
         {loading || items.length > 0 ? (
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#111111]"
+            className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold"
             data-testid="recurring-add-btn"
             onClick={() => {
               setEditingItem(null);
@@ -1054,7 +1054,7 @@ export function RecurringSection({
 
       {error ? (
         <div
-          className="mb-4 rounded-2xl border-2 border-[#111111] bg-[#E85D26] px-4 py-3 text-xs font-bold text-[#111111]"
+          className="border-ink bg-bata text-ink mb-4 rounded-2xl border-2 px-4 py-3 text-xs font-bold"
           role="alert"
         >
           {error}

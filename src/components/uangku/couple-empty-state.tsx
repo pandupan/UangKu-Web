@@ -104,14 +104,14 @@ export function CoupleEmptyState({
       {/* Intro Banner */}
       <div className="sticker-card-lg bg-plum-dots flex flex-col items-center justify-between gap-5 rounded-3xl p-7 text-center md:flex-row md:text-left">
         <div className="max-w-xl">
-          <span className="bg-stripe-mint inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
+          <span className="bg-stripe-mint border-ink text-ink inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-0.5 text-xs font-extrabold">
             <HeartHandshake aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Keuangan Bersama</span>
           </span>
           <h1 className="font-display mt-2.5 text-3xl font-bold text-white sm:text-4xl">
             Mulai Ruang Pasangan Kamu
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-[#E3DDF0]">
+          <p className="text-soft mt-2 text-sm leading-relaxed">
             Dompet pribadi tetap privat kecuali kamu memilih{" "}
             <strong>Bagikan ke Pasangan</strong>. Kelola Dompet Bersama, catat
             Patungan 50/50 atau kustom tanpa hitung ganda, dan selesaikan dengan
@@ -124,16 +124,16 @@ export function CoupleEmptyState({
       {/* Dual Action Sticker Cards */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Create Couple Space */}
-        <div className="sticker-card rounded-3xl bg-[#222226] p-6">
+        <div className="sticker-card bg-card rounded-3xl p-6">
           <div className="flex items-center gap-3">
-            <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FFD54F] text-[#111111]">
+            <span className="sticker-card-sm bg-kuning text-ink flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
               <PlusCircle aria-hidden="true" className="h-6 w-6" />
             </span>
             <div>
-              <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
+              <h2 className="font-display text-cream text-xl font-bold">
                 Buat Ruang Pasangan
               </h2>
-              <p className="text-xs text-[#A8A4B3]">
+              <p className="text-muted text-xs">
                 Otomatis dapat kode undangan, QR, dan 1 Dompet Bersama.
               </p>
             </div>
@@ -142,13 +142,13 @@ export function CoupleEmptyState({
           <form className="mt-5 space-y-4" onSubmit={handleCreate}>
             <div>
               <label
-                className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1.5 block text-xs font-bold"
                 htmlFor="couple-space-name"
               >
                 Nama Ruang Pasangan
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold text-[#111111] placeholder:text-[#787484] sm:text-sm"
+                className="border-ink bg-cream text-ink placeholder:text-ink-soft w-full rounded-xl border-2 px-3.5 py-2.5 text-base font-bold sm:text-sm"
                 data-testid="couple-create-name-input"
                 id="couple-space-name"
                 onChange={(e) => setSpaceName(e.target.value)}
@@ -161,7 +161,7 @@ export function CoupleEmptyState({
 
             {createError ? (
               <div
-                className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+                className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
                 role="alert"
               >
                 {createError}
@@ -169,7 +169,7 @@ export function CoupleEmptyState({
             ) : null}
 
             <button
-              className="sticker-btn t-btn flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#FFD54F] px-5 py-3 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn bg-kuning text-ink flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-extrabold"
               data-testid="couple-create-submit-btn"
               disabled={creating}
               type="submit"
@@ -183,14 +183,14 @@ export function CoupleEmptyState({
         {/* Join Couple Space */}
         <div className="sticker-card bg-topo-navy rounded-3xl p-6">
           <div className="flex items-center gap-3">
-            <span className="sticker-card-sm flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#8AE8A8] text-[#111111]">
+            <span className="sticker-card-sm bg-mint text-ink flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
               <KeyRound aria-hidden="true" className="h-6 w-6" />
             </span>
             <div>
-              <h2 className="font-display text-xl font-bold text-[#FAF8F4]">
+              <h2 className="font-display text-cream text-xl font-bold">
                 Gabung Pakai Kode atau QR
               </h2>
-              <p className="text-xs text-[#C8C3D6]">
+              <p className="text-soft text-xs">
                 Punya kode atau gambar QR dari pasanganmu? Langsung terhubung di
                 sini.
               </p>
@@ -200,13 +200,13 @@ export function CoupleEmptyState({
           <form className="mt-5 space-y-4" onSubmit={handleJoin}>
             <div>
               <label
-                className="mb-1.5 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1.5 block text-xs font-bold"
                 htmlFor="couple-invite-code"
               >
                 Kode Undangan (6-8 Karakter)
               </label>
               <input
-                className="font-mono-code w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-bold tracking-widest text-[#111111] uppercase placeholder:font-sans placeholder:tracking-normal placeholder:text-[#787484] sm:text-sm"
+                className="border-ink bg-cream text-ink placeholder:text-ink-soft w-full rounded-xl border-2 px-3.5 py-2.5 text-base font-bold tracking-widest uppercase tabular-nums placeholder:font-sans placeholder:tracking-normal sm:text-sm"
                 data-testid="couple-join-code-input"
                 id="couple-invite-code"
                 maxLength={8}
@@ -220,7 +220,7 @@ export function CoupleEmptyState({
 
             {joinError ? (
               <div
-                className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2 text-xs font-bold text-[#111111]"
+                className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2 text-xs font-bold"
                 role="alert"
               >
                 {joinError}
@@ -229,7 +229,7 @@ export function CoupleEmptyState({
 
             <div className="flex flex-col gap-2.5 sm:flex-row">
               <button
-                className="sticker-btn t-btn flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-3 text-sm font-extrabold text-[#111111]"
+                className="sticker-btn t-btn bg-mint text-ink flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-extrabold"
                 data-testid="couple-join-submit-btn"
                 disabled={joining}
                 type="submit"
@@ -238,7 +238,7 @@ export function CoupleEmptyState({
                 <span>Gabung Ruang Pasangan</span>
               </button>
               <button
-                className="sticker-btn t-btn inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-3 text-xs font-extrabold text-[#111111]"
+                className="sticker-btn t-btn text-ink inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-3 text-xs font-extrabold"
                 data-testid="couple-scan-qr-btn"
                 onClick={() => setScannerOpen(true)}
                 type="button"

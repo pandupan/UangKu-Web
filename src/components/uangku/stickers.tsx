@@ -347,32 +347,32 @@ export const TRANSACTION_TYPE_META: Record<
 > = {
   INCOME: {
     label: "Pemasukan",
-    bg: "bg-[#8AE8A8] text-[#111111]",
-    textOnDark: "text-[#8AE8A8]",
+    bg: "bg-mint text-ink",
+    textOnDark: "text-mint",
     sign: "+",
   },
   EXPENSE: {
     label: "Pengeluaran",
-    bg: "bg-[#E85D26] text-[#111111]",
-    textOnDark: "text-[#E85D26]",
+    bg: "bg-bata text-ink",
+    textOnDark: "text-bata",
     sign: "-",
   },
   TRANSFER: {
     label: "Transfer",
-    bg: "bg-[#C4B5FD] text-[#111111]",
-    textOnDark: "text-[#C4B5FD]",
+    bg: "bg-lavender-soft text-ink",
+    textOnDark: "text-lavender-soft",
     sign: "",
   },
   DEBT: {
     label: "Hutang",
-    bg: "bg-[#A78BFA] text-[#111111]",
-    textOnDark: "text-[#A78BFA]",
+    bg: "bg-lavender text-ink",
+    textOnDark: "text-lavender",
     sign: "",
   },
   RECEIVABLE: {
     label: "Piutang",
-    bg: "bg-[#FFD54F] text-[#111111]",
-    textOnDark: "text-[#FFD54F]",
+    bg: "bg-kuning text-ink",
+    textOnDark: "text-kuning",
     sign: "",
   },
 };
@@ -383,15 +383,15 @@ export const DEBT_STATUS_META: Record<
 > = {
   UNPAID: {
     label: "Belum Lunas",
-    bg: "bg-[#E85D26] text-[#111111]",
+    bg: "bg-bata text-ink",
   },
   PENDING_CONFIRMATION: {
     label: "Menunggu Konfirmasi",
-    bg: "bg-[#FFD54F] text-[#111111]",
+    bg: "bg-kuning text-ink",
   },
   SETTLED: {
     label: "Lunas",
-    bg: "bg-[#8AE8A8] text-[#111111]",
+    bg: "bg-mint text-ink",
   },
 };
 
@@ -442,12 +442,12 @@ export function TransactionTypeBadge({
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`inline-flex items-center rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${meta.bg}`}
+        className={`border-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${meta.bg}`}
       >
         {meta.label}
       </span>
       {isPatungan ? (
-        <span className="inline-flex items-center rounded-full border-2 border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[11px] font-bold text-[#111111]">
+        <span className="border-ink bg-kuning text-ink inline-flex items-center rounded-full border-2 px-2 py-0.5 text-[11px] font-bold">
           Patungan
         </span>
       ) : null}
@@ -466,7 +466,7 @@ export function DebtStatusBadge({
   const meta = DEBT_STATUS_META[status];
   return (
     <span
-      className={`inline-flex items-center rounded-full border-2 border-[#111111] px-2.5 py-0.5 text-[11px] font-bold ${meta.bg}`}
+      className={`border-ink inline-flex items-center rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold ${meta.bg}`}
     >
       {meta.label}
     </span>

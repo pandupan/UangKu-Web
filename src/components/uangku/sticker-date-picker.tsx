@@ -344,18 +344,18 @@ function getDayCellClasses(params: {
   inMonth: boolean;
 }): string {
   if (params.isDisabled) {
-    return "border-2 border-transparent text-[#5B5868] opacity-35";
+    return "border-2 border-transparent text-ink-soft opacity-35";
   }
   if (params.isSelected) {
-    return "border-2 border-[#111111] bg-[#FFD54F] font-extrabold text-[#111111] shadow-[2px_2px_0_#111111]";
+    return "border-2 border-ink bg-kuning font-extrabold text-ink shadow-[2px_2px_0_#111111]";
   }
   if (params.isToday) {
-    return "border-2 border-[#FFD54F] bg-[#2B2A35] font-extrabold text-[#FFD54F] hover:bg-[#353445]";
+    return "border-2 border-kuning bg-[#2B2A35] font-extrabold text-kuning hover:bg-[#353445]";
   }
   if (params.inMonth) {
-    return "border-2 border-transparent font-bold text-[#FAF8F4] hover:border-[#464556] hover:bg-[#2B2B34]";
+    return "border-2 border-transparent font-bold text-cream hover:border-[#464556] hover:bg-raised";
   }
-  return "border-2 border-transparent font-medium text-[#757186] hover:bg-[#26262F] hover:text-[#FAF8F4]";
+  return "border-2 border-transparent font-medium text-[#757186] hover:bg-[#26262F] hover:text-cream";
 }
 
 export function StickerDatePicker({
@@ -628,7 +628,7 @@ export function StickerDatePicker({
     <div className={`relative ${className}`} ref={wrapperRef}>
       {label ? (
         <label
-          className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+          className="text-cream mb-1 block text-xs font-bold"
           htmlFor={triggerId}
         >
           {label}
@@ -638,7 +638,7 @@ export function StickerDatePicker({
       <button
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
+        className={`t-focus border-ink bg-cream text-ink flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] px-3.5 py-2 text-left text-base font-bold shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
           disabled ? "opacity-55" : "hover:bg-white"
         }`}
         data-testid={testId}
@@ -655,24 +655,21 @@ export function StickerDatePicker({
         type="button"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2.5">
-          <Calendar
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-[#111111]"
-          />
-          <span className="truncate font-bold text-[#111111] tabular-nums">
+          <Calendar aria-hidden="true" className="text-ink h-4 w-4 shrink-0" />
+          <span className="text-ink truncate font-bold tabular-nums">
             {formatHumanIndonesianDate(effectiveValue)}
           </span>
         </span>
 
         <span className="flex shrink-0 items-center gap-1.5">
           {relativeTag ? (
-            <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
+            <span className="border-ink bg-kuning text-ink rounded-full border px-2 py-0.5 text-[10px] font-extrabold">
               {relativeTag}
             </span>
           ) : null}
           <ChevronDown
             aria-hidden="true"
-            className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-200 ease-out motion-reduce:transition-none ${
+            className={`text-ink h-4 w-4 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
               isOpen ? "rotate-180" : "rotate-0"
             }`}
           />
@@ -682,7 +679,7 @@ export function StickerDatePicker({
       {mounted ? (
         <div
           aria-label="Pilih tanggal"
-          className={`t-dropdown ${dropdownStateClass} ${popoverPositionClass} ${horizontalPositionClass} absolute z-[80] max-w-[calc(100vw-2rem)] overflow-hidden overscroll-contain rounded-2xl border-[2.5px] border-[#111111] bg-[#1D1D22] p-3 text-[#FAF8F4] shadow-[0_8px_0_#111111]`}
+          className={`t-dropdown ${dropdownStateClass} ${popoverPositionClass} ${horizontalPositionClass} border-ink text-cream absolute z-[80] max-w-[calc(100vw-2rem)] overflow-hidden overscroll-contain rounded-2xl border-[2.5px] bg-[#1D1D22] p-3 shadow-[0_8px_0_#111111]`}
           data-origin={placement.origin}
           role="dialog"
           style={{
@@ -706,8 +703,8 @@ export function StickerDatePicker({
                 <button
                   className={`t-btn t-focus rounded-full border-2 px-2.5 py-1 text-[11px] font-extrabold ${
                     isSelected
-                      ? "border-[#111111] bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
-                      : "border-[#343440] bg-[#161618] text-[#FAF8F4] hover:border-[#FFD54F]/70"
+                      ? "border-ink bg-kuning text-ink shadow-[2px_2px_0_#111111]"
+                      : "bg-canvas text-cream hover:border-kuning/70 border-[#343440]"
                   } ${shortcutDisabled ? "opacity-40" : ""}`}
                   data-testid={
                     testId ? `${testId}-shortcut-${shortcut.id}` : undefined
@@ -727,20 +724,20 @@ export function StickerDatePicker({
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <button
               aria-label="Bulan sebelumnya"
-              className="sticker-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
+              className="sticker-btn t-focus bg-cream text-ink hover:bg-kuning flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
               onClick={() => shiftViewMonth(-1)}
               type="button"
             >
               <ChevronLeft aria-hidden="true" className="h-4 w-4 shrink-0" />
             </button>
 
-            <span className="font-display text-sm font-bold text-[#FAF8F4]">
+            <span className="font-display text-cream text-sm font-bold">
               {monthHeading}
             </span>
 
             <button
               aria-label="Bulan berikutnya"
-              className="sticker-btn t-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#111111] hover:bg-[#FFD54F]"
+              className="sticker-btn t-focus bg-cream text-ink hover:bg-kuning flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
               onClick={() => shiftViewMonth(1)}
               type="button"
             >
@@ -754,7 +751,7 @@ export function StickerDatePicker({
               <tr>
                 {WEEKDAYS_SHORT_MON_FIRST.map((dayName) => (
                   <th
-                    className="py-1 text-center text-[11px] font-bold text-[#A8A4B3]"
+                    className="text-muted py-1 text-center text-[11px] font-bold"
                     key={dayName}
                     scope="col"
                   >
@@ -804,7 +801,7 @@ export function StickerDatePicker({
                           {isToday && !isSelected ? (
                             <span
                               aria-hidden="true"
-                              className="absolute bottom-1 h-1 w-1 rounded-full bg-[#FFD54F]"
+                              className="bg-kuning absolute bottom-1 h-1 w-1 rounded-full"
                             />
                           ) : null}
                         </button>

@@ -372,14 +372,14 @@ function CoupleSharingSection({
   );
 
   return (
-    <div className="bg-topo-navy space-y-3 rounded-3xl border-2 border-[#111111] p-3.5">
+    <div className="bg-topo-navy border-ink space-y-3 rounded-3xl border-2 p-3.5">
       <div className="flex items-center gap-2">
-        <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-[#FFD54F]" />
+        <Users aria-hidden="true" className="text-kuning h-4 w-4 shrink-0" />
         <div>
-          <p className="text-xs font-extrabold text-[#FFD54F]">
+          <p className="text-kuning text-xs font-extrabold">
             Ruang Pasangan ({activeCoupleSpace.name})
           </p>
-          <p className="text-[11px] text-[#D0CCDC]">
+          <p className="text-soft text-[11px]">
             Pilih cara pembagian pengeluaran bersama {partnerLabel}
           </p>
         </div>
@@ -392,10 +392,10 @@ function CoupleSharingSection({
           const active = coupleMode === item.id;
           return (
             <label
-              className={`block w-full cursor-pointer rounded-xl border-2 border-[#111111] px-3.5 py-2.5 text-left transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-within:ring-2 focus-within:ring-[#FFD54F] ${
+              className={`border-ink focus-within:ring-kuning block w-full cursor-pointer rounded-xl border-2 px-3.5 py-2.5 text-left transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-within:ring-2 ${
                 active
-                  ? "bg-[#FFD54F] text-[#111111] shadow-[2px_2px_0_#111111]"
-                  : "bg-[#161618] text-[#FAF8F4] hover:bg-[#23232A]"
+                  ? "bg-kuning text-ink shadow-[2px_2px_0_#111111]"
+                  : "bg-canvas text-cream hover:bg-[#23232A]"
               }`}
               data-testid={`tx-couple-mode-${item.id}`}
               key={item.id}
@@ -411,7 +411,7 @@ function CoupleSharingSection({
               <span className="block text-xs font-extrabold">{item.label}</span>
               <span
                 className={`mt-0.5 block text-[11px] ${
-                  active ? "text-[#2E291C]" : "text-[#A8A4B3]"
+                  active ? "text-[#2E291C]" : "text-muted"
                 }`}
               >
                 {item.desc}
@@ -425,12 +425,12 @@ function CoupleSharingSection({
       {coupleMode === "EACH_PAYS" ? (
         <div className="space-y-3 border-t border-white/10 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#FAF8F4]">
+            <span className="text-cream text-xs font-bold">
               Rincian porsi masing-masing
             </span>
             {parsedAmount > 0 ? (
               <button
-                className="t-btn t-focus rounded-full border border-[#111111] bg-[#2E2D38] px-2.5 py-1 text-[11px] font-bold text-[#FFD54F] hover:bg-[#3A3848]"
+                className="t-btn t-focus border-ink bg-raised text-kuning rounded-full border px-2.5 py-1 text-[11px] font-bold hover:bg-[#3A3848]"
                 onClick={onResetHalfSplit}
                 type="button"
               >
@@ -442,13 +442,13 @@ function CoupleSharingSection({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
-                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                className="text-soft mb-1 block text-[11px] font-bold"
                 htmlFor="tx-payer-share"
               >
                 Porsi Kamu (Rp)
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                 data-testid="tx-payer-share-input"
                 id="tx-payer-share"
                 inputMode="numeric"
@@ -460,13 +460,13 @@ function CoupleSharingSection({
             </div>
             <div>
               <label
-                className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                className="text-soft mb-1 block text-[11px] font-bold"
                 htmlFor="tx-partner-share"
               >
                 Porsi {partnerLabel} (Rp)
               </label>
               <input
-                className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                 data-testid="tx-partner-share-input"
                 id="tx-partner-share"
                 inputMode="numeric"
@@ -481,7 +481,7 @@ function CoupleSharingSection({
           {partnerWalletOptions.length > 0 ? (
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="tx-partner-wallet"
               >
                 Dompet {partnerLabel}
@@ -496,18 +496,18 @@ function CoupleSharingSection({
               />
             </div>
           ) : (
-            <p className="text-[11px] text-[#C8C3D6]">
+            <p className="text-soft text-[11px]">
               Dompet utama {partnerLabel} akan dipilih otomatis saat disimpan.
             </p>
           )}
 
-          <p className="rounded-xl border-2 border-[#111111] bg-[#161618] px-3 py-2 text-xs font-semibold text-[#8AE8A8]">
+          <p className="border-ink bg-canvas text-mint rounded-xl border-2 px-3 py-2 text-xs font-semibold">
             Saldo dompet kamu dan pasangan langsung berkurang sesuai porsi
             masing-masing, tanpa hutang.
           </p>
 
           {splitError ? (
-            <p className="text-xs font-bold text-[#E85D26]">{splitError}</p>
+            <p className="text-bata text-xs font-bold">{splitError}</p>
           ) : null}
         </div>
       ) : null}
@@ -520,8 +520,8 @@ function CoupleSharingSection({
               aria-pressed={talangiSplitStyle === "EQUAL"}
               className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-2 text-xs font-bold ${
                 talangiSplitStyle === "EQUAL"
-                  ? "bg-[#FFD54F] text-[#111111]"
-                  : "bg-[#161618] text-[#FAF8F4]"
+                  ? "bg-kuning text-ink"
+                  : "bg-canvas text-cream"
               }`}
               data-testid="tx-split-equal-btn"
               onClick={() => onChangeTalangiSplitStyle("EQUAL")}
@@ -533,8 +533,8 @@ function CoupleSharingSection({
               aria-pressed={talangiSplitStyle === "CUSTOM"}
               className={`sticker-btn t-btn t-focus flex-1 rounded-full px-3 py-2 text-xs font-bold ${
                 talangiSplitStyle === "CUSTOM"
-                  ? "bg-[#FFD54F] text-[#111111]"
-                  : "bg-[#161618] text-[#FAF8F4]"
+                  ? "bg-kuning text-ink"
+                  : "bg-canvas text-cream"
               }`}
               data-testid="tx-split-custom-btn"
               onClick={() => onChangeTalangiSplitStyle("CUSTOM")}
@@ -548,13 +548,13 @@ function CoupleSharingSection({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
-                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  className="text-soft mb-1 block text-[11px] font-bold"
                   htmlFor="tx-talangi-payer-share"
                 >
                   Porsi Kamu (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                   data-testid="tx-payer-share-input"
                   id="tx-talangi-payer-share"
                   inputMode="numeric"
@@ -565,13 +565,13 @@ function CoupleSharingSection({
               </div>
               <div>
                 <label
-                  className="mb-1 block text-[11px] font-bold text-[#D0CCDC]"
+                  className="text-soft mb-1 block text-[11px] font-bold"
                   htmlFor="tx-talangi-partner-share"
                 >
                   Porsi {partnerLabel} (Rp)
                 </label>
                 <input
-                  className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3 py-2 text-base font-bold text-[#111111] tabular-nums sm:text-sm"
+                  className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3 py-2 text-base font-bold tabular-nums sm:text-sm"
                   data-testid="tx-partner-share-input"
                   id="tx-talangi-partner-share"
                   inputMode="numeric"
@@ -584,20 +584,18 @@ function CoupleSharingSection({
           ) : null}
 
           {splitPreview ? (
-            <div className="grid grid-cols-2 gap-2 rounded-xl border-2 border-[#111111] bg-[#161618] p-2.5 text-xs">
+            <div className="border-ink bg-canvas grid grid-cols-2 gap-2 rounded-xl border-2 p-2.5 text-xs">
               <div>
-                <span className="block text-[11px] text-[#A8A4B3]">
-                  Porsi Kamu
-                </span>
-                <span className="font-bold text-[#8AE8A8] tabular-nums">
+                <span className="text-muted block text-[11px]">Porsi Kamu</span>
+                <span className="text-mint font-bold tabular-nums">
                   {formatIDR(splitPreview.payerShareAmount)}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#A8A4B3]">
+                <span className="text-muted block text-[11px]">
                   Piutang ke {partnerLabel}
                 </span>
-                <span className="font-bold text-[#FFD54F] tabular-nums">
+                <span className="text-kuning font-bold tabular-nums">
                   {formatIDR(splitPreview.partnerShareAmount)}
                 </span>
               </div>
@@ -605,7 +603,7 @@ function CoupleSharingSection({
           ) : null}
 
           {splitError ? (
-            <p className="text-xs font-bold text-[#E85D26]">{splitError}</p>
+            <p className="text-bata text-xs font-bold">{splitError}</p>
           ) : null}
         </div>
       ) : null}
@@ -742,32 +740,32 @@ function ReceiptUploadField({
 }) {
   return (
     <div className="space-y-2">
-      <span className="block text-xs font-bold text-[#FAF8F4]">
+      <span className="text-cream block text-xs font-bold">
         Foto bukti atau struk (opsional)
       </span>
       {receiptKey ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-2">
+        <div className="border-ink bg-canvas flex items-center justify-between gap-3 rounded-2xl border-2 p-2">
           <div className="flex min-w-0 items-center gap-3">
             {/* biome-ignore lint/performance/noImgElement: Preview of user-uploaded receipt */}
             <img
               alt="Pratinjau foto bukti"
-              className="h-12 w-12 shrink-0 rounded-lg border-2 border-[#111111] object-cover outline-1 -outline-offset-1 outline-white/10"
+              className="border-ink h-12 w-12 shrink-0 rounded-lg border-2 object-cover outline-1 -outline-offset-1 outline-white/10"
               height={48}
               src={getFileUrlFromKey(receiptKey)}
               width={48}
             />
             <div className="min-w-0">
-              <p className="text-xs font-bold text-[#8AE8A8]">
+              <p className="text-mint text-xs font-bold">
                 Foto bukti siap disimpan
               </p>
-              <p className="font-mono-code truncate text-[10px] text-[#A8A4B3]">
+              <p className="text-muted truncate text-[10px] tabular-nums">
                 {receiptKey.split("/").pop()}
               </p>
             </div>
           </div>
           <button
             aria-label="Hapus foto bukti"
-            className="sticker-btn t-btn t-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E85D26] text-[#111111]"
+            className="sticker-btn t-btn t-focus bg-bata text-ink flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
             onClick={onRemove}
             type="button"
           >
@@ -775,13 +773,13 @@ function ReceiptUploadField({
           </button>
         </div>
       ) : (
-        <label className="sticker-btn t-btn flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#2E2D38] px-4 py-2.5 text-xs font-bold text-[#FAF8F4] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#FFD54F]">
+        <label className="sticker-btn t-btn bg-raised text-cream focus-within:outline-kuning flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold focus-within:outline-2 focus-within:outline-offset-2">
           {uploading ? (
             <Spinner size={14} />
           ) : (
             <ImagePlus
               aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-[#FFD54F]"
+              className="text-kuning h-4 w-4 shrink-0"
             />
           )}
           <span>{uploading ? "Mengunggah..." : "Unggah Foto Bukti"}</span>
@@ -819,7 +817,7 @@ function DebtCounterpartySection({
   withPartnerDebt: boolean;
 }) {
   return (
-    <div className="space-y-3 rounded-2xl border-2 border-[#111111] bg-[#161618] p-3.5">
+    <div className="border-ink bg-canvas space-y-3 rounded-2xl border-2 p-3.5">
       {activeCoupleSpace?.partnerId && !editing ? (
         <div className="uangku-switch">
           <Switch
@@ -835,13 +833,13 @@ function DebtCounterpartySection({
       {withPartnerDebt ? null : (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+            className="text-cream mb-1 block text-xs font-bold"
             htmlFor="tx-counterparty"
           >
             Nama Kontak / Pihak
           </label>
           <input
-            className="w-full rounded-xl border-2 border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] sm:text-sm"
+            className="border-ink bg-cream text-ink w-full rounded-xl border-2 px-3.5 py-2.5 text-base font-semibold sm:text-sm"
             data-testid="tx-counterparty-input"
             id="tx-counterparty"
             onChange={(e) => onChangeCounterparty(e.target.value)}
@@ -851,7 +849,7 @@ function DebtCounterpartySection({
             value={counterpartyName}
           />
           {counterpartyUserId ? (
-            <p className="mt-1.5 text-[11px] font-semibold text-[#8AE8A8]">
+            <p className="text-mint mt-1.5 text-[11px] font-semibold">
               Terhubung ke akun teman. Mengubah nama akan melepas tautan akun.
             </p>
           ) : null}
@@ -859,7 +857,7 @@ function DebtCounterpartySection({
       )}
 
       {type === "RECEIVABLE" ? (
-        <p className="text-[11px] text-[#FFD54F]">
+        <p className="text-kuning text-[11px]">
           Piutang langsung mengurangi saldo dompet pemberi sekarang, dan
           bertambah kembali saat ditandai Lunas.
         </p>
@@ -885,7 +883,7 @@ function WalletSelectSection({
 }) {
   if (type === "DEBT") {
     return (
-      <div className="rounded-2xl border-2 border-[#111111] bg-[#2D2640] px-3.5 py-2.5 text-xs font-medium text-[#E5DFFF]">
+      <div className="border-ink text-soft rounded-2xl border-2 bg-[#2D2640] px-3.5 py-2.5 text-xs font-medium">
         Catat <strong>Hutang</strong> hanya saat kamu baru meminjam uang (belum
         mengubah saldo dompet). Untuk melunasi hutang yang sudah ada, gunakan
         tombol <strong>Tandai Sudah Bayar</strong> di halaman Transaksi atau
@@ -902,7 +900,7 @@ function WalletSelectSection({
     >
       <div>
         <label
-          className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+          className="text-cream mb-1 block text-xs font-bold"
           htmlFor="tx-wallet"
         >
           {getWalletFieldLabel(type)}
@@ -920,7 +918,7 @@ function WalletSelectSection({
       {type === "TRANSFER" ? (
         <div>
           <label
-            className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+            className="text-cream mb-1 block text-xs font-bold"
             htmlFor="tx-target-wallet"
           >
             Dompet Tujuan
@@ -1362,23 +1360,21 @@ export function TransactionModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-center justify-between border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-center justify-between border-b-[2.5px] px-5 py-4">
           <div>
             <h2
-              className="font-display text-xl font-bold text-[#FAF8F4]"
+              className="font-display text-cream text-xl font-bold"
               id="transaction-modal-title"
             >
               {editingTransaction ? "Edit Transaksi" : "Catat Transaksi Baru"}
             </h2>
-            <p className="text-xs text-[#D0CCDC]">
-              Masukkan nominal dalam Rupiah.
-            </p>
+            <p className="text-soft text-xs">Masukkan nominal dalam Rupiah.</p>
           </div>
           <button
             aria-label="Tutup jendela transaksi"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             onClick={onClose}
             type="button"
           >
@@ -1392,7 +1388,7 @@ export function TransactionModal({
         >
           {editingTransaction ? null : (
             <div>
-              <span className="mb-1.5 block text-xs font-bold text-[#D0CCDC]">
+              <span className="text-soft mb-1.5 block text-xs font-bold">
                 Jenis Transaksi
               </span>
               <div className="flex flex-wrap gap-2">
@@ -1401,8 +1397,8 @@ export function TransactionModal({
                     aria-pressed={form.type === opt.value}
                     className={`sticker-btn t-btn t-focus min-h-9 rounded-full px-3.5 py-1.5 text-xs font-bold ${
                       form.type === opt.value
-                        ? "bg-[#FFD54F] text-[#111111]"
-                        : "bg-[#161618] text-[#FAF8F4]"
+                        ? "bg-kuning text-ink"
+                        : "bg-canvas text-cream"
                     }`}
                     data-testid={`tx-type-${opt.value}`}
                     key={opt.value}
@@ -1419,13 +1415,13 @@ export function TransactionModal({
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="tx-amount"
               >
                 Nominal (Rp)
               </label>
               <input
-                className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-extrabold text-[#111111] tabular-nums placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none"
+                className="border-ink bg-cream text-ink placeholder:text-ink-soft focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-extrabold tabular-nums focus:ring-2 focus:outline-none"
                 data-testid="tx-amount-input"
                 id="tx-amount"
                 inputMode="numeric"
@@ -1436,7 +1432,7 @@ export function TransactionModal({
                 value={form.amountInput}
               />
               {parsedAmount > 0 ? (
-                <p className="font-mono-code mt-1 text-[11px] font-semibold text-[#FFD54F]">
+                <p className="text-kuning mt-1 text-[11px] font-semibold tabular-nums">
                   {formatIDR(parsedAmount)}
                 </p>
               ) : null}
@@ -1444,7 +1440,7 @@ export function TransactionModal({
 
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="tx-date"
               >
                 Tanggal
@@ -1460,13 +1456,13 @@ export function TransactionModal({
 
           <div>
             <label
-              className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+              className="text-cream mb-1 block text-xs font-bold"
               htmlFor="tx-desc"
             >
               Deskripsi / Catatan
             </label>
             <input
-              className="w-full rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2.5 text-base font-semibold text-[#111111] placeholder:text-[#787484] focus:ring-2 focus:ring-[#FFD54F] focus:outline-none sm:text-sm"
+              className="border-ink bg-cream text-ink placeholder:text-ink-soft focus:ring-kuning w-full rounded-2xl border-[2.5px] px-3.5 py-2.5 text-base font-semibold focus:ring-2 focus:outline-none sm:text-sm"
               data-testid="tx-description-input"
               id="tx-desc"
               onChange={(e) => updateForm("description", e.target.value)}
@@ -1479,7 +1475,7 @@ export function TransactionModal({
             form.type === "DEBT" &&
             REPAYMENT_DESCRIPTION_REGEX.test(form.description) ? (
               <div
-                className="mt-2 rounded-xl border-2 border-[#111111] bg-[#FFD54F] px-3.5 py-2.5 text-xs leading-relaxed font-bold text-[#111111]"
+                className="border-ink bg-kuning text-ink mt-2 rounded-xl border-2 px-3.5 py-2.5 text-xs leading-relaxed font-bold"
                 data-testid="tx-debt-repayment-warning"
                 role="alert"
               >
@@ -1503,7 +1499,7 @@ export function TransactionModal({
           {form.type === "EXPENSE" || form.type === "INCOME" ? (
             <div>
               <label
-                className="mb-1 block text-xs font-bold text-[#FAF8F4]"
+                className="text-cream mb-1 block text-xs font-bold"
                 htmlFor="tx-category"
               >
                 Kategori
@@ -1577,7 +1573,7 @@ export function TransactionModal({
 
           {error ? (
             <div
-              className="rounded-xl border-2 border-[#111111] bg-[#E85D26] px-3.5 py-2.5 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold"
               data-testid="tx-form-error"
               role="alert"
             >
@@ -1587,7 +1583,7 @@ export function TransactionModal({
 
           <div className="flex items-center justify-end gap-2.5 border-t border-white/10 pt-4">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-5 py-2.5 text-sm font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-5 py-2.5 text-sm font-bold"
               disabled={submitting}
               onClick={onClose}
               type="button"
@@ -1595,7 +1591,7 @@ export function TransactionModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#FFD54F] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-kuning text-ink inline-flex min-h-10 items-center gap-2 rounded-full px-6 py-2.5 text-sm font-extrabold"
               data-testid="tx-submit-btn"
               disabled={submitting || uploading}
               type="submit"

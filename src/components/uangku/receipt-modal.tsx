@@ -167,8 +167,8 @@ function ReceiptCapturePanel({
 }) {
   if (cameraOpen) {
     return (
-      <div className="sticker-card-sm space-y-3 rounded-2xl bg-[#161618] p-4">
-        <div className="relative overflow-hidden rounded-2xl border-2 border-[#111111] bg-black outline-1 -outline-offset-1 outline-white/10">
+      <div className="sticker-card-sm bg-canvas space-y-3 rounded-2xl p-4">
+        <div className="border-ink relative overflow-hidden rounded-2xl border-2 bg-black outline-1 -outline-offset-1 outline-white/10">
           <video
             autoPlay
             className="aspect-[4/3] w-full object-cover"
@@ -179,14 +179,14 @@ function ReceiptCapturePanel({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <button
-            className="sticker-btn t-btn t-focus min-h-11 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+            className="sticker-btn t-btn t-focus bg-raised text-cream min-h-11 rounded-full px-4 py-2 text-xs font-bold"
             onClick={onStopCamera}
             type="button"
           >
             Tutup Kamera
           </button>
           <button
-            className="sticker-btn t-btn t-focus inline-flex min-h-12 items-center gap-2 rounded-full bg-[#C4B5FD] px-6 py-2.5 text-sm font-extrabold text-[#111111]"
+            className="sticker-btn t-btn t-focus bg-lavender-soft text-ink inline-flex min-h-12 items-center gap-2 rounded-full px-6 py-2.5 text-sm font-extrabold"
             data-testid="receipt-shutter-btn"
             onClick={onCaptureFrame}
             type="button"
@@ -201,8 +201,8 @@ function ReceiptCapturePanel({
 
   if (previewUrl) {
     return (
-      <div className="sticker-card-sm space-y-4 rounded-2xl bg-[#FAF8F4] p-4 text-[#111111]">
-        <div className="overflow-hidden rounded-2xl border-2 border-[#111111] bg-[#161618] outline-1 -outline-offset-1 outline-white/10">
+      <div className="sticker-card-sm bg-cream text-ink space-y-4 rounded-2xl p-4">
+        <div className="border-ink bg-canvas overflow-hidden rounded-2xl border-2 outline-1 -outline-offset-1 outline-white/10">
           {/* biome-ignore lint/performance/noImgElement: Ephemeral local blob preview; avoids bundling next/image in ReceiptModal lazy chunk */}
           <img
             alt="Pratinjau foto struk yang dipilih"
@@ -214,12 +214,12 @@ function ReceiptCapturePanel({
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs font-medium text-[#524E5E]">
+          <p className="text-ink-soft text-xs font-medium">
             Foto tidak disimpan, hanya dipakai untuk membaca nominal.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#EFECE4] px-4 py-2 text-xs font-bold text-[#111111]"
+              className="sticker-btn t-btn t-focus text-ink inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#EFECE4] px-4 py-2 text-xs font-bold"
               data-testid="receipt-retake-btn"
               disabled={busy}
               onClick={onRetake}
@@ -229,7 +229,7 @@ function ReceiptCapturePanel({
               <span>Foto Ulang</span>
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#111111] px-5 py-2 text-xs font-extrabold text-white"
+              className="sticker-btn t-btn t-focus bg-ink inline-flex min-h-10 items-center gap-2 rounded-full px-5 py-2 text-xs font-extrabold text-white"
               data-testid="receipt-scan-btn"
               disabled={busy}
               onClick={onScan}
@@ -240,7 +240,7 @@ function ReceiptCapturePanel({
               ) : (
                 <ScanLine
                   aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 text-[#C4B5FD]"
+                  className="text-lavender-soft h-3.5 w-3.5 shrink-0"
                 />
               )}
               <span>Baca Struk</span>
@@ -252,15 +252,15 @@ function ReceiptCapturePanel({
   }
 
   return (
-    <div className="sticker-card-sm space-y-4 rounded-2xl bg-[#1E1C36] p-5">
+    <div className="sticker-card-sm bg-navy space-y-4 rounded-2xl p-5">
       <div className="flex flex-col items-center gap-2 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#C4B5FD] text-[#111111] shadow-[2px_2px_0_#111111]">
+        <div className="border-ink bg-lavender-soft text-ink flex h-12 w-12 items-center justify-center rounded-2xl border-2 shadow-[2px_2px_0_#111111]">
           <Camera aria-hidden="true" className="h-6 w-6" />
         </div>
-        <p className="font-display text-base font-bold text-[#FAF8F4]">
+        <p className="font-display text-cream text-base font-bold">
           Pilih cara memfoto struk
         </p>
-        <p className="max-w-md text-xs text-[#D8D3E8]">
+        <p className="text-soft max-w-md text-xs">
           Cocok untuk struk minimarket, nota makan, atau bukti bayar. Foto tidak
           disimpan, hanya dipakai untuk membaca nominal.
         </p>
@@ -268,7 +268,7 @@ function ReceiptCapturePanel({
 
       <div className="flex flex-col justify-center gap-2.5 sm:flex-row">
         <button
-          className="sticker-btn t-btn t-focus inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#C4B5FD] px-5 py-2.5 text-sm font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-lavender-soft text-ink inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold"
           disabled={cameraLoading}
           onClick={onPickFile}
           type="button"
@@ -277,7 +277,7 @@ function ReceiptCapturePanel({
           <span>Ambil Foto / Pilih Gambar</span>
         </button>
         <button
-          className="sticker-btn t-btn t-focus inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#FAF8F4] px-5 py-2.5 text-sm font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-cream text-ink inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-extrabold"
           data-testid="receipt-camera-btn"
           disabled={cameraLoading}
           onClick={onStartCamera}
@@ -328,14 +328,14 @@ function ReceiptDraftsSection({
   );
 
   let bodyContent = (
-    <div className="rounded-2xl border-2 border-dashed border-[#4D4A5E] bg-[#161618] px-5 py-7 text-center">
-      <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-[#111111] bg-[#2E2D38] text-[#C4B5FD]">
+    <div className="border-ink-soft bg-canvas rounded-2xl border-2 border-dashed px-5 py-7 text-center">
+      <div className="border-ink bg-raised text-lavender-soft mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl border-2">
         <ScanLine aria-hidden="true" className="h-5 w-5" />
       </div>
-      <p className="font-display text-base font-bold text-[#FAF8F4]">
+      <p className="font-display text-cream text-base font-bold">
         Belum ada draf catatan
       </p>
-      <p className="mx-auto mt-1 max-w-md text-xs text-[#A8A4B3]">
+      <p className="text-muted mx-auto mt-1 max-w-md text-xs">
         Foto atau pilih gambar struk di atas, lalu tekan Baca Struk. Semua
         rincian masih bisa kamu ubah sebelum disimpan.
       </p>
@@ -352,7 +352,7 @@ function ReceiptDraftsSection({
       <div className="space-y-3">
         {otherMonthKeys.length > 0 ? (
           <div
-            className="sticker-card-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFD54F] p-3.5 text-xs text-[#111111]"
+            className="sticker-card-sm bg-kuning text-ink flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 text-xs"
             data-testid="receipt-other-month-notice"
             role="status"
           >
@@ -362,7 +362,7 @@ function ReceiptDraftsSection({
               ini agar langsung muncul di ringkasan bulan ini.
             </p>
             <button
-              className="sticker-btn t-btn t-focus min-h-9 shrink-0 cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus text-ink min-h-9 shrink-0 cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold"
               data-testid="receipt-set-today-btn"
               onClick={onSetOutOfMonthToToday}
               type="button"
@@ -387,16 +387,16 @@ function ReceiptDraftsSection({
     );
   } else if (hasScanned) {
     bodyContent = (
-      <div className="rounded-2xl border-2 border-dashed border-[#E85D26] bg-[#161618] px-5 py-6 text-center">
-        <p className="font-display text-base font-bold text-[#FAF8F4]">
+      <div className="border-bata bg-canvas rounded-2xl border-2 border-dashed px-5 py-6 text-center">
+        <p className="font-display text-cream text-base font-bold">
           Nominal di foto belum terbaca jelas
         </p>
-        <p className="mx-auto mt-1 max-w-md text-xs text-[#D0CCDC]">
+        <p className="text-soft mx-auto mt-1 max-w-md text-xs">
           {summaryText ||
             "Coba pastikan struk tidak buram, cukup terang, dan seluruh total terlihat."}
         </p>
         <button
-          className="sticker-btn t-btn t-focus mt-4 inline-flex min-h-10 items-center gap-2 rounded-full bg-[#C4B5FD] px-4 py-2 text-xs font-extrabold text-[#111111]"
+          className="sticker-btn t-btn t-focus bg-lavender-soft text-ink mt-4 inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold"
           onClick={onRetake}
           type="button"
         >
@@ -411,15 +411,15 @@ function ReceiptDraftsSection({
     <div className="space-y-3" data-testid="receipt-approval-section">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="font-display text-lg font-bold text-[#FAF8F4]">
+          <h3 className="font-display text-cream text-lg font-bold">
             Cek Draf Catatan
           </h3>
           {summaryText ? (
-            <p className="text-xs text-[#C8C3D6]">{summaryText}</p>
+            <p className="text-soft text-xs">{summaryText}</p>
           ) : null}
         </div>
         {drafts.length > 0 ? (
-          <span className="rounded-full border-2 border-[#111111] bg-[#C4B5FD] px-3 py-0.5 text-xs font-extrabold text-[#111111]">
+          <span className="border-ink bg-lavender-soft text-ink rounded-full border-2 px-3 py-0.5 text-xs font-extrabold">
             {drafts.length} draf siap dicek
           </span>
         ) : null}
@@ -724,23 +724,23 @@ export function ReceiptModal({
       role="dialog"
     >
       <div
-        className={`t-modal sticker-card-lg flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-[#222226] ${entered ? "is-open" : ""}`}
+        className={`t-modal sticker-card-lg bg-card flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl ${entered ? "is-open" : ""}`}
       >
-        <div className="bg-plum-dots flex items-start justify-between gap-3 border-b-[2.5px] border-[#111111] px-5 py-4">
+        <div className="bg-plum-dots border-ink flex items-start justify-between gap-3 border-b-[2.5px] px-5 py-4">
           <div>
             <h2
-              className="font-display text-xl font-bold text-[#FAF8F4] sm:text-2xl"
+              className="font-display text-cream text-xl font-bold sm:text-2xl"
               id="receipt-modal-title"
             >
               Foto Struk
             </h2>
-            <p className="mt-0.5 text-xs text-[#E2DCF0] sm:text-sm">
+            <p className="text-soft mt-0.5 text-xs sm:text-sm">
               Foto struk belanja atau bukti bayar, lalu cek sebelum disimpan.
             </p>
           </div>
           <button
             aria-label="Tutup jendela Foto Struk"
-            className="sticker-btn t-btn t-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#111111]"
+            className="sticker-btn t-btn t-focus text-ink flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white"
             data-testid="receipt-close-btn"
             disabled={saving}
             onClick={handleClose}
@@ -779,22 +779,22 @@ export function ReceiptModal({
 
           {scanning ? (
             <div
-              className="sticker-card-sm space-y-2 rounded-2xl bg-[#161618] px-4 py-3.5"
+              className="sticker-card-sm bg-canvas space-y-2 rounded-2xl px-4 py-3.5"
               data-testid="receipt-loading-pill"
             >
-              <div className="flex items-center gap-2.5 text-sm font-bold text-[#C4B5FD]">
+              <div className="text-lavender-soft flex items-center gap-2.5 text-sm font-bold">
                 <Spinner size={15} />
                 <span>Membaca nominal di struk...</span>
               </div>
-              <div className="h-2.5 overflow-hidden rounded-full border-2 border-[#111111] bg-[#2B2B34]">
-                <div className="h-full w-full origin-left scale-x-75 rounded-full bg-[#C4B5FD] transition-transform duration-500 ease-out motion-reduce:transition-none" />
+              <div className="border-ink bg-raised h-2.5 overflow-hidden rounded-full border-2">
+                <div className="bg-lavender-soft h-full w-full origin-left scale-x-75 rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none" />
               </div>
             </div>
           ) : null}
 
           {errorText ? (
             <div
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#111111] bg-[#E85D26] p-3 text-xs font-bold text-[#111111]"
+              className="border-ink bg-bata text-ink flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 p-3 text-xs font-bold"
               data-testid="receipt-error-banner"
               role="alert"
             >
@@ -807,7 +807,7 @@ export function ReceiptModal({
               </div>
               {selectedFile ? (
                 <button
-                  className="sticker-btn t-btn t-focus min-h-9 shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-[#111111]"
+                  className="sticker-btn t-btn t-focus text-ink min-h-9 shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold"
                   onClick={resetCaptureState}
                   type="button"
                 >
@@ -851,13 +851,13 @@ export function ReceiptModal({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] border-[#111111] bg-[#161618] px-5 py-3.5">
-          <p className="text-xs font-semibold text-[#C4B5FD]">
+        <div className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-3 border-t-[2.5px] px-5 py-3.5">
+          <p className="text-lavender-soft text-xs font-semibold">
             Saldo dompet belum berubah sebelum kamu tekan Simpan Semua.
           </p>
           <div className="flex items-center gap-2.5">
             <button
-              className="sticker-btn t-btn t-focus min-h-10 rounded-full bg-[#2E2D38] px-4 py-2 text-xs font-bold text-[#FAF8F4]"
+              className="sticker-btn t-btn t-focus bg-raised text-cream min-h-10 rounded-full px-4 py-2 text-xs font-bold"
               disabled={saving}
               onClick={handleClose}
               type="button"
@@ -865,7 +865,7 @@ export function ReceiptModal({
               Batal
             </button>
             <button
-              className="sticker-btn t-btn t-focus inline-flex min-h-10 items-center gap-2 rounded-full bg-[#8AE8A8] px-5 py-2 text-sm font-extrabold text-[#111111]"
+              className="sticker-btn t-btn t-focus bg-mint text-ink inline-flex min-h-10 items-center gap-2 rounded-full px-5 py-2 text-sm font-extrabold"
               data-testid="receipt-save-all-btn"
               disabled={saving || drafts.length === 0 || scanning}
               onClick={() => void handleSaveAllDrafts()}
