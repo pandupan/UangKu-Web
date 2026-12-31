@@ -66,7 +66,7 @@ export function TransactionRow({
 }) {
   const { openTransactionDetail } = useUangkuShell();
   const unsettled = tx.debtStatus && tx.debtStatus !== "SETTLED";
-  const isShared = tx.isCoupleShared || tx.splitMode !== null;
+  const isShared = tx.isCoupleShared || (tx.splitMode ?? "NONE") !== "NONE";
 
   return (
     <li>

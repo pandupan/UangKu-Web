@@ -1,1199 +1,436 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
-import { useId, useMemo, useRef, useState } from "react";
+import type { PointerEvent, ReactNode } from "react";
+import { useState } from "react";
 import { formatIDR, formatIDRCompact } from "@/lib/accounting";
-import { formatDateID } from "@/lib/dates";
-import type {
-  CoupleMemberItem,
-  DailyTrendItem,
-  SpendingByCategoryItem,
-} from "./types";
+import { formatDateID, formatDayLabel, getTodayDateInput } from "@/lib/dates";
+import { ChipGroup } from "./controls";
+import { Balance } from "./layout-parts";
+import { useUangkuShell } from "./shell-context";
+import { formatShare, SpendingRow, toShares } from "./spending";
+import type { DailyTrendItem, SpendingByCategoryItem } from "./types";
 
-type CashflowTab = "cumulative" | "expense" | "table";
-
-const CASHFLOW_TABS: readonly { id: CashflowTab; label: string }[] = [
-  { id: "cumulative", label: "Arus Kas" },
-  { id: "expense", label: "Pengeluaran" },
-  { id: "table", label: "Tabel" },
-];
-
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-];
-
-interface CashflowPoint {
-  cumulative: number;
+interface Day {
   date: string;
-  dayNumber: number;
   expense: number;
-  hasActivity: boolean;
   income: number;
-  net: number;
+  /** Selisih masuk dan keluar sejak tanggal 1. */
+  total: number;
 }
 
-const ISO_DATE_RE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
+type CashflowView = "cumulative" | "expense" | "table";
 
-interface ParsedDateParts {
-  day: number;
-  month: number;
-  year: number;
+const CASHFLOW_VIEWS = [
+  { value: "cumulative", label: "Arus kas", testId: "cashflow-tab-cumulative" },
+  { value: "expense", label: "Keluar", testId: "cashflow-tab-expense" },
+  { value: "table", label: "Tabel", testId: "cashflow-tab-table" },
+] as const;
+
+/** Semua tanggal dalam sebulan, termasuk yang tanpa catatan. */
+function toDays(trend: readonly DailyTrendItem[], month: string): Day[] {
+  const byDate = new Map(trend.map((item) => [item.date, item]));
+  const [year, monthNumber] = month.split("-").map(Number);
+  const today = getTodayDateInput();
+  // Bulan ini berhenti di hari ini, kecuali ada catatan bertanggal sesudahnya.
+  const lastDate = today.startsWith(month)
+    ? [today, trend.at(-1)?.date ?? today].toSorted()[1]
+    : `${month}-${new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()}`;
+
+  let total = 0;
+  return Array.from({ length: Number(lastDate.slice(8)) }, (_, index) => {
+    const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+    const { expense = 0, income = 0 } = byDate.get(date) ?? {};
+    total += income - expense;
+    return { date, expense, income, total };
+  });
 }
 
-function parseIsoDate(dateKey: string): ParsedDateParts | null {
-  const match = ISO_DATE_RE.exec(dateKey);
-  if (!match?.groups) {
-    return null;
-  }
-  const year = Number.parseInt(match.groups.year ?? "", 10);
-  const month = Number.parseInt(match.groups.month ?? "", 10);
-  const day = Number.parseInt(match.groups.day ?? "", 10);
-  if (
-    !(Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day))
-  ) {
-    return null;
-  }
-  return { year, month, day };
+/** Membulatkan ke atas ke angka yang enak dibaca: 1, 2, atau 5 lalu nol. */
+function roundUp(value: number): number {
+  const step = 10 ** Math.floor(Math.log10(value));
+  return ([1, 2, 5].find((factor) => factor * step >= value) ?? 10) * step;
 }
 
-function formatShortDayMonth(dateKey: string): string {
-  const parsed = parseIsoDate(dateKey);
-  if (!parsed) {
-    return dateKey;
-  }
-  const monthLabel = SHORT_MONTHS[parsed.month - 1] ?? "";
-  return monthLabel ? `${parsed.day} ${monthLabel}` : String(parsed.day);
-}
-
-function formatCompactValueOnly(amount: number): string {
-  return formatIDRCompact(amount).replace("Rp ", "");
-}
-
-function resolveWindowBounds(
-  minDay: number,
-  endDay: number,
-  daysInMonth: number
-): { windowEnd: number; windowStart: number } {
-  const span = endDay - minDay + 1;
-  if (span > 14) {
-    return { windowStart: minDay, windowEnd: endDay };
-  }
-  const desired = span <= 7 ? 7 : 14;
-  const targetLen = Math.min(desired, daysInMonth);
-  let windowEnd = Math.max(endDay, targetLen);
-  const windowStart = Math.max(1, windowEnd - targetLen + 1);
-  if (windowEnd - windowStart + 1 < targetLen) {
-    windowEnd = Math.min(daysInMonth, windowStart + targetLen - 1);
-  }
-  return { windowStart, windowEnd };
-}
-
-function aggregateByDate(
-  items: readonly DailyTrendItem[]
-): Map<string, { expense: number; income: number }> {
-  const byDate = new Map<string, { expense: number; income: number }>();
-  for (const item of items) {
-    const existing = byDate.get(item.date) ?? { income: 0, expense: 0 };
-    byDate.set(item.date, {
-      income: existing.income + item.income,
-      expense: existing.expense + item.expense,
-    });
-  }
-  return byDate;
-}
-
-function buildContinuousWindow(
-  rawData: readonly DailyTrendItem[]
-): CashflowPoint[] {
-  const activeOnly = [...rawData]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .filter((item) => item.income > 0 || item.expense > 0);
-  if (activeOnly.length === 0) {
-    return [];
-  }
-
-  const byDate = aggregateByDate(activeOnly);
-  const latest = parseIsoDate(activeOnly.at(-1)?.date ?? "");
-  const earliest = parseIsoDate(activeOnly[0]?.date ?? "");
-
-  if (!(latest && earliest)) {
-    let running = 0;
-    return activeOnly.map((item) => {
-      const net = item.income - item.expense;
-      running += net;
-      return {
-        date: item.date,
-        dayNumber: Number.parseInt(item.date.slice(-2), 10) || 0,
-        income: item.income,
-        expense: item.expense,
-        net,
-        cumulative: running,
-        hasActivity: true,
-      };
-    });
-  }
-
-  const sameMonth =
-    earliest.year === latest.year && earliest.month === latest.month;
-  const minDay = sameMonth ? earliest.day : 1;
-  const daysInMonth = new Date(
-    Date.UTC(latest.year, latest.month, 0)
-  ).getUTCDate();
-  const { windowStart, windowEnd } = resolveWindowBounds(
-    minDay,
-    latest.day,
-    daysInMonth
-  );
-
-  const monthStr = String(latest.month).padStart(2, "0");
-  let running = 0;
-  const points: CashflowPoint[] = [];
-
-  for (let day = windowStart; day <= windowEnd; day += 1) {
-    const key = `${latest.year}-${monthStr}-${String(day).padStart(2, "0")}`;
-    const entry = byDate.get(key);
-    const income = entry?.income ?? 0;
-    const expense = entry?.expense ?? 0;
-    const net = income - expense;
-    running += net;
-    points.push({
-      date: key,
-      dayNumber: day,
-      income,
-      expense,
-      net,
-      cumulative: running,
-      hasActivity: income > 0 || expense > 0,
-    });
-  }
-
-  return points;
-}
-
-function getAxisLabelTone(isSelected: boolean, isActive: boolean): string {
-  if (isSelected) {
-    return "font-bold text-kuning";
-  }
-  if (isActive) {
-    return "font-semibold text-soft";
-  }
-  return "text-[#8A8698]";
-}
-
-function shouldShowAxisLabel(idx: number, total: number): boolean {
-  if (total <= 10) {
-    return true;
-  }
-  if (idx === 0 || idx === total - 1) {
-    return true;
-  }
-  if (total <= 16) {
-    return idx % 2 === 0;
-  }
-  return idx % Math.ceil(total / 7) === 0;
-}
-
-function getMarkerColor(point: CashflowPoint): string {
-  if (point.income > 0 && point.expense > 0) {
-    return "#FFD54F";
-  }
-  if (point.income > 0) {
-    return "#8AE8A8";
-  }
-  if (point.expense > 0) {
-    return "#E85D26";
-  }
-  return "#525060";
-}
-
-function getSignedIDR(amount: number): string {
-  if (amount > 0) {
-    return `+${formatIDR(amount)}`;
-  }
-  return formatIDR(amount);
-}
-
-function CumulativeAreaPlot({
-  points,
-  selectedDate,
-  onSelectDate,
+/** Arus kas satu bulan sebagai garis, batang, atau tabel. */
+export function CashflowChart({
+  month,
+  trend,
 }: {
-  onSelectDate: (date: string) => void;
-  points: readonly CashflowPoint[];
-  selectedDate: string | null;
+  month: string;
+  trend: readonly DailyTrendItem[];
 }) {
-  const values = points.map((p) => p.cumulative);
-  const rawMin = Math.min(0, ...values);
-  const rawMax = Math.max(0, ...values);
-  const rawRange = rawMax - rawMin || 1;
+  const [view, setView] = useState<CashflowView>("cumulative");
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
 
-  const plotMax = rawMax > 0 ? Math.ceil(rawMax * 1.12) : 0;
-  const plotMin = rawMin < 0 ? Math.floor(rawMin * 1.12) : 0;
-  const safeRange = Math.max(1, plotMax - plotMin || rawRange);
-
-  const toYPct = (val: number) =>
-    Math.min(98, Math.max(2, ((plotMax - val) / safeRange) * 100));
-
-  const toXPct = (idx: number) =>
-    points.length <= 1 ? 50 : 4 + (idx / (points.length - 1)) * 92;
-
-  const endingNet = points.at(-1)?.cumulative ?? 0;
-  const lineColor = endingNet >= 0 ? "#FFD54F" : "#E85D26";
-  const areaFill =
-    endingNet >= 0 ? "rgba(255, 213, 79, 0.14)" : "rgba(232, 93, 38, 0.16)";
-
-  const zeroYPct = toYPct(0);
-  const midVal = Math.round((plotMax + plotMin) / 2);
-
-  const lineCoords = points.map((p, idx) => ({
-    x: toXPct(idx),
-    y: toYPct(p.cumulative),
-  }));
-
-  const polylinePoints = lineCoords
-    .map((pt) => `${pt.x.toFixed(2)},${pt.y.toFixed(2)}`)
-    .join(" ");
-
-  const firstX = lineCoords[0]?.x ?? 4;
-  const lastX = lineCoords.at(-1)?.x ?? 96;
-  const areaPoints = [
-    `${firstX.toFixed(2)},${zeroYPct.toFixed(2)}`,
-    ...lineCoords.map((pt) => `${pt.x.toFixed(2)},${pt.y.toFixed(2)}`),
-    `${lastX.toFixed(2)},${zeroYPct.toFixed(2)}`,
-  ].join(" ");
-
-  const showSeparateZeroLine =
-    plotMin < 0 && plotMax > 0 && zeroYPct > 12 && zeroYPct < 88;
+  const days = toDays(trend, month);
+  const activeDays = days.filter((day) => day.income > 0 || day.expense > 0);
+  const lastActive = activeDays.at(-1);
+  if (!lastActive) {
+    return <p className="text-muted">Belum ada catatan di bulan ini.</p>;
+  }
+  const picked = days.find((day) => day.date === pickedDate) ?? lastActive;
+  const plotProps = { days, onPick: setPickedDate, picked };
 
   return (
-    <div className="border-ink bg-canvas rounded-2xl border-2 p-3 sm:p-4">
-      <div className="text-soft flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="border-ink bg-mint h-2.5 w-2.5 rounded-full border" />
-            Masuk
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="border-ink bg-bata h-2.5 w-2.5 rounded-full border" />
-            Keluar
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="border-ink bg-kuning h-2.5 w-2.5 rounded-full border" />
-            Keduanya
-          </span>
-        </div>
-        <span className="text-muted text-[10px] tabular-nums">
-          Saldo kumulatif periode
-        </span>
-      </div>
-
-      <div className="flex gap-2">
-        {/* Y-Axis Labels */}
-        <div
-          aria-hidden="true"
-          className="text-muted flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] tabular-nums sm:w-16"
-        >
-          <span className="truncate">{formatCompactValueOnly(plotMax)}</span>
-          <span className="truncate">{formatCompactValueOnly(midVal)}</span>
-          <span className="truncate">{formatCompactValueOnly(plotMin)}</span>
-        </div>
-
-        {/* Plot Canvas */}
-        <div className="min-w-0 flex-1">
-          <div className="relative h-48 w-full">
-            <svg
-              aria-hidden="true"
-              className="h-full w-full overflow-visible"
-              preserveAspectRatio="none"
-              viewBox="0 0 100 100"
-            >
-              <line
-                stroke="rgba(255,255,255,0.09)"
-                strokeDasharray="2 2"
-                strokeWidth="0.6"
-                x1="0"
-                x2="100"
-                y1="2"
-                y2="2"
-              />
-              <line
-                stroke="rgba(255,255,255,0.09)"
-                strokeDasharray="2 2"
-                strokeWidth="0.6"
-                x1="0"
-                x2="100"
-                y1="50"
-                y2="50"
-              />
-              <line
-                stroke="rgba(255,255,255,0.14)"
-                strokeDasharray={showSeparateZeroLine ? "2 2" : undefined}
-                strokeWidth="0.6"
-                x1="0"
-                x2="100"
-                y1="98"
-                y2="98"
-              />
-              {showSeparateZeroLine ? (
-                <line
-                  stroke="rgba(250,248,244,0.38)"
-                  strokeDasharray="2.5 2"
-                  strokeWidth="0.7"
-                  x1="0"
-                  x2="100"
-                  y1={zeroYPct}
-                  y2={zeroYPct}
-                />
-              ) : null}
-
-              <polygon fill={areaFill} points={areaPoints} />
-              <polyline
-                fill="none"
-                points={polylinePoints}
-                stroke={lineColor}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.6"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-
-            {/* Interactive HTML Marker Overlay (crisp circles, accessible 28px hit targets) */}
-            {points.map((point, idx) => {
-              const x = toXPct(idx);
-              const y = toYPct(point.cumulative);
-              const isSelected = selectedDate === point.date;
-              const markerColor = getMarkerColor(point);
-
-              return (
-                <button
-                  aria-label={`${formatShortDayMonth(point.date)}: masuk ${formatIDR(point.income)}, keluar ${formatIDR(point.expense)}, kumulatif ${formatIDR(point.cumulative)}`}
-                  aria-pressed={isSelected}
-                  className="t-focus absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
-                  key={point.date}
-                  onClick={() => onSelectDate(point.date)}
-                  onFocus={() => onSelectDate(point.date)}
-                  onMouseEnter={() => onSelectDate(point.date)}
-                  style={{ left: `${x}%`, top: `${y}%` }}
-                  type="button"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`block rounded-full motion-safe:transition-transform ${
-                      point.hasActivity
-                        ? `border-ink border-2 ${isSelected ? "ring-kuning ring-offset-canvas h-4 w-4 ring-2 ring-offset-1" : "h-3 w-3"}`
-                        : `${isSelected ? "bg-cream ring-kuning h-2.5 w-2.5 ring-2" : "bg-ink-soft/60 h-1.5 w-1.5"}`
-                    }`}
-                    style={
-                      point.hasActivity
-                        ? { backgroundColor: markerColor }
-                        : undefined
-                    }
-                  />
-                </button>
-              );
-            })}
-          </div>
-
-          {/* X-Axis Labels */}
-          <div aria-hidden="true" className="relative mt-2 h-4 w-full">
-            {points.map((point, idx) => {
-              if (!shouldShowAxisLabel(idx, points.length)) {
-                return null;
-              }
-              const x = toXPct(idx);
-              const isSelected = selectedDate === point.date;
-              return (
-                <span
-                  className={`absolute -translate-x-1/2 text-[10px] tabular-nums ${getAxisLabelTone(isSelected, point.hasActivity)}`}
-                  key={point.date}
-                  style={{ left: `${x}%` }}
-                >
-                  {point.dayNumber}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ExpenseOnlyBarsPlot({
-  points,
-  selectedDate,
-  onSelectDate,
-}: {
-  onSelectDate: (date: string) => void;
-  points: readonly CashflowPoint[];
-  selectedDate: string | null;
-}) {
-  const expenseDays = points.filter((p) => p.expense > 0);
-  const maxExpense = Math.max(0, ...expenseDays.map((p) => p.expense));
-
-  if (expenseDays.length === 0 || maxExpense <= 0) {
-    return (
-      <div className="border-ink-soft bg-canvas text-muted flex h-52 items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center text-sm">
-        Belum ada pengeluaran tercatat pada bulan ini.
-      </div>
-    );
-  }
-
-  const totalExpense = expenseDays.reduce((sum, p) => sum + p.expense, 0);
-  const avgExpense = Math.round(totalExpense / expenseDays.length);
-  const plotMax = Math.ceil(maxExpense * 1.18);
-  const midVal = Math.round(plotMax / 2);
-  const avgLinePct = Math.min(96, Math.max(4, (avgExpense / plotMax) * 100));
-  const showValueLabels = points.length <= 10;
-
-  return (
-    <div className="border-ink bg-canvas rounded-2xl border-2 p-3 sm:p-4">
-      <div className="text-soft flex flex-wrap items-center justify-between gap-2 pb-2 text-[11px] font-semibold">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="border-ink bg-bata h-2.5 w-2.5 rounded-sm border" />
-            Pengeluaran harian
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="border-kuning h-0 w-4 border-t-2 border-dashed" />
-            Rata-rata hari aktif: {formatIDRCompact(avgExpense)}
-          </span>
-        </div>
-        <span className="text-muted text-[10px] tabular-nums">
-          Maks {formatIDRCompact(maxExpense)}
-        </span>
-      </div>
-
-      <div className="flex gap-2">
-        {/* Y-Axis Labels */}
-        <div
-          aria-hidden="true"
-          className="text-muted flex h-48 w-14 shrink-0 flex-col justify-between py-0.5 text-end text-[10px] tabular-nums sm:w-16"
-        >
-          <span className="truncate">{formatCompactValueOnly(plotMax)}</span>
-          <span className="truncate">{formatCompactValueOnly(midVal)}</span>
-          <span className="truncate">0</span>
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="relative h-48 w-full">
-            {/* Horizontal dashed guides + average reference line */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col justify-between"
-            >
-              <div className="border-t border-dashed border-white/10" />
-              <div className="border-t border-dashed border-white/10" />
-              <div className="border-t border-white/15" />
-            </div>
-
-            <div
-              aria-hidden="true"
-              className="border-kuning/80 pointer-events-none absolute right-0 left-0 z-10 border-t-2 border-dashed"
-              style={{ bottom: `${avgLinePct}%` }}
-            />
-
-            {/* Bar Columns */}
-            <div className="relative z-20 flex h-full w-full items-end gap-1 sm:gap-1.5">
-              {points.map((point) => {
-                const isSelected = selectedDate === point.date;
-                const heightPct =
-                  point.expense > 0
-                    ? Math.max(5, Math.round((point.expense / plotMax) * 100))
-                    : 0;
-                const showTopVal =
-                  point.expense > 0 && (showValueLabels || isSelected);
-
-                return (
-                  <button
-                    aria-label={`${formatShortDayMonth(point.date)}: pengeluaran ${formatIDR(point.expense)}`}
-                    aria-pressed={isSelected}
-                    className="t-focus group flex h-full min-w-0 flex-1 flex-col items-center justify-end rounded-md pb-0"
-                    key={point.date}
-                    onClick={() => onSelectDate(point.date)}
-                    onFocus={() => onSelectDate(point.date)}
-                    onMouseEnter={() => onSelectDate(point.date)}
-                    type="button"
-                  >
-                    {showTopVal ? (
-                      <span
-                        className={`mb-1 hidden text-[9px] leading-none font-bold whitespace-nowrap tabular-nums sm:block ${
-                          isSelected ? "text-kuning" : "text-soft"
-                        }`}
-                      >
-                        {formatCompactValueOnly(point.expense)}
-                      </span>
-                    ) : null}
-                    {point.expense > 0 ? (
-                      <span
-                        aria-hidden="true"
-                        className={`border-ink bg-bata block w-full max-w-[30px] rounded-t-md border-2 motion-safe:transition-[filter,transform] ${
-                          isSelected
-                            ? "ring-kuning ring-offset-canvas ring-2 ring-offset-1 brightness-110"
-                            : "group-hover:brightness-110"
-                        }`}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className={`block h-[3px] w-full max-w-[20px] rounded-full ${
-                          isSelected ? "bg-kuning" : "bg-[#3A384A]"
-                        }`}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* X-Axis Day Numbers */}
-          <div
-            aria-hidden="true"
-            className="mt-2 flex w-full items-center gap-1 sm:gap-1.5"
-          >
-            {points.map((point, idx) => {
-              const show = shouldShowAxisLabel(idx, points.length);
-              const isSelected = selectedDate === point.date;
-              return (
-                <span
-                  className={`min-w-0 flex-1 text-center text-[10px] tabular-nums ${
-                    show ? "opacity-100" : "opacity-0 sm:opacity-100"
-                  } ${getAxisLabelTone(isSelected, point.expense > 0)}`}
-                  key={point.date}
-                >
-                  {show || points.length <= 14 ? point.dayNumber : ""}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CashflowLedgerTable({
-  points,
-  totalIncome,
-  totalExpense,
-  netTotal,
-}: {
-  netTotal: number;
-  points: readonly CashflowPoint[];
-  totalExpense: number;
-  totalIncome: number;
-}) {
-  const activeRows = points.filter((p) => p.hasActivity);
-
-  return (
-    <section
-      aria-label="Tabel arus kas harian"
-      className="border-ink bg-canvas overflow-x-auto rounded-2xl border-2"
-    >
-      <table className="w-full border-collapse text-[11px] sm:text-xs">
-        <thead>
-          <tr className="border-ink bg-card text-soft border-b-2">
-            <th
-              className="px-2 py-2 text-start font-bold whitespace-nowrap sm:px-3 sm:py-2.5"
-              scope="col"
-            >
-              Tanggal
-            </th>
-            <th
-              className="px-2 py-2 text-end font-bold whitespace-nowrap sm:px-3 sm:py-2.5"
-              scope="col"
-            >
-              Pemasukan
-            </th>
-            <th
-              className="px-2 py-2 text-end font-bold whitespace-nowrap sm:px-3 sm:py-2.5"
-              scope="col"
-            >
-              Pengeluaran
-            </th>
-            <th
-              className="px-2 py-2 text-end font-bold whitespace-nowrap sm:px-3 sm:py-2.5"
-              scope="col"
-            >
-              Selisih
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {activeRows.map((row) => (
-            <tr
-              className="border-b border-white/10 last:border-b-0"
-              key={row.date}
-            >
-              <td className="text-cream px-2 py-2 font-semibold whitespace-nowrap sm:px-3 sm:py-2.5">
-                {formatDateID(row.date)}
-              </td>
-              <td className="text-mint px-2 py-2 text-end font-semibold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
-                {row.income > 0 ? `+${formatIDR(row.income)}` : "Rp 0"}
-              </td>
-              <td className="text-coral px-2 py-2 text-end font-semibold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
-                {row.expense > 0 ? `-${formatIDR(row.expense)}` : "Rp 0"}
-              </td>
-              <td
-                className={`px-2 py-2 text-end font-bold whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5 ${
-                  row.net >= 0 ? "text-kuning" : "text-coral"
-                }`}
-              >
-                {getSignedIDR(row.net)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr className="border-ink bg-navy border-t-2 font-extrabold">
-            <td className="text-cream px-2 py-2 sm:px-3 sm:py-2.5">Total</td>
-            <td className="text-mint px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
-              +{formatIDR(totalIncome)}
-            </td>
-            <td className="text-coral px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5">
-              -{formatIDR(totalExpense)}
-            </td>
-            <td
-              className={`px-2 py-2 text-end whitespace-nowrap tabular-nums sm:px-3 sm:py-2.5 ${
-                netTotal >= 0 ? "text-kuning" : "text-coral"
-              }`}
-            >
-              {getSignedIDR(netTotal)}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
-    </section>
-  );
-}
-
-export function DailyCashflowBarChart({
-  data,
-}: {
-  data: readonly DailyTrendItem[];
-}) {
-  const baseId = useId();
-  const [activeTab, setActiveTab] = useState<CashflowTab>("cumulative");
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const points = useMemo(() => buildContinuousWindow(data), [data]);
-
-  const metrics = useMemo(() => {
-    let totalIncome = 0;
-    let totalExpense = 0;
-    let maxIncome = 0;
-    let maxExpense = 0;
-    let activeDaysCount = 0;
-
-    for (const point of points) {
-      totalIncome += point.income;
-      totalExpense += point.expense;
-      if (point.income > maxIncome) {
-        maxIncome = point.income;
-      }
-      if (point.expense > maxExpense) {
-        maxExpense = point.expense;
-      }
-      if (point.hasActivity) {
-        activeDaysCount += 1;
-      }
-    }
-
-    return {
-      totalIncome,
-      totalExpense,
-      netTotal: totalIncome - totalExpense,
-      maxIncome,
-      maxExpense,
-      activeDaysCount,
-      hasOutlierIncome: maxExpense > 0 && maxIncome >= 4 * maxExpense,
-    };
-  }, [points]);
-
-  if (points.length === 0) {
-    return (
-      <div className="border-ink-soft text-muted flex h-48 items-center justify-center rounded-2xl border-2 border-dashed bg-[#19182D] p-6 text-center text-sm">
-        Belum ada data arus kas pada bulan ini.
-      </div>
-    );
-  }
-
-  const defaultSelected =
-    [...points].reverse().find((p) => p.hasActivity) ?? points.at(-1) ?? null;
-  const resolvedSelected =
-    points.find((p) => p.date === selectedDate) ?? defaultSelected;
-
-  function handleTabKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number
-  ) {
-    let nextIndex = index;
-    if (event.key === "ArrowRight") {
-      nextIndex = (index + 1) % CASHFLOW_TABS.length;
-    } else if (event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + CASHFLOW_TABS.length) % CASHFLOW_TABS.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = CASHFLOW_TABS.length - 1;
-    } else {
-      return;
-    }
-    event.preventDefault();
-    const nextTab = CASHFLOW_TABS[nextIndex];
-    if (nextTab) {
-      setActiveTab(nextTab.id);
-      tabRefs.current[nextIndex]?.focus();
-    }
-  }
-
-  return (
-    <div className="min-w-0 space-y-3">
-      {/* Compact Metric Row */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
-          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
-            <span className="bg-mint h-2 w-2 shrink-0 rounded-full" />
-            <span className="truncate">Total Masuk</span>
-          </p>
-          <p className="font-display text-mint mt-0.5 truncate text-sm font-bold tabular-nums">
-            {formatIDR(metrics.totalIncome)}
-          </p>
-        </div>
-
-        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
-          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
-            <span className="bg-bata h-2 w-2 shrink-0 rounded-full" />
-            <span className="truncate">Total Keluar</span>
-          </p>
-          <p className="font-display text-coral mt-0.5 truncate text-sm font-bold tabular-nums">
-            {formatIDR(metrics.totalExpense)}
-          </p>
-        </div>
-
-        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
-          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
-            <span className="bg-kuning h-2 w-2 shrink-0 rounded-full" />
-            <span className="truncate">Selisih</span>
-          </p>
-          <p
-            className={`font-display mt-0.5 truncate text-sm font-bold tabular-nums ${
-              metrics.netTotal >= 0 ? "text-kuning" : "text-coral"
-            }`}
-          >
-            {getSignedIDR(metrics.netTotal)}
-          </p>
-        </div>
-
-        <div className="border-ink bg-canvas min-w-0 rounded-xl border-2 px-3 py-2">
-          <p className="text-muted flex items-center gap-1.5 text-[10px] font-bold uppercase">
-            <span className="bg-lavender h-2 w-2 shrink-0 rounded-full" />
-            <span className="truncate">Hari Aktif</span>
-          </p>
-          <p className="font-display text-cream mt-0.5 truncate text-sm font-bold tabular-nums">
-            {metrics.activeDaysCount} hari
-          </p>
-        </div>
-      </div>
-
-      {/* View Switcher Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          aria-label="Pilih tampilan grafik arus kas"
-          className="border-ink bg-canvas inline-flex rounded-full border-2 p-1"
-          role="tablist"
-        >
-          {CASHFLOW_TABS.map((tab, index) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                aria-controls={`${baseId}-panel-${tab.id}`}
-                aria-selected={isActive}
-                className={`t-focus min-h-8 rounded-full px-3 py-1 text-xs font-extrabold whitespace-nowrap motion-safe:transition-colors ${
-                  isActive
-                    ? "border-ink bg-kuning text-ink border"
-                    : "text-soft border border-transparent hover:text-white"
-                }`}
-                data-testid={`cashflow-tab-${tab.id}`}
-                id={`${baseId}-tab-${tab.id}`}
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                onKeyDown={(e) => handleTabKeyDown(e, index)}
-                ref={(el) => {
-                  tabRefs.current[index] = el;
-                }}
-                role="tab"
-                tabIndex={isActive ? 0 : -1}
-                type="button"
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <span className="text-muted text-[11px] tabular-nums">
-          {points.length} hari ditampilkan
-        </span>
-      </div>
-
-      {/* Outlier Scale Hint */}
-      {activeTab === "cumulative" && metrics.hasOutlierIncome ? (
-        <div className="border-kuning/40 bg-kuning/10 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] text-[#F7E8B0]">
-          <span>
-            Pemasukan jauh lebih besar dari pengeluaran harian. Pilih tab{" "}
-            <strong className="text-kuning">Pengeluaran</strong> agar grafik
-            belanja tetap terbaca jelas.
-          </span>
-          <button
-            className="t-focus border-ink bg-kuning text-ink shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold"
-            onClick={() => setActiveTab("expense")}
-            type="button"
-          >
-            Lihat Pengeluaran
-          </button>
-        </div>
-      ) : null}
-
-      {/* Active Panel */}
-      <div
-        aria-labelledby={`${baseId}-tab-${activeTab}`}
-        id={`${baseId}-panel-${activeTab}`}
-        role="tabpanel"
-      >
-        {activeTab === "cumulative" ? (
-          <CumulativeAreaPlot
-            onSelectDate={setSelectedDate}
-            points={points}
-            selectedDate={resolvedSelected?.date ?? null}
-          />
-        ) : null}
-        {activeTab === "expense" ? (
-          <ExpenseOnlyBarsPlot
-            onSelectDate={setSelectedDate}
-            points={points}
-            selectedDate={resolvedSelected?.date ?? null}
-          />
-        ) : null}
-        {activeTab === "table" ? (
-          <CashflowLedgerTable
-            netTotal={metrics.netTotal}
-            points={points}
-            totalExpense={metrics.totalExpense}
-            totalIncome={metrics.totalIncome}
-          />
-        ) : null}
-      </div>
-
-      {/* Selected Day Readout (always mounted in chart tabs for polite SR updates) */}
-      {activeTab === "table" ? null : (
-        <div
-          aria-live="polite"
-          className="border-ink bg-canvas flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs"
-          role="status"
-        >
-          {resolvedSelected ? (
-            <>
-              <span className="text-cream font-bold">
-                {formatDateID(resolvedSelected.date)}
-              </span>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                <span className="text-mint">
-                  Masuk{" "}
-                  <strong className="font-bold">
-                    {formatIDR(resolvedSelected.income)}
-                  </strong>
-                </span>
-                <span className="text-coral">
-                  Keluar{" "}
-                  <strong className="font-bold">
-                    {formatIDR(resolvedSelected.expense)}
-                  </strong>
-                </span>
-                <span className="text-kuning">
-                  {activeTab === "cumulative" ? "Kumulatif " : "Selisih "}
-                  <strong className="font-bold">
-                    {getSignedIDR(
-                      activeTab === "cumulative"
-                        ? resolvedSelected.cumulative
-                        : resolvedSelected.net
-                    )}
-                  </strong>
-                </span>
-              </div>
-            </>
-          ) : (
-            <span className="text-muted">
-              Pilih tanggal pada grafik untuk melihat detail.
-            </span>
-          )}
-        </div>
+    <div className="grid grid-cols-1 gap-4">
+      <ChipGroup
+        fill
+        label="Tampilan arus kas"
+        onChange={setView}
+        options={CASHFLOW_VIEWS}
+        value={view}
+      />
+      {view === "cumulative" ? <TotalLine {...plotProps} /> : null}
+      {view === "expense" ? <ExpenseBars {...plotProps} /> : null}
+      {view === "table" ? (
+        <CashflowTable days={activeDays} />
+      ) : (
+        <DayDetail day={picked} showTotal={view === "cumulative"} />
       )}
     </div>
   );
 }
 
-export function CategorySpendingDonut({
-  items,
-}: {
-  items: readonly SpendingByCategoryItem[];
-}) {
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const validItems = items.filter((item) => item.amount > 0);
-  const total = validItems.reduce((sum, item) => sum + item.amount, 0);
+interface PlotProps {
+  days: readonly Day[];
+  onPick: (date: string) => void;
+  picked: Day;
+}
 
-  if (validItems.length === 0 || total <= 0) {
-    return (
-      <div className="border-ink-soft text-muted flex h-48 items-center justify-center rounded-2xl border-2 border-dashed bg-[#19182D] p-6 text-center text-sm">
-        Belum ada pengeluaran tercatat bulan ini.
-      </div>
-    );
-  }
-
-  const radius = 56;
-  const circumference = 2 * Math.PI * radius;
-  let cumulativeOffset = 0;
-  const focusedItem =
-    validItems.find((item) => (item.categoryId ?? item.name) === activeKey) ??
-    null;
-  const focusedPct = focusedItem
-    ? Math.round((focusedItem.amount / total) * 100)
-    : null;
+function TotalLine(props: PlotProps) {
+  const { days, picked } = props;
+  const values = days.map((day) => day.total);
+  const highest = Math.max(0, ...values);
+  const lowest = Math.min(0, ...values);
+  const max = highest && roundUp(highest);
+  const min = lowest && -roundUp(-lowest);
+  const toX = (index: number) => ((index + 0.5) / days.length) * 100;
+  const toY = (value: number) => ((max - value) / (max - min || 1)) * 100;
+  const line = values
+    .map((value, index) => `${toX(index)},${toY(value)}`)
+    .join(" ");
 
   return (
-    <div className="grid min-w-0 grid-cols-1 items-center gap-5 sm:grid-cols-[160px_minmax(0,1fr)]">
-      <div className="relative mx-auto flex h-40 w-40 shrink-0 items-center justify-center">
-        <svg
-          aria-label="Diagram pengeluaran per kategori"
-          className="h-40 w-40 -rotate-90"
-          role="img"
-          viewBox="0 0 150 150"
-        >
-          <title>
-            Distribusi pengeluaran per kategori dengan total {formatIDR(total)}
-          </title>
-          <circle
-            cx="75"
-            cy="75"
-            fill="none"
-            r={radius}
-            stroke="#111111"
-            strokeWidth="26"
-          />
-          {validItems.map((item) => {
-            const key = item.categoryId ?? item.name;
-            const fraction = item.amount / total;
-            const dashLength = fraction * circumference;
-            const dashOffset = -cumulativeOffset;
-            cumulativeOffset += dashLength;
-            const isDimmed = activeKey !== null && activeKey !== key;
-            return (
-              <circle
-                className="motion-safe:transition-opacity"
-                cx="75"
-                cy="75"
-                fill="none"
-                key={key}
-                opacity={isDimmed ? 0.3 : 1}
-                r={radius}
-                stroke={item.color || "#FFD54F"}
-                strokeDasharray={`${Math.max(2, dashLength - 2)} ${circumference}`}
-                strokeDashoffset={dashOffset}
-                strokeWidth={activeKey === key ? "23" : "20"}
+    <DayPlot {...props} max={max} min={min}>
+      <svg
+        aria-hidden="true"
+        height="100%"
+        overflow="visible"
+        preserveAspectRatio="none"
+        viewBox="0 0 100 100"
+        width="100%"
+      >
+        <polygon
+          className="fill-kuning/12"
+          points={`${toX(0)},${toY(0)} ${line} ${toX(days.length - 1)},${toY(0)}`}
+        />
+        <polyline
+          className="stroke-kuning fill-none stroke-2"
+          points={line}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <circle
+        className="fill-kuning stroke-card stroke-2"
+        cx={`${toX(days.indexOf(picked))}%`}
+        cy={`${toY(picked.total)}%`}
+        r={6}
+      />
+    </DayPlot>
+  );
+}
+
+function ExpenseBars(props: PlotProps) {
+  const { days, picked } = props;
+  const spent = days.map((day) => day.expense).filter((value) => value > 0);
+  if (spent.length === 0) {
+    return <p className="text-muted">Belum ada uang keluar di bulan ini.</p>;
+  }
+  const highest = Math.max(...spent);
+  const max = roundUp(highest);
+  const average = spent.reduce((sum, value) => sum + value, 0) / spent.length;
+  const band = 100 / days.length;
+
+  return (
+    <>
+      <DayPlot {...props} max={max} min={0}>
+        {/* Ujung bawah batang sengaja melewati garis dasar supaya hanya ujung atasnya yang membulat. */}
+        <svg aria-hidden="true" height="100%" width="100%">
+          {days.map((day, index) =>
+            day.expense > 0 ? (
+              <rect
+                className={day === picked ? "fill-coral" : "fill-bata"}
+                height={`${(day.expense / max) * 100 + 10}%`}
+                key={day.date}
+                rx={3}
+                width={`${band * 0.7}%`}
+                x={`${band * (index + 0.15)}%`}
+                y={`${(1 - day.expense / max) * 100}%`}
               />
-            );
-          })}
-          <circle
-            cx="75"
-            cy="75"
-            fill="#161618"
-            r="43"
-            stroke="#111111"
-            strokeWidth="3"
-          />
+            ) : null
+          )}
         </svg>
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
-          <span className="text-muted max-w-full truncate text-[10px] font-bold tracking-wider uppercase">
-            {focusedItem ? focusedItem.name : "Total"}
+      </DayPlot>
+      <p className="text-muted text-sm">
+        Rata-rata <Balance value={Math.round(average)} /> per hari belanja,
+        paling besar <Balance value={highest} />.
+      </p>
+    </>
+  );
+}
+
+/**
+ * Bidang grafik dengan satu kolom per tanggal. Tanggal dipilih dengan menunjuk,
+ * menggeser jari, atau tombol panah lewat <input type="range"> yang tidak terlihat.
+ */
+function DayPlot({
+  children,
+  days,
+  max,
+  min,
+  onPick,
+  picked,
+}: PlotProps & { children: ReactNode; max: number; min: number }) {
+  const { balanceHidden } = useUangkuShell();
+  const pickedIndex = days.indexOf(picked);
+  const band = 100 / days.length;
+  const toY = (value: number) => ((max - value) / (max - min || 1)) * 100;
+  // Label yang terlalu dekat dengan garis nol dilewati supaya tidak bertumpuk.
+  const ticks = [max, 0, min].filter(
+    (value, index) => index === 1 || Math.abs(toY(value) - toY(0)) > 10
+  );
+  const labelStep = Math.ceil(days.length / 6);
+
+  function pickAt(event: PointerEvent<HTMLDivElement>) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const index = Math.floor(((event.clientX - left) / width) * days.length);
+    onPick(days[Math.min(days.length - 1, Math.max(0, index))].date);
+  }
+
+  return (
+    <div className="flex gap-2 pt-2">
+      <div aria-hidden="true" className="relative h-44 w-11 shrink-0">
+        {ticks.map((value) => (
+          <span
+            className="text-muted absolute right-0 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums"
+            key={value}
+            style={{ top: `${toY(value)}%` }}
+          >
+            {balanceHidden ? "•••" : formatIDRCompact(value).replace("Rp ", "")}
           </span>
-          <span className="font-display text-cream text-sm font-bold tabular-nums">
-            {formatIDRCompact(focusedItem ? focusedItem.amount : total)}
-          </span>
-          {focusedPct === null ? null : (
-            <span className="text-kuning text-[10px] font-bold tabular-nums">
-              {focusedPct}%
-            </span>
+        ))}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div
+          className="has-focus-visible:outline-kuning relative h-44 cursor-pointer touch-pan-y rounded-lg outline-offset-4 has-focus-visible:outline-2"
+          data-testid="cashflow-plot"
+          onPointerDown={pickAt}
+          onPointerMove={pickAt}
+        >
+          <svg aria-hidden="true" className="h-full w-full overflow-visible">
+            {ticks.map((value) => (
+              <line
+                className="stroke-line"
+                key={value}
+                x1="0"
+                x2="100%"
+                y1={`${toY(value)}%`}
+                y2={`${toY(value)}%`}
+              />
+            ))}
+            <rect
+              className="fill-cream/10"
+              height="100%"
+              rx={4}
+              width={`${band}%`}
+              x={`${band * pickedIndex}%`}
+            />
+            {children}
+          </svg>
+          <input
+            aria-label="Pilih tanggal"
+            aria-valuetext={`${formatDayLabel(picked.date)}, ${
+              balanceHidden
+                ? "nominal disembunyikan"
+                : `masuk ${formatIDR(picked.income)}, keluar ${formatIDR(picked.expense)}`
+            }`}
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+            data-testid="cashflow-day-slider"
+            max={days.length - 1}
+            min={0}
+            onChange={(event) => onPick(days[Number(event.target.value)].date)}
+            type="range"
+            value={pickedIndex}
+          />
+        </div>
+        <div aria-hidden="true" className="relative mt-1.5 h-4">
+          {days.map((day, index) =>
+            index % labelStep === 0 ? (
+              <span
+                className="text-muted absolute -translate-x-1/2 text-xs tabular-nums"
+                key={day.date}
+                style={{ left: `${band * (index + 0.5)}%` }}
+              >
+                {index + 1}
+              </span>
+            ) : null
           )}
         </div>
       </div>
-
-      <ul className="min-w-0 space-y-2">
-        {validItems.slice(0, 6).map((item) => {
-          const key = item.categoryId ?? item.name;
-          const pct = Math.round((item.amount / total) * 100);
-          const isActive = activeKey === key;
-          return (
-            <li key={key}>
-              <button
-                aria-pressed={isActive}
-                className={`t-focus flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-start text-xs motion-safe:transition-colors ${
-                  isActive
-                    ? "border-kuning bg-navy"
-                    : "border-ink bg-canvas hover:bg-[#1C1C22]"
-                }`}
-                onClick={() => setActiveKey(isActive ? null : key)}
-                onMouseEnter={() => setActiveKey(key)}
-                onMouseLeave={() => setActiveKey(null)}
-                type="button"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="border-ink h-3.5 w-3.5 shrink-0 rounded-full border-2"
-                    style={{ backgroundColor: item.color || "#FFD54F" }}
-                  />
-                  <span
-                    className="text-cream truncate font-semibold"
-                    title={item.name}
-                  >
-                    {item.name}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-cream font-bold tabular-nums">
-                    {formatIDR(item.amount)}
-                  </span>
-                  <span className="bg-raised text-kuning rounded-full px-1.5 py-0.5 text-[10px] tabular-nums">
-                    {pct}%
-                  </span>
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }
 
-export function CoupleComparisonBars({
-  members,
-  paidByMember,
-  effectiveShareByMember,
-}: {
-  effectiveShareByMember: Record<string, number>;
-  members: readonly CoupleMemberItem[];
-  paidByMember: Record<string, number>;
-}) {
-  const maxVal = Math.max(
-    1,
-    ...members.flatMap((m) => [
-      paidByMember[m.userId] ?? 0,
-      effectiveShareByMember[m.userId] ?? 0,
-    ])
+function DayDetail({ day, showTotal }: { day: Day; showTotal: boolean }) {
+  const rows = [
+    { label: "Masuk", value: day.income },
+    { label: "Keluar", value: day.expense },
+    showTotal
+      ? { label: "Selisih sejak tanggal 1", signed: true, value: day.total }
+      : { label: "Selisih", signed: true, value: day.income - day.expense },
+  ];
+  return (
+    <div className="bg-raised rounded-2xl px-4 py-3" data-testid="cashflow-day">
+      <p className="text-cream font-bold">{formatDayLabel(day.date)}</p>
+      <dl className="mt-1 grid gap-1 text-[15px]">
+        {rows.map(({ label, ...amount }) => (
+          <div className="flex flex-wrap justify-between gap-x-3" key={label}>
+            <dt className="text-soft">{label}</dt>
+            <dd className="text-cream ml-auto font-bold whitespace-nowrap">
+              <Balance {...amount} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
+}
+
+function CashflowTable({ days }: { days: readonly Day[] }) {
+  const { balanceHidden } = useUangkuShell();
+  const sum = (key: "expense" | "income") =>
+    days.reduce((total, day) => total + day[key], 0);
+  const rows = [
+    ...days.map((day) => ({
+      ...day,
+      label: formatDateID(day.date).slice(0, -5),
+    })),
+    { expense: sum("expense"), income: sum("income"), label: "Total" },
+  ];
+  const toText = (value: number) =>
+    balanceHidden ? "••••••" : formatIDR(value).replace("Rp ", "");
+  return (
+    <div className="overflow-x-auto">
+      <table
+        className="w-full text-right text-sm whitespace-nowrap tabular-nums [&_:is(td,th)]:py-2 [&_:is(td,th)]:pl-2 [&_:is(td,th):first-child]:pl-0 [&_:is(td,th):first-child]:text-left"
+        data-testid="cashflow-table"
+      >
+        <caption className="text-muted pb-2 text-left">
+          {days.length} hari dengan catatan, dalam Rupiah
+        </caption>
+        <thead className="text-muted">
+          <tr>
+            <th scope="col">Tanggal</th>
+            <th scope="col">Masuk</th>
+            <th scope="col">Keluar</th>
+            <th scope="col">Selisih</th>
+          </tr>
+        </thead>
+        <tbody className="divide-line divide-y">
+          {rows.map((row) => (
+            <tr className="last:font-bold" key={row.label}>
+              <th scope="row">{row.label}</th>
+              <td>{toText(row.income)}</td>
+              <td>{toText(row.expense)}</td>
+              <td>{toText(row.income - row.expense)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const RADIUS = 54;
+const RING = 2 * Math.PI * RADIUS;
+
+/** Uang keluar per kategori. Tekan atau tunjuk satu baris untuk menyorot bagiannya. */
+export function SpendingDonut({
+  items,
+}: {
+  items: readonly SpendingByCategoryItem[];
+}) {
+  const { balanceHidden } = useUangkuShell();
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
+  const shares = toShares(items);
+  if (shares.length === 0) {
+    return <p className="text-muted">Belum ada uang keluar di bulan ini.</p>;
+  }
+  const active = shares.find((item) => item.key === (hoveredKey ?? pickedKey));
+  const amount =
+    active?.amount ?? shares.reduce((sum, item) => sum + item.amount, 0);
+  let start = 0;
 
   return (
-    <div className="min-w-0 space-y-4">
-      {members.map((member, idx) => {
-        const paid = paidByMember[member.userId] ?? 0;
-        const share = effectiveShareByMember[member.userId] ?? 0;
-        const paidPct = Math.round((paid / maxVal) * 100);
-        const sharePct = Math.round((share / maxVal) * 100);
-        const accentColor = idx === 0 ? "#FFD54F" : "#8AE8A8";
-
-        return (
-          <div
-            className="border-ink bg-canvas min-w-0 rounded-2xl border-2 p-4"
-            key={member.userId}
-          >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="border-ink inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2"
-                  style={{ backgroundColor: accentColor }}
-                />
-                <span
-                  className="font-display text-cream truncate text-base font-bold"
-                  title={member.user.name}
-                >
-                  {member.user.name}
-                </span>
-              </div>
-              <span className="text-muted shrink-0 text-xs tabular-nums">
-                {member.role === "OWNER" ? "Pembuat Ruang" : "Pasangan"}
-              </span>
-            </div>
-
-            <div className="space-y-2.5 text-xs">
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-muted">Total Dibayarkan</span>
-                  <span className="text-cream font-bold tabular-nums">
-                    {formatIDR(paid)}
-                  </span>
-                </div>
-                <div
-                  aria-label={`Total dibayarkan ${member.user.name}: ${formatIDR(paid)}`}
-                  aria-valuemax={maxVal}
-                  aria-valuemin={0}
-                  aria-valuenow={paid}
-                  className="border-ink bg-raised h-3 overflow-hidden rounded-full border-2"
-                  role="progressbar"
-                >
-                  <div
-                    className="h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
-                    style={{
-                      width: `${paid > 0 ? Math.max(6, paidPct) : 0}%`,
-                      backgroundColor: accentColor,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-muted">Porsi Beban Efektif</span>
-                  <span className="text-lavender-soft font-bold tabular-nums">
-                    {formatIDR(share)}
-                  </span>
-                </div>
-                <div
-                  aria-label={`Porsi beban efektif ${member.user.name}: ${formatIDR(share)}`}
-                  aria-valuemax={maxVal}
-                  aria-valuemin={0}
-                  aria-valuenow={share}
-                  className="border-ink bg-raised h-3 overflow-hidden rounded-full border-2"
-                  role="progressbar"
-                >
-                  <div
-                    className="bg-lavender h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
-                    style={{
-                      width: `${share > 0 ? Math.max(6, sharePct) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+    <div className="grid grid-cols-1 gap-4">
+      <div className="relative mx-auto h-44 w-44">
+        <svg aria-hidden="true" className="-rotate-90" viewBox="0 0 140 140">
+          {shares.map((item) => {
+            const offset = -start * RING;
+            start += item.share;
+            return (
+              <circle
+                className="fill-none"
+                cx={70}
+                cy={70}
+                key={item.key}
+                opacity={active && active !== item ? 0.3 : 1}
+                r={RADIUS}
+                stroke={item.color}
+                strokeDasharray={`${Math.max(1, item.share * RING - 2)} ${RING}`}
+                strokeDashoffset={offset}
+                strokeWidth={22}
+              />
+            );
+          })}
+        </svg>
+        <p className="absolute inset-0 flex flex-col items-center justify-center px-10 text-center">
+          <span className="text-muted line-clamp-2 text-sm break-words">
+            {active?.name ?? "Total"}
+          </span>
+          <span className="text-cream font-bold">
+            {balanceHidden ? "Rp •••" : formatIDRCompact(amount)}
+          </span>
+          {active ? (
+            <span className="text-soft text-sm">
+              {formatShare(active.share)}
+            </span>
+          ) : null}
+        </p>
+      </div>
+      <ul>
+        {shares.map((item) => (
+          <li key={item.key}>
+            <button
+              aria-pressed={item.key === pickedKey}
+              className="t-focus hover:bg-raised aria-pressed:bg-raised -mx-2 block w-[calc(100%+1rem)] rounded-xl px-2"
+              data-testid={`spending-${item.key}`}
+              onClick={() =>
+                setPickedKey(item.key === pickedKey ? null : item.key)
+              }
+              onPointerEnter={() => setHoveredKey(item.key)}
+              onPointerLeave={() => setHoveredKey(null)}
+              type="button"
+            >
+              <SpendingRow item={item} />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
