@@ -129,6 +129,9 @@ test("lembar Saring: dompet, kategori, lalu dihapus satu per satu", async ({
 
   await page.getByTestId("active-filter-categoryId").click();
   await expect(rows(page)).toHaveCount(2);
+  await openList(page, `?month=${dateKey().slice(0, 7)}&categoryId=${food}`);
+  await expect(rows(page)).toHaveCount(1);
+  await openList(page, `?walletId=${tunai}`);
   await page.getByTestId("clear-filters-btn").click();
   await expectQuery(page, "");
   await expect(rows(page)).toHaveCount(3);

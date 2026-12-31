@@ -416,6 +416,52 @@ test("foto struk dibaca, dicek, lalu disimpan sekaligus", async ({ user }) => {
   await expectBalances(970_000, 2_000_000);
 });
 
+test("lebih dari delapan dompet jadi daftar yang bisa dicari", async ({
+  user,
+}) => {
+  const { page } = user;
+  const { expectBalances, gopay } = await seedWallets(user);
+  await Promise.all(
+    Array.from({ length: 7 }, (_, index) =>
+      user.api("POST", "/api/wallets", {
+        balance: 0,
+        name: `Celengan ${index + 1}`,
+        type: "CASH",
+      })
+    )
+  );
+  await openForm(page);
+  await page.getByTestId("tx-amount-input").fill("20000");
+  const trigger = page.getByTestId("tx-wallet-select");
+  const list = page.getByRole("listbox");
+  await trigger.click();
+  await expect(list.getByRole("option")).toHaveCount(9);
+
+  // Esc hanya menutup daftarnya. Isian di lembar tetap ada dan tidak ditanya apa-apa.
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.getByTestId("discard-prompt")).toHaveCount(0);
+  await expect(page.getByTestId("tx-amount-input")).toHaveValue("Rp 20.000");
+
+  // Papan ketik: huruf langsung mencari, Enter memilih tanpa mengirim formulir.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("gopay");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(page.getByTestId("transaction-modal")).toBeVisible();
+  await expect(trigger).toContainText("GoPay");
+
+  await trigger.click();
+  await expect(
+    page.getByTestId(`tx-wallet-select-option-${gopay}`)
+  ).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await save(page);
+  await expectBalances(1_000_000, 1_980_000);
+});
+
 test("membatalkan pilih file tidak menutup lembarnya", async ({ user }) => {
   const { page } = user;
   await openForm(page);

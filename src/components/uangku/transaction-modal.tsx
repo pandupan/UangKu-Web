@@ -82,7 +82,7 @@ export function TransactionModal({
   const [hasPad] = useState(
     () => window.matchMedia("(pointer: coarse)").matches
   );
-  const [padOpen, setPadOpen] = useState(hasPad);
+  const [padOpen, setPadOpen] = useState(hasPad && !isEditing);
 
   const form = withDefaults(
     draft,
