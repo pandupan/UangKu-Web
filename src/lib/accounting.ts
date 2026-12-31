@@ -88,6 +88,9 @@ export interface BudgetProgressResult {
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const IDR_THOUSANDS_REGEX = /\B(?=(?:\d{3})+(?!\d))/gu;
 
+/** Aturan keuangan dilanggar. Pesannya aman ditampilkan ke pengguna. */
+export class DomainError extends Error {}
+
 function isDefined<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
@@ -100,7 +103,9 @@ export function assertPositiveIntegerIDR(
   label = "Nominal"
 ): number {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error(`${label} harus berupa bilangan bulat positif (IDR).`);
+    throw new DomainError(
+      `${label} harus berupa bilangan bulat positif (IDR).`
+    );
   }
   return amount;
 }
@@ -113,7 +118,9 @@ export function assertNonNegativeIntegerIDR(
   label = "Nominal"
 ): number {
   if (!Number.isSafeInteger(amount) || amount < 0) {
-    throw new Error(`${label} harus berupa bilangan bulat non-negatif (IDR).`);
+    throw new DomainError(
+      `${label} harus berupa bilangan bulat non-negatif (IDR).`
+    );
   }
   return amount;
 }
@@ -169,7 +176,7 @@ function calculateEachPaysSplit(
     assertNonNegativeIntegerIDR(customPayerShare, "Porsi pembayar");
     assertNonNegativeIntegerIDR(customPartnerShare, "Porsi pasangan");
     if (customPayerShare + customPartnerShare !== totalAmount) {
-      throw new Error(
+      throw new DomainError(
         `Total porsi (${formatIDR(customPayerShare + customPartnerShare)}) harus sama dengan nominal transaksi (${formatIDR(totalAmount)}).`
       );
     }
@@ -182,7 +189,9 @@ function calculateEachPaysSplit(
   if (isDefined(customPayerShare)) {
     assertNonNegativeIntegerIDR(customPayerShare, "Porsi pembayar");
     if (customPayerShare > totalAmount) {
-      throw new Error("Porsi pembayar tidak boleh melebihi nominal transaksi.");
+      throw new DomainError(
+        "Porsi pembayar tidak boleh melebihi nominal transaksi."
+      );
     }
     return {
       payerShareAmount: customPayerShare,
@@ -193,7 +202,9 @@ function calculateEachPaysSplit(
   if (isDefined(customPartnerShare)) {
     assertNonNegativeIntegerIDR(customPartnerShare, "Porsi pasangan");
     if (customPartnerShare > totalAmount) {
-      throw new Error("Porsi pasangan tidak boleh melebihi nominal transaksi.");
+      throw new DomainError(
+        "Porsi pasangan tidak boleh melebihi nominal transaksi."
+      );
     }
     return {
       payerShareAmount: totalAmount - customPartnerShare,
@@ -245,7 +256,7 @@ export function calculatePatunganSplit(
 
   // CUSTOM split
   if (!(isDefined(customPayerShare) && isDefined(customPartnerShare))) {
-    throw new Error(
+    throw new DomainError(
       "Porsi pembayar dan porsi pasangan wajib diisi untuk Patungan kustom."
     );
   }
@@ -253,7 +264,7 @@ export function calculatePatunganSplit(
   assertNonNegativeIntegerIDR(customPartnerShare, "Porsi pasangan");
 
   if (customPayerShare + customPartnerShare !== totalAmount) {
-    throw new Error(
+    throw new DomainError(
       `Total porsi (${formatIDR(customPayerShare + customPartnerShare)}) harus sama dengan nominal transaksi (${formatIDR(totalAmount)}).`
     );
   }
@@ -264,300 +275,241 @@ export function calculatePatunganSplit(
   };
 }
 
-function calculateExpenseCreationDeltas(
-  tx: TransactionAccountingInput
-): WalletDelta[] {
-  if (tx.splitMode !== "EACH_PAYS") {
-    if (!tx.walletId) {
-      throw new Error("Dompet wajib dipilih untuk Pengeluaran.");
-    }
-    return [{ walletId: tx.walletId, delta: -tx.amount }];
+/** Porsi pengeluaran yang benar-benar ditanggung pengguna ini. */
+export function personalExpense(
+  tx: Pick<
+    TransactionAccountingInput,
+    | "amount"
+    | "counterpartyUserId"
+    | "partnerShareAmount"
+    | "payerShareAmount"
+    | "splitMode"
+    | "type"
+    | "userId"
+  >,
+  userId: string
+): number {
+  if (tx.type !== "EXPENSE") {
+    return 0;
   }
-
-  const { payerShareAmount, partnerShareAmount } = calculatePatunganSplit(
+  if (tx.splitMode !== "EACH_PAYS") {
+    return tx.userId === userId ? tx.amount : 0;
+  }
+  const shares = calculatePatunganSplit(
     tx.amount,
     "EACH_PAYS",
     tx.payerShareAmount,
     tx.partnerShareAmount
   );
-  const deltas: WalletDelta[] = [];
-
-  if (payerShareAmount > 0) {
-    if (!tx.walletId) {
-      throw new Error(
-        "Dompet pembayar wajib dipilih untuk pengeluaran bayar masing-masing."
-      );
-    }
-    deltas.push({ walletId: tx.walletId, delta: -payerShareAmount });
+  if (tx.userId === userId) {
+    return shares.payerShareAmount;
   }
-
-  if (partnerShareAmount > 0) {
-    if (!tx.partnerWalletId) {
-      throw new Error(
-        "Dompet pasangan wajib dipilih untuk pengeluaran bayar masing-masing."
-      );
-    }
-    deltas.push({
-      walletId: tx.partnerWalletId,
-      delta: -partnerShareAmount,
-    });
-  }
-
-  return mergeWalletDeltas(deltas);
+  return tx.counterpartyUserId === userId ? shares.partnerShareAmount : 0;
 }
 
 /**
- * Returns wallet balance deltas when a transaction is initially created.
- *
- * Rules (PRD 3.2, 3.3, 3.4 & ADR 0005):
- * - INCOME: +amount on walletId.
- * - EXPENSE (regular or Patungan parent): -amount on walletId.
- * - EXPENSE (EACH_PAYS): -payerShareAmount on walletId, -partnerShareAmount on partnerWalletId.
- * - TRANSFER: -amount on walletId, +amount on targetWalletId (different wallets).
- * - DEBT: 0 (no wallet mutation on creation; deducts only upon settlement).
- * - RECEIVABLE (standalone external): -amount on walletId immediately.
- * - RECEIVABLE (derived from Patungan parent, linkedTransactionId != null):
- *   0 because the parent EXPENSE already deducted the full amount from the payer's wallet.
+ * Perubahan saldo dari sebuah catatan, termasuk pelunasannya bila sudah lunas (ADR 0005):
+ * - INCOME: menambah dompet. EXPENSE: memotong dompet.
+ * - EXPENSE bayar masing-masing: memotong dompet kedua pihak sesuai porsinya.
+ * - TRANSFER: memindahkan antar dua dompet.
+ * - DEBT: memotong dompet hanya saat dilunasi.
+ * - RECEIVABLE: memotong dompet pemberi saat dibuat, menambah dompet saat dilunasi.
+ *   Piutang hasil Patungan dan catatan cermin milik teman tidak punya dompet
+ *   sehingga tidak mengubah saldo saat dibuat.
  */
+function calculateWalletEffects(tx: TransactionAccountingInput): WalletDelta[] {
+  const deltas: WalletDelta[] = [];
+  const add = (walletId: string | null | undefined, delta: number) => {
+    if (walletId) {
+      deltas.push({ walletId, delta });
+    }
+  };
+
+  switch (tx.type) {
+    case "INCOME": {
+      add(tx.walletId, tx.amount);
+      break;
+    }
+    case "EXPENSE": {
+      if (tx.splitMode === "EACH_PAYS") {
+        const shares = calculatePatunganSplit(
+          tx.amount,
+          "EACH_PAYS",
+          tx.payerShareAmount,
+          tx.partnerShareAmount
+        );
+        add(tx.walletId, -shares.payerShareAmount);
+        add(tx.partnerWalletId, -shares.partnerShareAmount);
+      } else {
+        add(tx.walletId, -tx.amount);
+      }
+      break;
+    }
+    case "TRANSFER": {
+      add(tx.walletId, -tx.amount);
+      add(tx.targetWalletId, tx.amount);
+      break;
+    }
+    case "RECEIVABLE": {
+      add(tx.walletId, -tx.amount);
+      break;
+    }
+    default: {
+      break;
+    }
+  }
+
+  if (tx.debtStatus === "SETTLED") {
+    add(tx.settlementWalletId, tx.type === "DEBT" ? -tx.amount : tx.amount);
+  }
+  return mergeWalletDeltas(deltas);
+}
+
+function assertRequiredWallets(tx: TransactionAccountingInput): void {
+  if (tx.type === "TRANSFER") {
+    if (!(tx.walletId && tx.targetWalletId)) {
+      throw new DomainError(
+        "Dompet asal dan Dompet tujuan wajib dipilih untuk Transfer."
+      );
+    }
+    if (tx.walletId === tx.targetWalletId) {
+      throw new DomainError("Dompet asal dan Dompet tujuan tidak boleh sama.");
+    }
+    return;
+  }
+  if (tx.type === "INCOME" && !tx.walletId) {
+    throw new DomainError("Dompet wajib dipilih untuk Pemasukan.");
+  }
+  if (tx.type === "EXPENSE" && !tx.walletId) {
+    throw new DomainError("Dompet wajib dipilih untuk Pengeluaran.");
+  }
+  if (tx.splitMode === "EACH_PAYS" && !tx.partnerWalletId) {
+    throw new DomainError(
+      "Dompet pasangan wajib dipilih untuk pengeluaran bayar masing-masing."
+    );
+  }
+  if (tx.type === "RECEIVABLE" && !(tx.walletId || tx.linkedTransactionId)) {
+    throw new DomainError("Dompet pemberi wajib dipilih untuk Piutang.");
+  }
+}
+
+/** Perubahan saldo saat catatan baru dibuat. Menolak bila dompet yang wajib belum dipilih. */
 export function calculateCreationDeltas(
   tx: TransactionAccountingInput
 ): WalletDelta[] {
   assertPositiveIntegerIDR(tx.amount, "Nominal transaksi");
-
-  switch (tx.type) {
-    case "INCOME": {
-      if (!tx.walletId) {
-        throw new Error("Dompet wajib dipilih untuk Pemasukan.");
-      }
-      return [{ walletId: tx.walletId, delta: tx.amount }];
-    }
-
-    case "EXPENSE": {
-      return calculateExpenseCreationDeltas(tx);
-    }
-
-    case "TRANSFER": {
-      if (!(tx.walletId && tx.targetWalletId)) {
-        throw new Error(
-          "Dompet asal dan Dompet tujuan wajib dipilih untuk Transfer."
-        );
-      }
-      if (tx.walletId === tx.targetWalletId) {
-        throw new Error("Dompet asal dan Dompet tujuan tidak boleh sama.");
-      }
-      return [
-        { walletId: tx.walletId, delta: -tx.amount },
-        { walletId: tx.targetWalletId, delta: tx.amount },
-      ];
-    }
-
-    case "DEBT": {
-      // ADR 0005 Skenario 3: Hutang does NOT alter any wallet balance on creation.
-      return [];
-    }
-
-    case "RECEIVABLE": {
-      // Split-derived Piutang already had full cash deducted by the parent Patungan EXPENSE.
-      if (tx.linkedTransactionId) {
-        return [];
-      }
-      if (!tx.walletId) {
-        throw new Error("Dompet pemberi wajib dipilih untuk Piutang.");
-      }
-      // ADR 0005 Skenario 3: Standalone Piutang immediately deducts from lender's Dompet.
-      return [{ walletId: tx.walletId, delta: -tx.amount }];
-    }
-
-    default: {
-      const exhaustive: never = tx.type;
-      throw new Error(`Tipe transaksi tidak dikenal: ${String(exhaustive)}`);
-    }
-  }
+  assertRequiredWallets(tx);
+  return calculateWalletEffects(tx);
 }
 
 /**
- * Returns wallet deltas for settling an external (one-way) DEBT or RECEIVABLE,
- * or settling a partner DEBT/RECEIVABLE in an ARCHIVED CoupleSpace.
- *
- * Rules (ADR 0005 Skenario 3):
- * - External RECEIVABLE settled -> +amount on settlementWalletId.
- * - External DEBT settled -> -amount on settlementWalletId.
+ * Perubahan saldo saat hutang atau piutang di luar aplikasi dilunasi satu arah:
+ * piutang menambah dompet, hutang memotong dompet.
  */
 export function calculateOneWaySettlementDeltas(
-  tx: Pick<
-    TransactionAccountingInput,
-    "type" | "amount" | "debtStatus" | "counterpartyUserId"
-  >,
-  settlementWalletId: string,
-  options?: { coupleSpaceStatus?: CoupleSpaceStatusValue | null }
+  tx: Pick<TransactionAccountingInput, "type" | "amount" | "debtStatus">,
+  settlementWalletId: string
 ): WalletDelta[] {
-  assertPositiveIntegerIDR(tx.amount, "Nominal pelunasan");
-
   if (tx.type !== "DEBT" && tx.type !== "RECEIVABLE") {
-    throw new Error("Hanya transaksi Hutang atau Piutang yang dapat dilunasi.");
-  }
-  if (!settlementWalletId) {
-    throw new Error("Dompet pelunasan wajib dipilih.");
-  }
-  if (tx.debtStatus === "SETTLED") {
-    throw new Error("Transaksi ini sudah berstatus Lunas.");
-  }
-
-  const isActivePartnerDebt =
-    Boolean(tx.counterpartyUserId) && options?.coupleSpaceStatus !== "ARCHIVED";
-
-  if (isActivePartnerDebt) {
-    throw new Error(
-      "Pelunasan antar pasangan di Ruang Pasangan aktif wajib melalui Konfirmasi Pelunasan dua arah."
+    throw new DomainError(
+      "Hanya transaksi Hutang atau Piutang yang dapat dilunasi."
     );
   }
-
-  if (tx.type === "RECEIVABLE") {
-    return [{ walletId: settlementWalletId, delta: tx.amount }];
+  if (tx.debtStatus === "SETTLED") {
+    throw new DomainError("Transaksi ini sudah berstatus Lunas.");
   }
-  return [{ walletId: settlementWalletId, delta: -tx.amount }];
+  return [
+    {
+      walletId: settlementWalletId,
+      delta: tx.type === "DEBT" ? -tx.amount : tx.amount,
+    },
+  ];
 }
 
 /**
- * Validates step 1 of two-way Konfirmasi Pelunasan (debtor marks as paid).
- * No wallet balances are mutated until the creditor confirms receipt.
+ * Langkah 1 pelunasan dua arah: pihak yang berhutang menandai sudah bayar.
+ * Saldo belum berubah sampai penerima mengonfirmasi.
  */
-export function validatePartnerSettlementRequest(
+export function assertCanMarkPaid(
   debtTx: Pick<
     TransactionAccountingInput,
     "type" | "debtStatus" | "counterpartyUserId"
-  >,
-  payerWalletId: string
-): { nextStatus: "PENDING_CONFIRMATION"; walletDeltas: WalletDelta[] } {
+  >
+): void {
   if (debtTx.type !== "DEBT") {
-    throw new Error(
+    throw new DomainError(
       "Hanya pihak yang memiliki Hutang yang dapat menandai sudah bayar."
     );
   }
   if (!debtTx.counterpartyUserId) {
-    throw new Error(
+    throw new DomainError(
       "Konfirmasi Pelunasan dua arah hanya berlaku untuk transaksi antar pasangan."
     );
   }
   if (debtTx.debtStatus !== "UNPAID") {
-    throw new Error(
+    throw new DomainError(
       "Hutang harus berstatus Belum Lunas untuk diajukan pelunasannya."
     );
   }
-  if (!payerWalletId) {
-    throw new Error("Dompet pembayaran wajib dipilih.");
-  }
-
-  return {
-    nextStatus: "PENDING_CONFIRMATION",
-    walletDeltas: [],
-  };
 }
 
 /**
- * Validates step 2 (Confirm) of two-way Konfirmasi Pelunasan (creditor confirms receipt).
- * Only at this moment do both wallets mutate:
- * - Payer's chosen settlement wallet decreases by -amount.
- * - Receiver's chosen destination wallet increases by +amount.
+ * Langkah 2 pelunasan dua arah: penerima mengonfirmasi, barulah kedua dompet
+ * berubah (dompet pembayar berkurang, dompet penerima bertambah).
  */
 export function calculatePartnerSettlementConfirmDeltas(params: {
   debtTx: Pick<
     TransactionAccountingInput,
-    "type" | "amount" | "debtStatus" | "settlementWalletId" | "userId"
+    "amount" | "debtStatus" | "settlementWalletId"
   >;
-  receivableTx: Pick<
-    TransactionAccountingInput,
-    "type" | "amount" | "debtStatus" | "userId"
-  >;
+  receivableTx: Pick<TransactionAccountingInput, "amount" | "debtStatus">;
   receiverWalletId: string;
-}): { nextStatus: "SETTLED"; walletDeltas: WalletDelta[] } {
+}): WalletDelta[] {
   const { debtTx, receivableTx, receiverWalletId } = params;
-
-  if (debtTx.type !== "DEBT" || receivableTx.type !== "RECEIVABLE") {
-    throw new Error("Pasangan transaksi Hutang dan Piutang tidak valid.");
-  }
   if (
     debtTx.debtStatus !== "PENDING_CONFIRMATION" ||
     receivableTx.debtStatus !== "PENDING_CONFIRMATION"
   ) {
-    throw new Error(
+    throw new DomainError(
       "Konfirmasi Pelunasan hanya dapat dilakukan saat status menunggu konfirmasi."
     );
   }
   if (!debtTx.settlementWalletId) {
-    throw new Error("Dompet pembayaran dari pihak pembayar tidak ditemukan.");
-  }
-  if (!receiverWalletId) {
-    throw new Error(
-      "Dompet penerima wajib dipilih untuk mengonfirmasi penerimaan dana."
+    throw new DomainError(
+      "Dompet pembayaran dari pihak pembayar tidak ditemukan."
     );
   }
   if (debtTx.amount !== receivableTx.amount) {
-    throw new Error("Nominal Hutang dan Piutang tidak cocok.");
+    throw new DomainError("Nominal Hutang dan Piutang tidak cocok.");
   }
-  assertPositiveIntegerIDR(debtTx.amount, "Nominal konfirmasi pelunasan");
-
-  return {
-    nextStatus: "SETTLED",
-    walletDeltas: [
-      { walletId: debtTx.settlementWalletId, delta: -debtTx.amount },
-      { walletId: receiverWalletId, delta: receivableTx.amount },
-    ],
-  };
+  return [
+    { walletId: debtTx.settlementWalletId, delta: -debtTx.amount },
+    { walletId: receiverWalletId, delta: receivableTx.amount },
+  ];
 }
 
-/**
- * Validates step 2 (Reject) of two-way Konfirmasi Pelunasan.
- * Reverts status back to UNPAID with zero wallet mutations.
- */
-export function validatePartnerSettlementReject(
+/** Langkah 2 (tolak): kembali ke Belum Lunas tanpa mengubah saldo. */
+export function assertCanReject(
   debtTx: Pick<TransactionAccountingInput, "debtStatus">
-): { nextStatus: "UNPAID"; walletDeltas: WalletDelta[] } {
+): void {
   if (debtTx.debtStatus !== "PENDING_CONFIRMATION") {
-    throw new Error(
+    throw new DomainError(
       "Hanya permintaan pelunasan yang menunggu konfirmasi yang dapat ditolak."
     );
   }
-  return {
-    nextStatus: "UNPAID",
-    walletDeltas: [],
-  };
 }
 
-/**
- * Negates wallet deltas (used when deleting or reverting an existing transaction).
- */
 export function invertWalletDeltas(
   deltas: readonly WalletDelta[]
 ): WalletDelta[] {
-  return deltas.map(({ walletId, delta }) => ({
-    walletId,
-    delta: -delta,
-  }));
+  return deltas.map(({ walletId, delta }) => ({ walletId, delta: -delta }));
 }
 
-/**
- * Computes all wallet deltas needed to completely revert a transaction (including
- * its settlement mutation if it was already SETTLED).
- */
+/** Perubahan saldo untuk menghapus catatan, termasuk pelunasannya bila sudah lunas. */
 export function calculateFullReversalDeltas(
   tx: TransactionAccountingInput
 ): WalletDelta[] {
-  const deltas: WalletDelta[] = [
-    ...invertWalletDeltas(calculateCreationDeltas(tx)),
-  ];
-
-  if (tx.debtStatus === "SETTLED" && tx.settlementWalletId) {
-    if (tx.type === "RECEIVABLE") {
-      // Settling a RECEIVABLE added +amount to settlementWalletId -> revert by subtracting.
-      deltas.push({ walletId: tx.settlementWalletId, delta: -tx.amount });
-    } else if (tx.type === "DEBT") {
-      // Settling a DEBT subtracted -amount from settlementWalletId -> revert by adding back.
-      deltas.push({ walletId: tx.settlementWalletId, delta: tx.amount });
-    }
-  }
-
-  return mergeWalletDeltas(deltas);
+  return invertWalletDeltas(calculateWalletEffects(tx));
 }
 
 /**
@@ -580,20 +532,6 @@ export function mergeWalletDeltas(
 }
 
 /**
- * Pure helper to apply wallet deltas to an in-memory balance map.
- */
-export function applyWalletDeltas(
-  balances: Readonly<Record<string, number>>,
-  deltas: readonly WalletDelta[]
-): Record<string, number> {
-  const next: Record<string, number> = { ...balances };
-  for (const { walletId, delta } of deltas) {
-    next[walletId] = (next[walletId] ?? 0) + delta;
-  }
-  return next;
-}
-
-/**
  * Calculates personal cashflow metrics for a single user.
  *
  * Invariants:
@@ -610,53 +548,16 @@ export function calculatePersonalCashflow(
   let unpaidReceivableTotal = 0;
 
   for (const tx of transactions) {
-    if (tx.type === "EXPENSE" && tx.splitMode === "EACH_PAYS") {
-      const shares = calculatePatunganSplit(
-        tx.amount,
-        "EACH_PAYS",
-        tx.payerShareAmount,
-        tx.partnerShareAmount
-      );
-      if (tx.userId === userId) {
-        totalExpense += shares.payerShareAmount;
-      } else if (tx.counterpartyUserId === userId) {
-        totalExpense += shares.partnerShareAmount;
-      }
-      continue;
-    }
-
+    totalExpense += personalExpense(tx, userId);
     if (tx.userId !== userId) {
       continue;
     }
-
-    switch (tx.type) {
-      case "INCOME": {
-        totalIncome += tx.amount;
-        break;
-      }
-      case "EXPENSE": {
-        totalExpense += tx.amount;
-        break;
-      }
-      case "DEBT": {
-        if (tx.debtStatus !== "SETTLED") {
-          unpaidDebtTotal += tx.amount;
-        }
-        break;
-      }
-      case "RECEIVABLE": {
-        if (tx.debtStatus !== "SETTLED") {
-          unpaidReceivableTotal += tx.amount;
-        }
-        break;
-      }
-      case "TRANSFER": {
-        // Explicitly ignored in cashflow income/expense totals.
-        break;
-      }
-      default: {
-        break;
-      }
+    if (tx.type === "INCOME") {
+      totalIncome += tx.amount;
+    } else if (tx.type === "DEBT" && tx.debtStatus !== "SETTLED") {
+      unpaidDebtTotal += tx.amount;
+    } else if (tx.type === "RECEIVABLE" && tx.debtStatus !== "SETTLED") {
+      unpaidReceivableTotal += tx.amount;
     }
   }
 
@@ -941,7 +842,9 @@ export function calculateBudgetProgress(
  */
 export function generateInviteCode(length = 8): string {
   if (length < 6 || length > 8) {
-    throw new Error("Panjang kode undangan harus antara 6 hingga 8 karakter.");
+    throw new DomainError(
+      "Panjang kode undangan harus antara 6 hingga 8 karakter."
+    );
   }
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);

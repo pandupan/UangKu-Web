@@ -1,10 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getSessionFromRequest } from "@/lib/auth";
-import {
-  checkRateLimit,
-  rateLimitResponse,
-  withPrivateNoStore,
-} from "@/lib/rate-limit";
+import { withPrivateNoStore } from "@/lib/http";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   STT_UNAVAILABLE_CODE,
   STT_UNAVAILABLE_MESSAGE,

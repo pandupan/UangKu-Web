@@ -1,336 +1,109 @@
 import { env } from "cloudflare:workers";
-import { getPartnerWalletsForCouple, withTimingJson } from "@/lib/api-helpers";
-import { getSessionFromRequest } from "@/lib/auth";
-import { ServerTiming } from "@/lib/perf";
-import { createPrismaClient } from "@/lib/prisma";
-import {
-  checkRateLimit,
-  rateLimitResponse,
-  verifyImageMagicBytes,
-} from "@/lib/rate-limit";
-import type {
-  VoiceCategoryContext,
-  VoicePartnerContext,
-  VoiceWalletContext,
-} from "@/lib/voice";
+import { categoriesQuery } from "@/lib/categories";
+import { coupleSpaceQuery } from "@/lib/couple";
+import { readAll } from "@/lib/d1";
+import { ApiError } from "@/lib/http";
+import { detectImageType } from "@/lib/image-type";
+import { limitPerMinute } from "@/lib/rate-limit";
+import { userRoute } from "@/lib/user-route";
 import {
   scanReceiptImageWithGemini,
   VoicePipelineError,
   validateReceiptImageUpload,
 } from "@/lib/voice";
+import {
+  isOwnOrShared,
+  partnerWalletsQuery,
+  visibleWalletsQuery,
+} from "@/lib/wallets";
 
-const RECEIPT_SCAN_LIMIT = 15;
-const RECEIPT_SCAN_WINDOW_MS = 60_000;
-
-function validateReceiptFormImage(formData: FormData):
-  | {
-      clientDate: string | undefined;
-      imageEntry: Blob;
-      mimeType: string;
-      ok: true;
-    }
-  | { code?: string; error: string; ok: false; status: number } {
-  const imageEntry = formData.get("image");
-  if (!(imageEntry instanceof Blob)) {
-    return {
-      ok: false,
-      status: 400,
-      error: "Field 'image' wajib berisi berkas foto struk.",
-    };
-  }
-
-  const rawClientDate = formData.get("clientDate");
-  const clientDate =
-    typeof rawClientDate === "string" && rawClientDate.trim().length > 0
-      ? rawClientDate.trim().slice(0, 32)
-      : undefined;
-
-  const fileName =
-    "name" in imageEntry && typeof imageEntry.name === "string"
-      ? imageEntry.name
-      : undefined;
-
-  try {
-    const mimeType = validateReceiptImageUpload({
-      contentType: imageEntry.type,
-      fileName,
-      size: imageEntry.size,
-    });
-    return { ok: true, imageEntry, clientDate, mimeType };
-  } catch (error) {
-    if (error instanceof VoicePipelineError) {
-      return {
-        ok: false,
-        status: error.status,
-        error: error.message,
-        code: error.code,
-      };
-    }
-    return { ok: false, status: 400, error: "Berkas foto tidak valid." };
-  }
+/** Dompet, kategori, dan pasangan yang boleh dipilih AI saat membaca struk. */
+async function getScanContext(db: D1Database, userId: string) {
+  const { categories, partnerWallets, space, wallets } = await readAll(db, {
+    categories: categoriesQuery(db, userId),
+    partnerWallets: partnerWalletsQuery(db, userId),
+    space: coupleSpaceQuery(db, userId),
+    wallets: visibleWalletsQuery(db, userId),
+  });
+  const partner = space?.members.find((member) => member.userId !== userId);
+  const [defaultPartnerWallet] = partnerWallets;
+  return {
+    categories,
+    wallets: wallets.filter(isOwnOrShared),
+    partner: space && {
+      coupleSpaceId: space.id,
+      spaceName: space.name,
+      partnerUserId: partner?.userId ?? null,
+      partnerName: partner?.user.name ?? null,
+      partnerWallets,
+      defaultPartnerWalletId: defaultPartnerWallet?.id ?? null,
+      defaultPartnerWalletName: defaultPartnerWallet?.name ?? null,
+    },
+  };
 }
 
-/**
- * Ephemeral Receipt Photo OCR -> Structured Transaction Drafts.
- *
- * Processes `multipart/form-data` (`image`, optional `clientDate`) strictly in
- * memory via Gemini Flash multimodal vision without writing image bytes to R2
- * or D1. Never auto-saves transactions; returns the same response shape as
- * `POST /api/voice/categorize` so `VoiceDraftCard` can be reused directly.
- */
-export async function POST(request: Request): Promise<Response> {
-  const timing = new ServerTiming();
-  const stopTotal = timing.start("total");
-
-  const session = await timing.measure("auth", () =>
-    getSessionFromRequest(request)
-  );
-  if (!session?.user) {
-    stopTotal();
-    return withTimingJson(
-      { error: "Sesi tidak ditemukan. Silakan masuk terlebih dahulu." },
-      timing,
-      { status: 401 }
-    );
-  }
-
-  const rate = await checkRateLimit({
-    key: `receipt:scan:${session.user.id}`,
-    limit: RECEIPT_SCAN_LIMIT,
-    windowMs: RECEIPT_SCAN_WINDOW_MS,
+async function readReceiptForm(request: Request) {
+  const form = await request.formData().catch((error: unknown) => {
+    throw new ApiError(400, "Foto struk wajib dilampirkan.", undefined, {
+      cause: error,
+    });
   });
-  if (!rate.allowed) {
-    stopTotal();
-    return timing.apply(
-      rateLimitResponse(
-        rate.retryAfterSec,
-        "Terlalu banyak pemindaian struk dalam satu menit. Tunggu sebentar ya."
-      )
+  const image = form.get("image");
+  if (!(image instanceof Blob)) {
+    throw new ApiError(400, "Foto struk wajib dilampirkan.");
+  }
+  validateReceiptImageUpload({
+    contentType: image.type,
+    fileName: image instanceof File ? image.name : undefined,
+    size: image.size,
+  });
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  const mimeType = detectImageType(bytes);
+  if (!mimeType || mimeType === "image/gif") {
+    throw new ApiError(
+      400,
+      "Isi foto struk bukan gambar yang valid. Gunakan JPG, PNG, WebP, atau HEIC.",
+      "INVALID_RECEIPT_MAGIC_BYTES"
     );
   }
+  const clientDate = form.get("clientDate");
+  return {
+    bytes,
+    mimeType,
+    clientDate:
+      typeof clientDate === "string"
+        ? clientDate.trim().slice(0, 32) || undefined
+        : undefined,
+  };
+}
 
-  let formData: FormData;
+/** Membaca foto struk menjadi draf transaksi. Foto tidak disimpan dan draf tidak langsung dicatat. */
+export const POST = userRoute(async ({ db, request, timing, user }) => {
+  limitPerMinute(
+    "receipt-scan",
+    user.id,
+    15,
+    "Terlalu banyak pemindaian struk dalam satu menit. Tunggu sebentar ya."
+  );
   try {
-    formData = await request.formData();
-  } catch {
-    stopTotal();
-    return withTimingJson(
-      {
-        error:
-          "Permintaan tidak valid. Kirim foto struk menggunakan multipart/form-data dengan field 'image'.",
-      },
-      timing,
-      { status: 400 }
+    const { bytes, clientDate, mimeType } = await readReceiptForm(request);
+    const context = await timing.measure("db", () =>
+      getScanContext(db, user.id)
     );
-  }
-
-  const validated = validateReceiptFormImage(formData);
-  if (!validated.ok) {
-    stopTotal();
-    return withTimingJson(
-      validated.code
-        ? { error: validated.error, code: validated.code }
-        : { error: validated.error },
-      timing,
-      { status: validated.status }
-    );
-  }
-  const { clientDate, imageEntry, mimeType } = validated;
-
-  const userId = session.user.id;
-  const prisma = createPrismaClient(env.DB);
-
-  try {
-    const [activeMembership, personalWallets, categories, imageBuffer] =
-      await timing.measure("db", () =>
-        Promise.all([
-          prisma.coupleMember.findFirst({
-            where: {
-              userId,
-              coupleSpace: {
-                status: "ACTIVE",
-              },
-            },
-            include: {
-              coupleSpace: {
-                include: {
-                  members: {
-                    include: {
-                      user: {
-                        select: {
-                          id: true,
-                          name: true,
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          }),
-          prisma.wallet.findMany({
-            where: {
-              userId,
-              isArchived: false,
-            },
-            orderBy: {
-              createdAt: "asc",
-            },
-            select: {
-              id: true,
-              name: true,
-              type: true,
-              isSharedWithPartner: true,
-              coupleSpaceId: true,
-            },
-          }),
-          prisma.category.findMany({
-            where: {
-              userId,
-            },
-            orderBy: [{ isDefault: "desc" }, { name: "asc" }],
-            select: {
-              id: true,
-              name: true,
-              kind: true,
-            },
-          }),
-          imageEntry.arrayBuffer(),
-        ])
-      );
-
-    let partnerContext: VoicePartnerContext | null = null;
-    let combinedWallets: VoiceWalletContext[] = personalWallets.map((w) => ({
-      id: w.id,
-      name: w.name,
-      type: w.type,
-      isSharedWithPartner: w.isSharedWithPartner,
-      coupleSpaceId: w.coupleSpaceId,
-    }));
-
-    if (activeMembership?.coupleSpace) {
-      const { coupleSpace } = activeMembership;
-      const partnerMember = coupleSpace.members.find(
-        (member) => member.userId !== userId
-      );
-
-      const [sharedWallets, partnerWallets] = await timing.measure(
-        "db_couple",
-        () =>
-          Promise.all([
-            prisma.wallet.findMany({
-              where: {
-                coupleSpaceId: coupleSpace.id,
-                type: "SHARED",
-                isArchived: false,
-                NOT: {
-                  userId,
-                },
-              },
-              orderBy: {
-                createdAt: "asc",
-              },
-              select: {
-                id: true,
-                name: true,
-                type: true,
-                isSharedWithPartner: true,
-                coupleSpaceId: true,
-              },
-            }),
-            partnerMember
-              ? getPartnerWalletsForCouple(prisma, partnerMember.user.id)
-              : Promise.resolve([]),
-          ])
-      );
-
-      const partnerWalletContexts: VoiceWalletContext[] = partnerWallets.map(
-        (w) => ({
-          id: w.id,
-          name: w.name,
-          type: w.type,
-          isSharedWithPartner: w.isSharedWithPartner,
-        })
-      );
-
-      partnerContext = {
-        coupleSpaceId: coupleSpace.id,
-        spaceName: coupleSpace.name,
-        partnerUserId: partnerMember?.user.id ?? null,
-        partnerName: partnerMember?.user.name ?? null,
-        partnerWallets: partnerWalletContexts,
-        defaultPartnerWalletId: partnerWalletContexts[0]?.id ?? null,
-        defaultPartnerWalletName: partnerWalletContexts[0]?.name ?? null,
-      };
-
-      if (sharedWallets.length > 0) {
-        combinedWallets = [
-          ...combinedWallets,
-          ...sharedWallets.map((w) => ({
-            id: w.id,
-            name: w.name,
-            type: w.type,
-            isSharedWithPartner: w.isSharedWithPartner,
-            coupleSpaceId: w.coupleSpaceId,
-          })),
-        ];
-      }
-    }
-
-    const categoryContext: VoiceCategoryContext[] = categories.map((c) => ({
-      id: c.id,
-      name: c.name,
-      kind: c.kind,
-    }));
-
-    const imageBytes = new Uint8Array(imageBuffer);
-    const { detectedMime, valid } = verifyImageMagicBytes(imageBytes, mimeType);
-    if (!(valid && detectedMime)) {
-      stopTotal();
-      return withTimingJson(
-        {
-          error:
-            "Isi foto struk bukan gambar yang valid. Gunakan JPG, PNG, WebP, atau HEIC.",
-          code: "INVALID_RECEIPT_MAGIC_BYTES",
-        },
-        timing,
-        { status: 400 }
-      );
-    }
-
-    const result = await timing.measure("scan", () =>
+    return await timing.measure("scan", () =>
       scanReceiptImageWithGemini({
         apiKey: env.GOOGLE_AI_STUDIO_API_KEY,
-        bytes: imageBytes,
-        mimeType: detectedMime,
-        context: {
-          clientDate,
-          wallets: combinedWallets,
-          categories: categoryContext,
-          partner: partnerContext,
-        },
+        bytes,
+        mimeType,
+        context: { ...context, clientDate },
       })
     );
-
-    stopTotal();
-    return withTimingJson(result, timing, { status: 200 });
   } catch (error) {
-    stopTotal();
     if (error instanceof VoicePipelineError) {
-      return withTimingJson(
-        { error: error.message, code: error.code },
-        timing,
-        { status: error.status }
-      );
+      throw new ApiError(error.status, error.message, error.code, {
+        cause: error,
+      });
     }
-
-    return withTimingJson(
-      {
-        error:
-          "Gagal memproses foto struk. Coba ulangi beberapa saat lagi atau catat secara manual.",
-      },
-      timing,
-      { status: 500 }
-    );
+    throw error;
   }
-}
+});

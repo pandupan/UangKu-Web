@@ -1,13 +1,9 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { getPartnerWalletsForCouple } from "@/lib/api-helpers";
 import { getSessionFromRequest } from "@/lib/auth";
+import { withPrivateNoStore } from "@/lib/http";
 import { createPrismaClient } from "@/lib/prisma";
-import {
-  checkRateLimit,
-  rateLimitResponse,
-  withPrivateNoStore,
-} from "@/lib/rate-limit";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import type {
   VoiceCategoryContext,
   VoiceFriendContext,
@@ -20,6 +16,7 @@ import {
   MAX_TRANSCRIPT_LENGTH,
   VoicePipelineError,
 } from "@/lib/voice";
+import { getPartnerWalletsForCouple } from "@/lib/wallets";
 
 const VOICE_CATEGORIZE_LIMIT = 25;
 const VOICE_CATEGORIZE_WINDOW_MS = 60_000;

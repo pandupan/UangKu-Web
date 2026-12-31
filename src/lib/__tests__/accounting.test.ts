@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { TransactionAccountingInput, WalletSnapshot } from "../accounting";
+import type {
+  TransactionAccountingInput,
+  WalletDelta,
+  WalletSnapshot,
+} from "../accounting";
 import {
-  applyWalletDeltas,
+  assertCanMarkPaid,
+  assertCanReject,
   calculateBudgetProgress,
   calculateCoupleDashboardSummary,
   calculateCreationDeltas,
@@ -13,9 +18,18 @@ import {
   formatIDR,
   formatIDRCompact,
   generateInviteCode,
-  validatePartnerSettlementReject,
-  validatePartnerSettlementRequest,
 } from "../accounting";
+
+function applyWalletDeltas<T extends Record<string, number>>(
+  balances: T,
+  deltas: readonly WalletDelta[]
+): T {
+  const next: Record<string, number> = { ...balances };
+  for (const { delta, walletId } of deltas) {
+    next[walletId] += delta;
+  }
+  return next as T;
+}
 
 const INVITE_CODE_REGEX = /^[A-HJ-NP-Z2-9]{8}$/u;
 
@@ -325,18 +339,9 @@ describe("Patungan (Split Bill) & Two-Way Konfirmasi Pelunasan (PRD 3.4 Exact Sc
     expect(beforeSettle.effectiveShareByMember[userA]).toBe(50_000);
     expect(beforeSettle.effectiveShareByMember[userB]).toBe(50_000);
 
-    // Active partner debt MUST reject one-way settlement
-    expect(() =>
-      calculateOneWaySettlementDeltas(pairedDebt, "wallet_b", {
-        coupleSpaceStatus: "ACTIVE",
-      })
-    ).toThrow();
-
-    // Step 2: B clicks "Tandai Sudah Bayar" from wallet_b -> PENDING_CONFIRMATION, NO wallet change yet!
-    const requestRes = validatePartnerSettlementRequest(pairedDebt, "wallet_b");
-    expect(requestRes.nextStatus).toBe("PENDING_CONFIRMATION");
-    expect(requestRes.walletDeltas).toEqual([]);
-    balances = applyWalletDeltas(balances, requestRes.walletDeltas);
+    // Langkah 2: B menandai sudah bayar. Status menunggu, saldo belum berubah.
+    expect(() => assertCanMarkPaid(pairedDebt)).not.toThrow();
+    expect(() => assertCanMarkPaid(pairedReceivable)).toThrow();
     expect(balances.wallet_a).toBe(900_000);
     expect(balances.wallet_b).toBe(1_000_000);
 
@@ -358,19 +363,17 @@ describe("Patungan (Split Bill) & Two-Way Konfirmasi Pelunasan (PRD 3.4 Exact Sc
     });
     expect(duringPending.pendingConfirmationCount).toBe(1);
 
-    // Verify reject flow returns cleanly to UNPAID without altering wallets
-    const rejectRes = validatePartnerSettlementReject(pendingDebt);
-    expect(rejectRes.nextStatus).toBe("UNPAID");
-    expect(rejectRes.walletDeltas).toEqual([]);
+    // Hanya pelunasan yang menunggu konfirmasi yang bisa ditolak.
+    expect(() => assertCanReject(pendingDebt)).not.toThrow();
+    expect(() => assertCanReject(pairedDebt)).toThrow();
 
     // Step 3: A clicks "Konfirmasi Terima" into wallet_a -> both wallets update & become SETTLED
-    const confirmRes = calculatePartnerSettlementConfirmDeltas({
+    const confirmDeltas = calculatePartnerSettlementConfirmDeltas({
       debtTx: pendingDebt,
       receivableTx: pendingReceivable,
       receiverWalletId: "wallet_a",
     });
-    expect(confirmRes.nextStatus).toBe("SETTLED");
-    balances = applyWalletDeltas(balances, confirmRes.walletDeltas);
+    balances = applyWalletDeltas(balances, confirmDeltas);
 
     expect(balances.wallet_a).toBe(950_000);
     expect(balances.wallet_b).toBe(950_000);
@@ -402,7 +405,7 @@ describe("Patungan (Split Bill) & Two-Way Konfirmasi Pelunasan (PRD 3.4 Exact Sc
     expect(afterSettle.pendingConfirmationCount).toBe(0);
   });
 
-  test("Archived CoupleSpace allows manual one-way settlement of remaining partner debt", () => {
+  test("sisa hutang setelah Ruang Pasangan bubar bisa dilunasi satu arah", () => {
     const remainingDebt: TransactionAccountingInput = {
       userId: "user_b",
       type: "DEBT",
@@ -411,9 +414,7 @@ describe("Patungan (Split Bill) & Two-Way Konfirmasi Pelunasan (PRD 3.4 Exact Sc
       debtStatus: "UNPAID",
     };
 
-    const deltas = calculateOneWaySettlementDeltas(remainingDebt, "wallet_b", {
-      coupleSpaceStatus: "ARCHIVED",
-    });
+    const deltas = calculateOneWaySettlementDeltas(remainingDebt, "wallet_b");
     expect(deltas).toEqual([{ walletId: "wallet_b", delta: -50_000 }]);
   });
 

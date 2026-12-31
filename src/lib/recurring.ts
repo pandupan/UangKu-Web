@@ -1,463 +1,373 @@
-import type { WalletDelta } from "./accounting";
-import { calculateCreationDeltas } from "./accounting";
-import { applyWalletDeltasBatchD1 } from "./perf";
-import type { AppPrismaClient } from "./prisma";
+import { DomainError } from "./accounting";
+import type { CreateRecurringInput, UpdateRecurringInput } from "./api-types";
+import type { CategoryItem, WalletRef } from "./columns";
+import { categoryJson, walletRefJson } from "./columns";
+import type { Query } from "./d1";
+import {
+  assertUnchanged,
+  ConflictError,
+  formatD1Timestamp,
+  insertRows,
+  jsonObject,
+  query,
+  readAll,
+  updateRow,
+  walletDeltaStatements,
+  writeAll,
+} from "./d1";
+import { toDateKey } from "./dates";
+import { ApiError } from "./http";
+import { isCalendarDate, shiftDateKey } from "./period";
+import type { WriteContext } from "./transactions/context";
+import { toWriteContext, writeContextQueries } from "./transactions/context";
+import { insertTransactions } from "./transactions/create";
+import type { TransactionPlan } from "./transactions/plan";
+import { planTransaction } from "./transactions/plan";
 
-export type RecurringFrequencyValue = "DAILY" | "WEEKLY" | "MONTHLY";
+type Frequency = "DAILY" | "MONTHLY" | "WEEKLY";
 
-const YMD_REGEX = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
-const WIB_TIMEZONE = "Asia/Jakarta";
-const DEFAULT_MAX_CATCH_UP = 3;
-const MAX_ADVANCE_STEPS = 4000;
+/** Jadwal yang terlewat lebih lama dari ini tidak dicatat susulan. */
+const MAX_CATCH_UP = 3;
 
-const wibDateFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: WIB_TIMEZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-interface YmdParts {
-  day: number;
-  month: number;
-  year: number;
-}
-
-interface DueRecurringRule {
+interface RecurringRule {
   amount: number;
   categoryId: string | null;
   dayOfMonth: number | null;
   dayOfWeek: number | null;
   description: string;
-  frequency: RecurringFrequencyValue;
+  frequency: Frequency;
   id: string;
   isActive: boolean;
   lastRunDate: string | null;
   nextRunDate: string;
-  targetWallet: {
-    id: string;
-    isArchived: boolean;
-  } | null;
   targetWalletId: string | null;
-  type: "INCOME" | "EXPENSE" | "TRANSFER" | "DEBT" | "RECEIVABLE";
+  type: "EXPENSE" | "INCOME" | "TRANSFER";
   userId: string;
-  wallet: {
-    id: string;
-    isArchived: boolean;
-  } | null;
   walletId: string | null;
 }
 
-interface PlannedOccurrence {
-  deltas: WalletDelta[];
-  runDate: string;
+export interface RecurringItem extends RecurringRule {
+  category: CategoryItem | null;
+  targetWallet: WalletRef | null;
+  wallet: WalletRef | null;
 }
 
-function padTwo(value: number): string {
-  return String(value).padStart(2, "0");
-}
+/** Jadwal yang jatuh tempo. `updatedAt` dipakai untuk mengenali perubahan bersamaan. */
+type DueRule = RecurringRule & { updatedAt: string };
 
-function formatYmd(year: number, month: number, day: number): string {
-  return `${String(year).padStart(4, "0")}-${padTwo(month)}-${padTwo(day)}`;
-}
+const RULE = jsonObject(
+  "r",
+  [
+    "id",
+    "userId",
+    "walletId",
+    "targetWalletId",
+    "categoryId",
+    "type",
+    "amount",
+    "description",
+    "frequency",
+    "dayOfMonth",
+    "dayOfWeek",
+    "nextRunDate",
+    "lastRunDate",
+  ],
+  ["isActive"]
+);
 
-function daysInMonth(year: number, month: number): number {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
+const dayOfWeek = (dateKey: string) =>
+  new Date(`${dateKey}T00:00:00Z`).getUTCDay();
 
-function parseYmd(value: string): YmdParts {
-  const match = YMD_REGEX.exec(value);
-  const groups = match?.groups;
-  if (!(groups?.year && groups.month && groups.day)) {
-    throw new Error(`Format tanggal tidak valid (harus YYYY-MM-DD): ${value}`);
-  }
-  const year = Number(groups.year);
-  const month = Number(groups.month);
-  const day = Number(groups.day);
-
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
-    throw new Error(`Tanggal kalender tidak valid: ${value}`);
-  }
-  return { year, month, day };
-}
-
-function clampInteger(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, Math.trunc(value)));
-}
-
-/**
- * Formats a Date as YYYY-MM-DD in Asia/Jakarta (WIB).
- */
-export function getTodayWibYmd(now: Date = new Date()): string {
-  const parts = wibDateFormatter.formatToParts(now);
-  const year = parts.find((part) => part.type === "year")?.value ?? "";
-  const month = parts.find((part) => part.type === "month")?.value ?? "";
-  const day = parts.find((part) => part.type === "day")?.value ?? "";
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Computes the next scheduled YYYY-MM-DD run date strictly after `fromDate`.
- *
- * - DAILY: advances by 1 calendar day.
- * - WEEKLY: advances to the next matching `dayOfWeek` (0=Sunday..6=Saturday), or +7 days.
- * - MONTHLY: always advances to the immediately following month (never skips a month) and
- *   clamps `dayOfMonth` (1..31) to that month's length (e.g. Jan 31 -> Feb 28 or Feb 29).
- */
-export function computeNextRunDate(params: {
+/** Tanggal jalan berikutnya setelah `fromDate`. Tanggal 31 menjadi hari terakhir di bulan pendek. */
+export function computeNextRunDate(rule: {
   dayOfMonth?: number | null;
   dayOfWeek?: number | null;
-  frequency: RecurringFrequencyValue;
+  frequency: Frequency;
   fromDate: string;
 }): string {
-  const { fromDate, frequency, dayOfMonth, dayOfWeek } = params;
-  const { year, month, day } = parseYmd(fromDate);
-
+  const { fromDate, frequency } = rule;
+  if (!isCalendarDate(fromDate)) {
+    throw new Error(`Tanggal tidak valid: ${fromDate}`);
+  }
   if (frequency === "DAILY") {
-    const next = new Date(Date.UTC(year, month - 1, day + 1));
-    return formatYmd(
-      next.getUTCFullYear(),
-      next.getUTCMonth() + 1,
-      next.getUTCDate()
-    );
+    return shiftDateKey(fromDate, 1);
   }
-
   if (frequency === "WEEKLY") {
-    let deltaDays = 7;
-    if (dayOfWeek !== null && dayOfWeek !== undefined) {
-      const targetDow = clampInteger(dayOfWeek, 0, 6);
-      const currentDow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-      const rawDiff = (targetDow - currentDow + 7) % 7;
-      deltaDays = rawDiff === 0 ? 7 : rawDiff;
-    }
-    const next = new Date(Date.UTC(year, month - 1, day + deltaDays));
-    return formatYmd(
-      next.getUTCFullYear(),
-      next.getUTCMonth() + 1,
-      next.getUTCDate()
-    );
+    const today = dayOfWeek(fromDate);
+    const days = ((rule.dayOfWeek ?? today) - today + 7) % 7;
+    return shiftDateKey(fromDate, days || 7);
   }
-
-  // MONTHLY: strictly next calendar month, never skips a month.
-  const targetYear = month === 12 ? year + 1 : year;
-  const targetMonth = month === 12 ? 1 : month + 1;
-  const desiredDay =
-    dayOfMonth !== null && dayOfMonth !== undefined
-      ? clampInteger(dayOfMonth, 1, 31)
-      : day;
-  const actualDay = Math.min(desiredDay, daysInMonth(targetYear, targetMonth));
-
-  return formatYmd(targetYear, targetMonth, actualDay);
+  const [year, month, day] = fromDate.split("-").map(Number);
+  // Hari ke-0 dari bulan setelahnya adalah hari terakhir bulan tujuan.
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const target = Math.min(rule.dayOfMonth ?? day, lastDay);
+  return new Date(Date.UTC(year, month, target)).toISOString().slice(0, 10);
 }
 
-function isSupportedRecurringType(
-  type: DueRecurringRule["type"]
-): type is "INCOME" | "EXPENSE" | "TRANSFER" {
-  return type === "INCOME" || type === "EXPENSE" || type === "TRANSFER";
-}
-
-function hasValidActiveWallets(rule: DueRecurringRule): boolean {
-  if (!(rule.walletId && rule.wallet) || rule.wallet.isArchived) {
-    return false;
-  }
-  if (
-    rule.type === "TRANSFER" &&
-    (!(rule.targetWalletId && rule.targetWallet) ||
-      rule.targetWallet.isArchived ||
-      rule.walletId === rule.targetWalletId)
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function isRuleExecutable(rule: DueRecurringRule): boolean {
-  return (
-    isSupportedRecurringType(rule.type) &&
-    Number.isSafeInteger(rule.amount) &&
-    rule.amount > 0 &&
-    hasValidActiveWallets(rule)
-  );
-}
-
-function planRuleOccurrences(
-  rule: DueRecurringRule,
-  todayYmd: string,
-  maxCatchUp: number
-): {
+/** Hari dalam minggu atau bulan hanya disimpan untuk jadwal yang memakainya. */
+function scheduleDays(rule: {
+  dayOfMonth?: number | null;
+  dayOfWeek?: number | null;
+  frequency: Frequency;
   nextRunDate: string;
-  lastRunDate: string;
-  occurrences: PlannedOccurrence[];
-} {
-  const occurrences: PlannedOccurrence[] = [];
-  let cursor = rule.nextRunDate;
-  let lastRunDate = rule.lastRunDate ?? "";
-
-  while (cursor <= todayYmd && occurrences.length < maxCatchUp) {
-    if (lastRunDate === cursor) {
-      break;
-    }
-    const deltas = calculateCreationDeltas({
-      type: rule.type,
-      amount: rule.amount,
-      userId: rule.userId,
-      walletId: rule.walletId,
-      targetWalletId: rule.type === "TRANSFER" ? rule.targetWalletId : null,
-    });
-    occurrences.push({ runDate: cursor, deltas });
-    lastRunDate = cursor;
-    cursor = computeNextRunDate({
-      fromDate: cursor,
-      frequency: rule.frequency,
-      dayOfMonth: rule.dayOfMonth,
-      dayOfWeek: rule.dayOfWeek,
-    });
-  }
-
-  // Fast-forward stale rules past todayYmd so subsequent reads never flood catch-up rows.
-  let steps = 0;
-  while (cursor <= todayYmd && steps < MAX_ADVANCE_STEPS) {
-    cursor = computeNextRunDate({
-      fromDate: cursor,
-      frequency: rule.frequency,
-      dayOfMonth: rule.dayOfMonth,
-      dayOfWeek: rule.dayOfWeek,
-    });
-    steps += 1;
-  }
-
-  return { nextRunDate: cursor, lastRunDate, occurrences };
+}) {
+  return {
+    dayOfMonth:
+      rule.frequency === "MONTHLY"
+        ? (rule.dayOfMonth ?? Number(rule.nextRunDate.slice(8, 10)))
+        : null,
+    dayOfWeek:
+      rule.frequency === "WEEKLY"
+        ? (rule.dayOfWeek ?? dayOfWeek(rule.nextRunDate))
+        : null,
+  };
 }
 
-async function pauseRuleSafely(
-  prisma: AppPrismaClient,
-  ruleId: string
-): Promise<void> {
-  await prisma.recurringTransaction.update({
-    where: { id: ruleId },
-    data: { isActive: false },
+/** Catatan yang dihasilkan sebuah jadwal. Gagal bila dompetnya tidak boleh dipakai lagi. */
+function planOccurrence(
+  context: WriteContext,
+  rule: Pick<
+    RecurringRule,
+    | "amount"
+    | "categoryId"
+    | "description"
+    | "targetWalletId"
+    | "type"
+    | "walletId"
+  >,
+  date: string
+): TransactionPlan {
+  const { amount, categoryId, description, targetWalletId, type, walletId } =
+    rule;
+  return planTransaction(context, {
+    amount,
+    categoryId,
+    description,
+    targetWalletId,
+    type,
+    walletId,
+    date: `${date}T09:00:00+07:00`,
   });
 }
 
-async function claimRuleAtomically(params: {
-  lastRunDate: string;
-  nextRunDate: string;
-  prisma: AppPrismaClient;
-  rule: DueRecurringRule;
-}): Promise<boolean> {
-  const { prisma, rule, nextRunDate, lastRunDate } = params;
-  const claimed = await prisma.recurringTransaction.updateMany({
-    where: {
-      id: rule.id,
-      isActive: true,
-      nextRunDate: rule.nextRunDate,
-      OR: [{ lastRunDate: null }, { lastRunDate: { not: rule.nextRunDate } }],
-    },
-    data: {
-      nextRunDate,
-      lastRunDate,
-    },
-  });
-  return claimed.count > 0;
-}
-
-async function rollbackRuleClaim(
-  prisma: AppPrismaClient,
-  rule: DueRecurringRule
-): Promise<void> {
-  try {
-    await prisma.recurringTransaction.update({
-      where: { id: rule.id },
-      data: {
-        nextRunDate: rule.nextRunDate,
-        lastRunDate: rule.lastRunDate,
-      },
-    });
-  } catch {
-    // Best-effort rollback only; never surface recurring failure to callers.
-  }
-}
-
-async function createTransactionsForRule(
-  prisma: AppPrismaClient,
-  rule: DueRecurringRule,
-  occurrences: readonly PlannedOccurrence[]
-): Promise<{ createdIds: string[]; deltas: WalletDelta[] }> {
-  // 09:00 WIB equals 02:00 UTC on the exact same YYYY-MM-DD calendar date.
-  const settled = await Promise.allSettled(
-    occurrences.map((occurrence) =>
-      prisma.transaction
-        .create({
-          data: {
-            userId: rule.userId,
-            walletId: rule.walletId,
-            targetWalletId:
-              rule.type === "TRANSFER" ? rule.targetWalletId : null,
-            categoryId: rule.type === "TRANSFER" ? null : rule.categoryId,
-            type: rule.type,
-            amount: rule.amount,
-            description: rule.description,
-            date: new Date(`${occurrence.runDate}T09:00:00+07:00`),
-            isCoupleShared: false,
-          },
-          select: { id: true },
-        })
-        .then((created) => ({ id: created.id, deltas: occurrence.deltas }))
-    )
+export function recurringQuery(
+  db: D1Database,
+  userId: string,
+  id: string | null = null
+): Query<RecurringItem[]> {
+  return query(
+    db
+      .prepare(
+        `SELECT ${RULE} AS "rule", ${walletRefJson("w")} AS "wallet",
+           ${walletRefJson("tw")} AS "targetWallet", ${categoryJson("c")} AS "category"
+         FROM "RecurringTransaction" r
+         LEFT JOIN "Wallet" w ON w."id" = r."walletId"
+         LEFT JOIN "Wallet" tw ON tw."id" = r."targetWalletId"
+         LEFT JOIN "Category" c ON c."id" = r."categoryId"
+         WHERE r."userId" = ?1 AND (?2 IS NULL OR r."id" = ?2)
+         ORDER BY r."isActive" DESC, r."nextRunDate", r."createdAt" DESC`
+      )
+      .bind(userId, id),
+    (rows: Record<"category" | "rule" | "targetWallet" | "wallet", string>[]) =>
+      rows.map((row) => ({
+        ...JSON.parse(row.rule),
+        wallet: JSON.parse(row.wallet),
+        targetWallet: JSON.parse(row.targetWallet),
+        category: JSON.parse(row.category),
+      }))
   );
+}
 
-  const createdIds: string[] = [];
-  const deltas: WalletDelta[] = [];
-  let firstError: unknown = null;
+export async function createRecurring(
+  db: D1Database,
+  user: { id: string; name: string },
+  input: CreateRecurringInput
+): Promise<RecurringItem> {
+  const context = toWriteContext(
+    user,
+    await readAll(db, writeContextQueries(db, user.id))
+  );
+  const nextRunDate = input.startDate ?? toDateKey();
+  const isTransfer = input.type === "TRANSFER";
+  const id = crypto.randomUUID();
+  const now = formatD1Timestamp();
+  const rule = {
+    id,
+    userId: user.id,
+    walletId: input.walletId,
+    targetWalletId: isTransfer ? (input.targetWalletId ?? null) : null,
+    categoryId: isTransfer ? null : (input.categoryId ?? null),
+    type: input.type,
+    amount: input.amount,
+    description: input.description,
+    frequency: input.frequency,
+    ...scheduleDays({ ...input, nextRunDate }),
+    nextRunDate,
+    isActive: input.isActive ?? true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  planOccurrence(context, rule, nextRunDate);
 
-  for (const outcome of settled) {
-    if (outcome.status === "fulfilled") {
-      createdIds.push(outcome.value.id);
-      deltas.push(...outcome.value.deltas);
-    } else if (firstError === null) {
-      firstError = outcome.reason;
-    }
+  const saved = recurringQuery(db, user.id, id);
+  const [, result] = await writeAll(db, [
+    insertRows(db, "RecurringTransaction", [rule]),
+    saved.statement,
+  ]);
+  return saved.read(result.results as never[])[0];
+}
+
+export async function updateRecurring(
+  db: D1Database,
+  user: { id: string; name: string },
+  id: string,
+  changes: UpdateRecurringInput
+): Promise<RecurringItem> {
+  const saved = recurringQuery(db, user.id, id);
+  const { existing, ...contextRows } = await readAll(db, {
+    ...writeContextQueries(db, user.id),
+    existing: saved,
+  });
+  const [current] = existing;
+  if (!current) {
+    throw new ApiError(404, "Transaksi berulang tidak ditemukan.");
   }
+  const merged = { ...current, ...changes };
+  const isTransfer = merged.type === "TRANSFER";
+  const rule = {
+    ...merged,
+    targetWalletId: isTransfer ? merged.targetWalletId : null,
+    categoryId: isTransfer ? null : merged.categoryId,
+  };
+  planOccurrence(toWriteContext(user, contextRows), rule, rule.nextRunDate);
 
-  if (firstError !== null) {
-    if (createdIds.length > 0) {
-      try {
-        await prisma.transaction.deleteMany({
-          where: { id: { in: createdIds } },
-        });
-      } catch {
-        // Best-effort cleanup of partial catch-up inserts.
+  const [, result] = await writeAll(db, [
+    updateRow(
+      db,
+      "RecurringTransaction",
+      { id, userId: user.id },
+      {
+        ...changes,
+        ...scheduleDays(rule),
+        targetWalletId: rule.targetWalletId,
+        categoryId: rule.categoryId,
+        updatedAt: formatD1Timestamp(),
       }
-    }
-    throw firstError;
-  }
-
-  return { createdIds, deltas };
+    ),
+    saved.statement,
+  ]);
+  return saved.read(result.results as never[])[0];
 }
 
-async function processExecutableRule(
-  prisma: AppPrismaClient,
-  rule: DueRecurringRule,
-  todayYmd: string,
-  maxCatchUp: number
-): Promise<{ createdCount: number; deltas: WalletDelta[]; processed: number }> {
-  const plan = planRuleOccurrences(rule, todayYmd, maxCatchUp);
-  if (plan.occurrences.length === 0) {
-    return { createdCount: 0, deltas: [], processed: 0 };
-  }
+const IS_DUE = `r."isActive" = 1 AND r."nextRunDate" <= ?`;
 
-  const claimed = await claimRuleAtomically({
-    prisma,
-    rule,
-    nextRunDate: plan.nextRunDate,
-    lastRunDate: plan.lastRunDate,
-  });
-  if (!claimed) {
-    return { createdCount: 0, deltas: [], processed: 0 };
-  }
+function dueRulesQuery(
+  db: D1Database,
+  userId: string,
+  today: string
+): Query<DueRule[]> {
+  return query(
+    db
+      .prepare(
+        `SELECT r.* FROM "RecurringTransaction" r WHERE ${IS_DUE} AND r."userId" = ?`
+      )
+      .bind(today, userId),
+    (rows: DueRule[]) => rows
+  );
+}
 
-  try {
-    const { createdIds, deltas } = await createTransactionsForRule(
-      prisma,
-      rule,
-      plan.occurrences
-    );
-    return { createdCount: createdIds.length, deltas, processed: 1 };
-  } catch {
-    await rollbackRuleClaim(prisma, rule);
-    return { createdCount: 0, deltas: [], processed: 0 };
+/** Tanggal yang perlu dicatat sampai hari ini, dan jadwal berikutnya. */
+function dueDates(rule: RecurringRule, today: string) {
+  const dates: string[] = [];
+  let next = rule.nextRunDate;
+  while (next <= today) {
+    if (dates.length < MAX_CATCH_UP && next !== rule.lastRunDate) {
+      dates.push(next);
+    }
+    next = computeNextRunDate({ ...rule, fromDate: next });
   }
+  return { dates, next };
 }
 
 /**
- * Materializes active due RecurringTransaction rules into real Transaction rows
- * and updates wallet balances atomically via a single D1 batch.
- *
- * Guarantees:
- * - Idempotent: skips any rule where `lastRunDate === rule.nextRunDate` and claims
- *   each rule conditionally before inserting transactions.
- * - Bounded catch-up: generates at most `maxCatchUp` (default 3) missed occurrences
- *   per rule and fast-forwards `nextRunDate` past `todayYmd`.
- * - Fault-tolerant: safely pauses rules whose referenced wallet is deleted or archived
- *   without throwing to the caller.
+ * Mencatat transaksi rutin pengguna yang sudah jatuh tempo. Jadwal yang
+ * dompetnya diarsipkan, dihapus, atau tidak boleh dipakai lagi akan dijeda.
  */
-export async function materializeDueRecurringTransactions(params: {
-  db: D1Database;
-  maxCatchUp?: number;
-  prisma: AppPrismaClient;
-  todayYmd?: string;
-  userId?: string;
-}): Promise<{ createdCount: number; processedRules: number }> {
-  const todayYmd = params.todayYmd ?? getTodayWibYmd();
-  const maxCatchUp =
-    params.maxCatchUp === undefined
-      ? DEFAULT_MAX_CATCH_UP
-      : Math.max(0, Math.trunc(params.maxCatchUp));
-
-  if (maxCatchUp === 0) {
-    return { createdCount: 0, processedRules: 0 };
-  }
-
-  const rules = (await params.prisma.recurringTransaction.findMany({
-    where: {
-      isActive: true,
-      nextRunDate: { lte: todayYmd },
-      ...(params.userId ? { userId: params.userId } : {}),
-    },
-    include: {
-      wallet: {
-        select: { id: true, isArchived: true },
-      },
-      targetWallet: {
-        select: { id: true, isArchived: true },
-      },
-    },
-    orderBy: { nextRunDate: "asc" },
-  })) as DueRecurringRule[];
-
+export async function recordDueRecurring(
+  db: D1Database,
+  user: { id: string; name: string },
+  today = toDateKey()
+): Promise<number> {
+  const { rules, ...contextRows } = await readAll(db, {
+    ...writeContextQueries(db, user.id),
+    rules: dueRulesQuery(db, user.id, today),
+  });
   if (rules.length === 0) {
-    return { createdCount: 0, processedRules: 0 };
+    return 0;
   }
-
-  const invalidRules: DueRecurringRule[] = [];
-  const executableRules: DueRecurringRule[] = [];
-
-  for (const rule of rules) {
-    // Idempotency guard: never re-run a date already recorded in lastRunDate.
-    if (rule.lastRunDate === rule.nextRunDate) {
-      continue;
+  const context = toWriteContext(user, contextRows);
+  const updatedAt = formatD1Timestamp();
+  const plans: TransactionPlan[] = [];
+  const updates = rules.map((rule) => {
+    const update = (changes: Partial<RecurringRule>) =>
+      updateRow(
+        db,
+        "RecurringTransaction",
+        { id: rule.id },
+        { ...changes, updatedAt }
+      );
+    try {
+      if (!isCalendarDate(rule.nextRunDate)) {
+        return update({ isActive: false });
+      }
+      const { dates, next } = dueDates(rule, today);
+      plans.push(...dates.map((date) => planOccurrence(context, rule, date)));
+      return update({
+        nextRunDate: next,
+        lastRunDate: dates.at(-1) ?? rule.lastRunDate,
+      });
+    } catch (error) {
+      if (error instanceof ApiError || error instanceof DomainError) {
+        return update({ isActive: false });
+      }
+      throw error;
     }
-    if (isRuleExecutable(rule)) {
-      executableRules.push(rule);
-    } else {
-      invalidRules.push(rule);
+  });
+
+  try {
+    const drafts = plans.flatMap(({ rows }) => rows);
+    await writeAll(db, [
+      assertUnchanged(db, "RecurringTransaction", rules),
+      ...updates,
+      ...(drafts.length > 0 ? [insertTransactions(db, drafts)] : []),
+      ...walletDeltaStatements(
+        db,
+        plans.flatMap(({ deltas }) => deltas)
+      ),
+    ]);
+    return drafts.length;
+  } catch (error) {
+    // Permintaan lain sedang mencatat jadwal yang sama.
+    if (error instanceof ConflictError) {
+      return 0;
     }
+    throw error;
   }
+}
 
-  const [, outcomes] = await Promise.all([
-    Promise.all(
-      invalidRules.map((rule) => pauseRuleSafely(params.prisma, rule.id))
-    ),
-    Promise.all(
-      executableRules.map((rule) =>
-        processExecutableRule(params.prisma, rule, todayYmd, maxCatchUp)
-      )
-    ),
-  ]);
-
-  let createdCount = 0;
-  let processedRules = invalidRules.length;
-  const allDeltas: WalletDelta[] = [];
-
-  for (const outcome of outcomes) {
-    createdCount += outcome.createdCount;
-    processedRules += outcome.processed;
-    allDeltas.push(...outcome.deltas);
+/** Dipakai jadwal cron: mencatat transaksi rutin semua pengguna yang jatuh tempo. */
+export async function recordDueRecurringForAll(db: D1Database): Promise<void> {
+  const { results: users } = await db
+    .prepare(
+      `SELECT DISTINCT u."id", u."name" FROM "RecurringTransaction" r
+       JOIN "user" u ON u."id" = r."userId" WHERE ${IS_DUE}`
+    )
+    .bind(toDateKey())
+    .all<{ id: string; name: string }>();
+  for (const user of users) {
+    // biome-ignore lint/performance/noAwaitInLoops: satu per satu supaya D1 tidak dibanjiri
+    await recordDueRecurring(db, user).catch((error: unknown) => {
+      console.error("Transaksi rutin gagal dicatat:", error);
+    });
   }
-
-  if (allDeltas.length > 0) {
-    await applyWalletDeltasBatchD1(params.db, allDeltas);
-  }
-
-  return { createdCount, processedRules };
 }

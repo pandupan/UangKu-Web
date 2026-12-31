@@ -1,6 +1,7 @@
 import type { PDFFont, PDFPage, RGB } from "pdf-lib";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { formatIDR } from "./accounting";
+import { formatIDR, personalExpense } from "./accounting";
+import { formatDateID } from "./dates";
 
 export type PdfDataScope = "all" | "personal" | "couple";
 
@@ -88,21 +89,6 @@ const BAR_PALETTE: readonly RGB[] = [
   COLOR_MINT,
   COLOR_SKY,
 ];
-
-const SHORT_MONTHS_ID = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-] as const;
 
 const TX_TYPE_LABELS: Readonly<Record<PdfReportTransaction["type"], string>> = {
   INCOME: "Pemasukan",
@@ -212,26 +198,9 @@ export function sanitizeWinAnsi(text: string): string {
     .trim();
 }
 
-function formatWibDate(value: Date | string): string {
-  const dateObj = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(dateObj.getTime())) {
-    return "-";
-  }
-  const wib = new Date(dateObj.getTime() + 7 * 60 * 60 * 1000);
-  const day = String(wib.getUTCDate()).padStart(2, "0");
-  const month = SHORT_MONTHS_ID[wib.getUTCMonth()] ?? "Jan";
-  const year = wib.getUTCFullYear();
-  return `${day} ${month} ${year}`;
-}
-
 function formatWibDateTime(value: Date): string {
   const wib = new Date(value.getTime() + 7 * 60 * 60 * 1000);
-  const day = String(wib.getUTCDate()).padStart(2, "0");
-  const month = SHORT_MONTHS_ID[wib.getUTCMonth()] ?? "Jan";
-  const year = wib.getUTCFullYear();
-  const hours = String(wib.getUTCHours()).padStart(2, "0");
-  const minutes = String(wib.getUTCMinutes()).padStart(2, "0");
-  return `${day} ${month} ${year}, ${hours}:${minutes} WIB`;
+  return `${formatDateID(value.toISOString())}, ${wib.toISOString().slice(11, 16)} WIB`;
 }
 
 function drawTopRect(
@@ -465,19 +434,9 @@ function resolveEffectiveExpense(
   dataScope: PdfDataScope,
   currentUserId?: string
 ): number {
-  if (dataScope === "couple" || !currentUserId) {
-    return tx.amount;
-  }
-  if (tx.splitMode === "EACH_PAYS") {
-    if (tx.userId === currentUserId) {
-      return tx.payerShareAmount ?? Math.ceil(tx.amount / 2);
-    }
-    if (tx.counterpartyUserId === currentUserId) {
-      return tx.partnerShareAmount ?? Math.floor(tx.amount / 2);
-    }
-    return 0;
-  }
-  return tx.userId === currentUserId ? tx.amount : 0;
+  return dataScope === "couple" || !currentUserId
+    ? tx.amount
+    : personalExpense(tx, currentUserId);
 }
 
 function computeReportMetrics(input: PdfReportInput): ReportMetrics {
@@ -1237,7 +1196,7 @@ function drawTransactionRow(
     tx.type === "TRANSFER" ? "Transfer" : (tx.categoryName ?? "-");
 
   const values = [
-    formatWibDate(tx.date),
+    formatDateID(new Date(tx.date).toISOString()),
     typeLabel,
     tx.description || "-",
     catLabel,
