@@ -1,5 +1,7 @@
 # Pin Prisma v7 for Cloudflare D1 Compatibility
 
+_Amended by ADR 0008: API code now queries D1 directly._
+
 We use Cloudflare D1 as our sole relational database and pin `prisma`, `@prisma/client`, and `@prisma/adapter-d1` to v7 (`7.10.1`) with `runtime = "cloudflare"`. Although Prisma v8 (`8.0.1`) is available, it currently targets PostgreSQL first and does not yet publish a v8 `@prisma/adapter-d1` package.
 
 ## Considered Options

@@ -25,7 +25,7 @@ Batas rencana pengeluaran bulanan yang ditetapkan secara opsional pada satu **Ka
 _Avoid_: Limit, kuota, budget
 
 **Transaksi Berulang**:
-Aturan jadwal otomatis (harian, mingguan, atau bulanan) yang membentuk **Transaksi** atau **Transfer** nyata serta memperbarui saldo **Dompet** tepat waktu secara idempoten saat tanggal jatuh tempo WIB tercapai.
+Aturan jadwal otomatis (harian, mingguan, atau bulanan) yang membentuk **Transaksi** atau **Transfer** nyata serta memperbarui saldo **Dompet** tepat waktu secara idempoten saat tanggal jatuh tempo WIB tercapai. Di layar ditulis **Transaksi rutin**.
 _Avoid_: Auto-debit, langganan bank, template manual
 
 ## Keuangan Pasangan

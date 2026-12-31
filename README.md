@@ -37,14 +37,14 @@ Banyak aplikasi keuangan terasa ribet karena mengharuskan input panjang atau men
 
 ## Tampilan Fitur
 
-### 1. Beranda Interaktif & Ringkasan Jelas
+### 1. Beranda: yang Paling Dibutuhkan Lebih Dulu
 
-Lihat total saldo pribadi, arus kas harian, komposisi pengeluaran per kategori, hingga sisa hutang dan piutang dalam satu layar. Setiap kartu (**Pemasukan**, **Pengeluaran**, **Piutang**, **Hutang**) bisa langsung diklik untuk membuka daftar transaksi yang sudah terfilter otomatis.
+Dari atas ke bawah: uangmu sekarang dan isi tiap dompet, uang masuk dan keluar bulan ini, siapa belum bayar siapa, sisa anggaran, uang habis ke mana, lalu catatan terakhir. Setiap angka bisa ditekan untuk membuka catatan di baliknya. Grafik harian dan rincian lengkapnya ada di **Ringkasan**.
 
 <p align="center">
   <img
     src="docs/screenshots/02-dashboard.png"
-    alt="Beranda UangKU dengan kartu ringkasan dan grafik"
+    alt="Beranda UangKU: saldo, arus kas, hutang piutang, dan anggaran"
     width="100%"
   >
 </p>
@@ -55,7 +55,7 @@ Lihat total saldo pribadi, arus kas harian, komposisi pengeluaran per kategori, 
 
 Ucapkan transaksi sehari-hari secara santai, misalnya _"Bima nyilih 50rb pakai BCA"_ atau _"wingi tuku sego pecel limolas ewu nggo gopei"_. Anda juga bisa langsung **menambah dompet dan kategori baru lewat suara**, serta otomatis menautkan nama teman yang sudah terhubung untuk hutang-piutang dua arah.
 
-Permintaan di luar topik keuangan (seperti meminta resep kue atau tulisan bebas) otomatis ditolak dengan ramah agar tetap fokus pada catatan uang Anda.
+Hasilnya tampil sebagai daftar **Sudah benar?** yang bisa diubah atau dibuang satu per satu sebelum disimpan. Permintaan di luar topik keuangan (seperti meminta resep kue atau tulisan bebas) otomatis ditolak dengan ramah agar tetap fokus pada catatan uang Anda.
 
 <p align="center">
   <img
@@ -83,12 +83,12 @@ Cukup foto struk belanja atau pilih dari galeri. Nominal total, nama toko, metod
 
 ### 4. Multi-Dompet, Anggaran, Transaksi Berulang & Kategori
 
-Pisahkan uang **Tunai**, rekening **Bank** (`BCA`, `Mandiri`, `BRI`, `BNI`, `BSI`, `Jago`, `SeaBank`, dll.), **E-Wallet** (`GoPay`, `OVO`, `DANA`, `ShopeePay`), akun **Sekuritas** (`Bibit`, `Stockbit`, `Ajaib`), hingga **Dompet Bersama**. Pasang batas anggaran bulanan, jadwalkan tagihan atau gaji **Transaksi Berulang**, dan kelola semua kategori (termasuk menghapus kategori bawaan dengan konfirmasi aman).
+Pisahkan uang **Tunai**, rekening **Bank** (`BCA`, `Mandiri`, `BRI`, `BNI`, `BSI`, `Jago`, `SeaBank`, dll.), **E-Wallet** (`GoPay`, `OVO`, `DANA`, `ShopeePay`), akun **Sekuritas** (`Bibit`, `Stockbit`, `Ajaib`), hingga **Dompet Bersama**. Pasang batas anggaran bulanan, jadwalkan tagihan atau gaji lewat **Transaksi rutin**, dan kelola semua kategori (termasuk menghapus kategori bawaan dengan konfirmasi aman).
 
 <p align="center">
   <img
-    src="docs/screenshots/05-wallets-recurring.png"
-    alt="Halaman Dompet, Anggaran, Transaksi Berulang, dan Kategori"
+    src="docs/screenshots/05-wallets.png"
+    alt="Halaman Dompet dengan jalan ke Anggaran, Kategori, dan Transaksi rutin"
     width="100%"
   >
 </p>
@@ -101,8 +101,8 @@ Tambahkan teman lewat **kode 8 karakter** atau **scan QR** langsung dari kamera 
 
 <p align="center">
   <img
-    src="docs/screenshots/06-friends-qr.png"
-    alt="Halaman Teman dengan QR berbagi dan kode teman"
+    src="docs/screenshots/06-friends.png"
+    alt="Halaman Teman dengan ringkasan hutang piutang dan kode teman"
     width="100%"
   >
 </p>
@@ -111,7 +111,7 @@ Tambahkan teman lewat **kode 8 karakter** atau **scan QR** langsung dari kamera 
 
 ### 6. Ruang Pasangan yang Transparan
 
-Menu **Pasangan** otomatis tersembunyi saat Anda memakai UangKU sendiri. Begitu terhubung dengan pasangan, Anda dapat melihat total uang bersama, memakai mode **Bayar Masing-Masing** (saldo berdua langsung terpotong tanpa hutang), atau **Patungan** 50/50 dan porsi kustom lengkap dengan konfirmasi pelunasan dua arah.
+Menu **Berdua** tersembunyi sampai **Mode Pasangan** dinyalakan di Profil. Begitu terhubung dengan pasangan, Anda dapat melihat total uang bersama, memakai mode **Bayar sendiri-sendiri** (saldo berdua langsung terpotong tanpa hutang), atau **Patungan** 50/50 dan porsi kustom lengkap dengan konfirmasi pelunasan dua arah.
 
 <p align="center">
   <img
@@ -125,13 +125,13 @@ Menu **Pasangan** otomatis tersembunyi saat Anda memakai UangKU sendiri. Begitu 
 
 ### 7. Laporan PDF, CSV, JSON & Tampilan Nyaman di HP
 
-Unduh laporan keuangan rapi (**Per Bulan**, **Per Periode**, atau **Keseluruhan**) untuk data pribadi, pasangan, maupun gabungan. Tersedia juga pengingat rekap mingguan dan bulanan ke email, serta tombol **Urungkan** saat Anda tidak sengaja menghapus transaksi.
+Unduh laporan keuangan rapi (**Sebulan**, **Pilih tanggal**, atau **Semua**) untuk data pribadi, pasangan, maupun gabungan. Tersedia juga pengingat rekap mingguan dan bulanan ke email, serta tombol **Batalkan** saat Anda tidak sengaja menghapus transaksi.
 
 <table>
   <tr>
-    <td width="64%" valign="top">
+    <td width="54%" valign="top">
       <img
-        src="docs/screenshots/08-export-pdf.png"
+        src="docs/screenshots/08-export.png"
         alt="Unduh laporan PDF, CSV, dan JSON"
         width="100%"
       >
@@ -139,13 +139,21 @@ Unduh laporan keuangan rapi (**Per Bulan**, **Per Periode**, atau **Keseluruhan*
         <sub>Ekspor laporan PDF, CSV, dan JSON kapan saja</sub>
       </p>
     </td>
-    <td width="36%" valign="top">
+    <td width="23%" valign="top">
       <img
         src="docs/screenshots/09-mobile.png"
-        alt="Tampilan seluler UangKU"
+        alt="Beranda UangKU di HP"
         width="100%"
       >
-      <p align="center"><sub>Nyaman digunakan di layar HP</sub></p>
+      <p align="center"><sub>Beranda di HP</sub></p>
+    </td>
+    <td width="23%" valign="top">
+      <img
+        src="docs/screenshots/10-mobile-catat.png"
+        alt="Lembar catat dengan papan angka di HP"
+        width="100%"
+      >
+      <p align="center"><sub>Mencatat mulai dari nominal</sub></p>
     </td>
   </tr>
 </table>
@@ -166,16 +174,16 @@ Unduh laporan keuangan rapi (**Per Bulan**, **Per Periode**, atau **Keseluruhan*
 
 ### Tech Stack
 
-| Layer           | Teknologi                                                                                |
-| --------------- | ---------------------------------------------------------------------------------------- |
-| Framework       | Next.js App Router di atas **vinext** (`@vinext/cloudflare`, Vite 8)                     |
-| Runtime         | **Bun** + **Cloudflare Workers** (Smart Placement, Cron Triggers, Native Rate Limiting)  |
-| Database        | **Cloudflare D1** (`uangku-db`) + **Prisma v7 (`7.10.1`)** (`@prisma/adapter-d1`)        |
-| Storage         | **Cloudflare R2** (`uangku-storage`) dengan fallback D1                                  |
-| Autentikasi     | **Better Auth** (Email/Password, Google OAuth, `cookieCache`, `rateLimit`)               |
-| Suara & Foto    | **Cloudflare Workers AI** (Whisper) + **Google Gemini** (`v1beta` fallback chain)        |
-| Email & Laporan | **Resend** (`noreply@uangku.pandupangestu.my.id`), **`pdf-lib`**, **`uqr`**, **`jsqr`**  |
-| UI & Kualitas   | **Tailwind CSS v4**, **Ultracite (Biome)**, **TypeScript**, **Bun Test**, **Playwright** |
+| Layer           | Teknologi                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| Framework       | Next.js App Router di atas **vinext** (`@vinext/cloudflare`, Vite 8)                                   |
+| Runtime         | **Bun** + **Cloudflare Workers** (Smart Placement, Cron Triggers, Native Rate Limiting)                |
+| Database        | **Cloudflare D1** (`uangku-db`) lewat SQL `batch`; **Prisma v7** untuk skema dan Better Auth           |
+| Storage         | **Cloudflare R2** (`uangku-storage`) dengan fallback D1                                                |
+| Autentikasi     | **Better Auth** (Email/Password, Google OAuth, `cookieCache`, `rateLimit`)                             |
+| Suara & Foto    | **Cloudflare Workers AI** (Whisper) + **Google Gemini** (`gemini-3.1-flash-lite` lebih dulu, ADR 0008) |
+| Email & Laporan | **Resend** (`noreply@uangku.pandupangestu.my.id`), **`pdf-lib`**, **`uqr`**, **`jsqr`**                |
+| UI & Kualitas   | **Tailwind CSS v4**, **Ultracite (Biome)**, **TypeScript**, **Bun Test**, **Playwright**               |
 
 ### Menjalankan Secara Lokal
 
@@ -194,12 +202,13 @@ bun test src          # Unit test
 bun run typecheck     # TypeScript strict check
 bun run lint          # Ultracite / Biome
 bun run test:e2e      # Playwright E2E
+bun scripts/voice-eval/run.ts   # Ketepatan catat suara, lihat ADR 0008
 bun run build         # Production build
 ```
 
 ### Dokumentasi Tambahan
 
-- [DESIGN.md](DESIGN.md) (Sistem desain Pelesir)
+- [DESIGN.md](DESIGN.md) (Sistem desain)
 - [GLOSSARY.md](GLOSSARY.md) (Glosarium domain)
 - [docs/PRD.md](docs/PRD.md) (Spesifikasi produk)
 - [docs/adr/](docs/adr/) (Catatan keputusan arsitektur)

@@ -193,7 +193,7 @@ test("bagi rata, atur porsi, dan bayar sendiri-sendiri menghasilkan angka yang p
   await expect(comparison).toContainText("Rp 70.000");
   await expect(comparison).toContainText("Rp 160.000");
   await expect(page.getByTestId("couple-obligations")).toContainText(
-    "kamu perlu bayar Raka"
+    "Kamu perlu bayar Raka"
   );
   const list = page.getByTestId("couple-transactions");
   await expect(list).toContainText("dibayar Raka");
@@ -240,7 +240,7 @@ test("catat patungan dari tombol, lalu dilunasi dengan konfirmasi dan penolakan"
     await raka.page.getByTestId(`debt-settle-${debt.id}`).click();
     await raka.page.getByTestId("settle-mark-paid-submit-btn").click();
     await expect(raka.page.getByTestId("couple-obligations")).toContainText(
-      "menunggu Dinda Lestari mengecek"
+      "Menunggu Dinda Lestari mengecek"
     );
   };
   const banner = page.getByTestId("couple-pending-confirmations-banner");
@@ -252,7 +252,7 @@ test("catat patungan dari tombol, lalu dilunasi dengan konfirmasi dan penolakan"
   await page.getByTestId("settle-reject-btn").click();
   await expect(banner).toHaveCount(0);
   await expect(page.getByTestId("couple-obligations")).toContainText(
-    "Raka perlu bayar kamu"
+    "Raka belum bayar Rp"
   );
   expect(await mine.balance()).toBe(START_BALANCE - 120_000);
   expect(await his.balance()).toBe(START_BALANCE);

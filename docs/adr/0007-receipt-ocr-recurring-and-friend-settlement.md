@@ -1,5 +1,7 @@
 # Ephemeral Receipt OCR, Idempotent Recurring Transactions, and Two-Way Friend Settlement
 
+_Amended by ADR 0008: receipt models, balance updates, and undo._
+
 UangKU v4 extends daily recording with **Pindai Struk** (ephemeral Gemini Vision OCR to **Draft Transaksi AI**), **Transaksi Berulang** (idempotent server-side materialization of scheduled income, expenses, and transfers), and two-way **Konfirmasi Pelunasan** mirrored across accepted **Teman** connections.
 
 ## Context

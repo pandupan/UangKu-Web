@@ -86,7 +86,7 @@ Seluruh istilah kode, UI, dan database wajib merujuk pada [GLOSSARY.md](../GLOSS
   - Audio **tidak disimpan** di R2 (langsung dibuang setelah transkrip selesai).
   - Transkrip tampil ke pengguna dan bisa diedit cepat sebelum lanjut (atau langsung lanjut otomatis ke Tahap 2 dengan tombol edit ulang).
 - **Tahap 2 — Kategorisasi LLM (Google AI Studio — Gemini Flash)**:
-  - Teks transkrip + daftar **Dompet**, **Kategori**, dan info **Pasangan** milik pengguna dikirim ke `POST /api/voice/categorize` menggunakan `GOOGLE_AI_STUDIO_API_KEY` (model `gemini-2.5-flash` dengan Structured Output JSON schema).
+  - Teks transkrip + daftar **Dompet**, **Kategori**, dan info **Pasangan** milik pengguna dikirim ke `POST /api/voice/categorize` menggunakan `GOOGLE_AI_STUDIO_API_KEY` (model Gemini Flash Lite dengan Structured Output JSON schema; urutannya ada di ADR 0008).
   - Mendukung **multi-transaksi dalam satu kalimat** Bahasa Indonesia santai/slang (mis. *"tadi beli kopi susu 25rb pakai GoPay, terus bayarin makan siang bareng pasangan 100rb patungan 50 50, sama Budi pinjam 50rb"* -> menghasilkan 3 **Draft Transaksi AI**: 1 Expense, 1 Patungan 50/50, 1 Piutang ke Budi).
 - **Tahap 3 — Kartu Konfirmasi (affectUI Approval Card)**:
   - Tampilkan proses pipeline secara transparan menggunakan pola **affectUI** (Thinking Loader / Tool Step status: *"Mentranskrip suara (Whisper)..."* -> *"Mengelompokkan transaksi (Gemini)..."* -> *"Menunggu Konfirmasi Kamu"*).
@@ -105,7 +105,7 @@ Seluruh istilah kode, UI, dan database wajib merujuk pada [GLOSSARY.md](../GLOSS
 | Storage | **Cloudflare R2** | Optional receipt/proof photos & user avatars (validasi mime & max 5MB) |
 | Auth | **Better Auth** on Workers + D1 | Email/Password + HTTP-only cookie sessions, per-request instantiation, `transaction: false` |
 | Voice STT | **Cloudflare Workers AI** | `@cf/openai/whisper-large-v3-turbo` (free daily neurons) |
-| Voice LLM | **Google AI Studio (Gemini)** | `gemini-2.5-flash` via `@google/genai` SDK, `GOOGLE_AI_STUDIO_API_KEY` in `.dev.vars` & Worker Secrets |
+| Voice LLM | **Google AI Studio (Gemini)** | `gemini-3.1-flash-lite` lebih dulu, tiga model cadangan (ADR 0008), via `@google/genai` SDK, `GOOGLE_AI_STUDIO_API_KEY` in `.dev.vars` & Worker Secrets |
 | UI & Design | **Stitch (`DESIGN.md`)** + **affectUI (Free MIT)** + **Tailwind CSS** | Tema Pelesir (playful neo-brutalist dark sticker aesthetic) |
 | Lint/Format | **Ultracite (Biome)** | Zero-config strict Biome preset (`bun run lint`, `bun run format`) |
 | Testing | **Bun unit tests** + **Playwright E2E** | Accounting invariants unit tests + full E2E flows (auth, wallet, transaction, debt/receivable, couple split & settlement confirmation, voice pipeline) |
