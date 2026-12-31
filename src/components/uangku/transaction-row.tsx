@@ -57,9 +57,12 @@ function describe(tx: TransactionItem, showDate: boolean): string {
 
 /** Satu catatan dalam daftar. Ditekan untuk melihat rincian dan semua aksinya. */
 export function TransactionRow({
+  note,
   showDate = false,
   tx,
 }: {
+  /** Pengganti keterangan di bawah judul, untuk halaman yang butuh isi lain. */
+  note?: string;
   /** Tampilkan harinya, untuk daftar yang tidak dikelompokkan per hari. */
   showDate?: boolean;
   tx: TransactionItem;
@@ -81,15 +84,17 @@ export function TransactionRow({
           <span className="text-cream line-clamp-2 text-[15px] font-bold break-words">
             {tx.description}
           </span>
-          <span className="text-muted block truncate text-sm">
-            {describe(tx, showDate)}
+          <span
+            className={`text-muted block text-sm ${note ? "wrap-anywhere" : "truncate"}`}
+          >
+            {note ?? describe(tx, showDate)}
           </span>
           {unsettled ? (
             <span className="text-kuning block text-sm font-semibold">
               {DEBT_STATUS_META[tx.debtStatus ?? "UNPAID"].label}
             </span>
           ) : null}
-          {isShared ? (
+          {isShared && !note ? (
             <span className="text-lavender-soft block text-sm">Berdua</span>
           ) : null}
         </span>
