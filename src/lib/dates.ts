@@ -24,6 +24,8 @@ const MONTHS = [
 const DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 export const MONTH_NAMES: readonly string[] = MONTHS;
+/** Mulai dari Minggu, sama seperti `Date.getUTCDay()`. */
+export const DAY_NAMES: readonly string[] = DAYS;
 
 /** Tanggal WIB dari sebuah waktu. Teks yang tidak bisa dibaca menghasilkan hari ini. */
 export function toDateKey(value: string | Date = new Date()): string {

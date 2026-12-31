@@ -398,39 +398,30 @@ export const DEBT_STATUS_META: Record<
   },
 };
 
+/** Nama, warna awal, dan logo awal tiap jenis dompet. */
 export const WALLET_TYPE_META: Record<
   WalletTypeValue,
   { accent: string; code: string; icon: string; label: string }
 > = {
-  CASH: {
-    label: "Tunai",
-    code: "TUNAI",
-    accent: "#8AE8A8",
-    icon: "banknote",
-  },
-  BANK: {
-    label: "Bank",
-    code: "BANK",
-    accent: "#A78BFA",
-    icon: "building",
-  },
+  CASH: { label: "Tunai", code: "TUNAI", accent: "#8AE8A8", icon: "wallet" },
+  BANK: { label: "Bank", code: "BANK", accent: "#A78BFA", icon: "bank" },
   EWALLET: {
-    label: "E-Wallet",
+    label: "E-wallet",
     code: "E-WALLET",
     accent: "#E85D26",
-    icon: "smartphone",
+    icon: "ewallet",
   },
   INVESTMENT: {
-    label: "Sekuritas / Investasi",
+    label: "Investasi",
     code: "INVESTASI",
-    accent: "#10B981",
+    accent: "#60A5FA",
     icon: "investment",
   },
   SHARED: {
     label: "Dompet Bersama",
     code: "BERSAMA",
     accent: "#FFD54F",
-    icon: "users",
+    icon: "shared",
   },
 };
 

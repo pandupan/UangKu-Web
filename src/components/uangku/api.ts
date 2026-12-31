@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { mutate } from "swr";
+import { WALLET_TYPE_META } from "./stickers";
 import type { FileUploadResponse, WalletTypeValue } from "./types";
 
 const REFRESH_EVENT = "uangku:data-refresh";
@@ -138,51 +139,9 @@ export function splitEqualIDR(totalAmount: number): {
   };
 }
 
-export interface WalletTypeInfo {
-  accent: string;
-  code: string;
-  icon: string;
-  label: string;
-}
-
-export const WALLET_TYPE_INFO: Record<WalletTypeValue, WalletTypeInfo> = {
-  CASH: {
-    label: "Tunai",
-    code: "TUNAI",
-    accent: "#8AE8A8",
-    icon: "wallet",
-  },
-  BANK: {
-    label: "Bank",
-    code: "BANK",
-    accent: "#A78BFA",
-    icon: "bank",
-  },
-  EWALLET: {
-    label: "E-Wallet",
-    code: "E-WALLET",
-    accent: "#E85D26",
-    icon: "ewallet",
-  },
-  INVESTMENT: {
-    label: "Sekuritas / Investasi",
-    code: "INVESTASI",
-    accent: "#60A5FA",
-    icon: "investment",
-  },
-  SHARED: {
-    label: "Dompet Bersama",
-    code: "BERSAMA",
-    accent: "#FFD54F",
-    icon: "shared",
-  },
-};
-
-export function getWalletTypeInfo(type: string): WalletTypeInfo {
-  if (type in WALLET_TYPE_INFO) {
-    return WALLET_TYPE_INFO[type as WalletTypeValue];
-  }
-  return WALLET_TYPE_INFO.CASH;
+/** Hanya untuk halaman Berdua yang lama. Kode baru memakai `WALLET_TYPE_META` langsung. */
+export function getWalletTypeInfo(type: string) {
+  return WALLET_TYPE_META[type as WalletTypeValue] ?? WALLET_TYPE_META.CASH;
 }
 
 export function buildAbsoluteInviteUrl(path: string): string {
