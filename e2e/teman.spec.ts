@@ -356,6 +356,7 @@ test("catat piutang dari halaman teman, tetap terlihat setelah tidak berteman", 
   await page.getByTestId(`friend-card-${rakaId}`).click();
   await page.getByTestId("friends-record-debt-btn").click();
   await page.getByTestId("tx-amount-input").fill("45000");
+  await page.getByTestId("tx-more-btn").click();
   await page.getByTestId("tx-description-input").fill("Makan siang");
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId(`friend-card-${rakaId}`)).toContainText(

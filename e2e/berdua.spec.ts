@@ -225,6 +225,7 @@ test("catat patungan dari tombol, lalu dilunasi dengan konfirmasi dan penolakan"
   await page.goto("/couple");
   await page.getByTestId("couple-add-patungan-btn").click();
   await page.getByTestId("tx-amount-input").fill("120000");
+  await page.getByTestId("tx-more-btn").click();
   await page.getByTestId("tx-description-input").fill("Belanja bulanan");
   await page.getByTestId("tx-submit-btn").click();
   await expect(page.getByTestId("couple-net-debt-text")).toHaveText(

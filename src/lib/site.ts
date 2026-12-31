@@ -12,8 +12,12 @@ export const DASHBOARD_ENDPOINT = "/api/dashboard";
 /** Halaman yang butuh akun. Halaman baru tingkat pertama perlu ditambahkan di sini. */
 export const APP_PATHS = [
   "/dashboard",
+  "/summary",
+  "/budgets",
   "/transactions",
+  "/recurring",
   "/wallets",
+  "/categories",
   "/friends",
   "/couple",
   "/settings",

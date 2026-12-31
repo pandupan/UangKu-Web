@@ -198,6 +198,7 @@ test("transfer dari halaman Dompet memindahkan saldo tanpa mengubah total", asyn
   await page.reload();
   await page.getByTestId("wallets-transfer-btn").click();
   await page.getByTestId("tx-amount-input").fill("100000");
+  await page.getByTestId("tx-more-btn").click();
   await page.getByTestId("tx-description-input").fill("Tarik tunai");
   await page.getByTestId("tx-wallet-select").click();
   await page.getByTestId(`tx-wallet-select-option-${bca.id}`).click();

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { mutate } from "swr";
-import { WALLET_TYPE_META } from "./stickers";
 import { withNext } from "@/lib/site";
+import { WALLET_TYPE_META } from "./stickers";
 import type { FileUploadResponse, WalletTypeValue } from "./types";
 
 const REFRESH_EVENT = "uangku:data-refresh";
