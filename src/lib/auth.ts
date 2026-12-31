@@ -61,7 +61,9 @@ export function createAuth(origin: string) {
       window: 60,
       max: 60,
       customRules: {
-        "/get-session": { window: 60, max: 300 },
+        // Hitungan Better Auth baru kembali ke nol setelah semenit tanpa permintaan.
+        // Dengan batas di sini, pengguna yang berbagi alamat IP bisa dianggap keluar.
+        "/get-session": false,
         "/sign-in/email": { window: 10, max: 5 },
         "/sign-up/email": { window: 60, max: 5 },
         "/request-password-reset": { window: 60, max: 3 },

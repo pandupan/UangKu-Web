@@ -425,6 +425,23 @@ test("batas percobaan masuk tidak bisa dilewati dengan x-forwarded-for", async (
   await request.dispose();
 });
 
+test("sering memeriksa sesi tidak membuat pengguna dianggap keluar", async ({
+  user,
+}) => {
+  const { request } = user.page.context();
+  const statuses = new Set<number>();
+  for (let round = 0; round < 8; round += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: dikirim bertahap supaya server lokal tidak kewalahan
+    const responses = await Promise.all(
+      Array.from({ length: 40 }, () => request.get("/api/auth/get-session"))
+    );
+    for (const response of responses) {
+      statuses.add(response.status());
+    }
+  }
+  expect([...statuses]).toEqual([200]);
+});
+
 test("login menerima aplikasi Android dan menolak situs lain", async ({
   baseURL,
   playwright,
