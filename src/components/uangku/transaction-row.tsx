@@ -116,9 +116,19 @@ export function TransactionsByDay({
   testId?: string;
   transactions: readonly TransactionItem[];
 }) {
-  const days = Map.groupBy(transactions, (tx) => toDateKey(tx.date));
+  // Bukan Map.groupBy: iPhone dengan iOS di bawah 17.4 belum mengenalnya.
+  const days = new Map<string, TransactionItem[]>();
+  for (const tx of transactions) {
+    const day = toDateKey(tx.date);
+    const items = days.get(day);
+    if (items) {
+      items.push(tx);
+    } else {
+      days.set(day, [tx]);
+    }
+  }
   return (
-    <div className="grid gap-5" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-5" data-testid={testId}>
       {[...days].map(([day, items]) => (
         <section key={day}>
           <h2 className="text-soft mb-1 text-sm font-semibold">

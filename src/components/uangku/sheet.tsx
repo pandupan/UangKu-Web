@@ -51,6 +51,7 @@ function OpenSheet({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
+  const pressedBackdrop = useRef(false);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -80,20 +81,38 @@ function OpenSheet({
       className={`sheet ${SIZE[size]} ${TONE[tone]}`}
       data-testid={testId}
       onCancel={(event) => {
-        event.preventDefault();
-        requestClose();
-      }}
-      onClick={(event) => {
+        // Batal memilih file dan Esc pada lembar di dalam lembar ini juga sampai ke sini.
         if (event.target === event.currentTarget) {
+          event.preventDefault();
           requestClose();
         }
+      }}
+      onClick={(event) => {
+        // Menyeret pilihan teks sampai ke luar lembar bukan ketukan di luar.
+        if (event.target === event.currentTarget && pressedBackdrop.current) {
+          requestClose();
+        }
+      }}
+      onClose={(event) => {
+        // Esc dua kali beruntun ditutup browser tanpa bertanya. Buka lagi bila lembarnya harus tetap ada.
+        if (event.target === event.currentTarget) {
+          requestClose();
+          requestAnimationFrame(() => {
+            if (dialogRef.current?.open === false) {
+              dialogRef.current.showModal();
+            }
+          });
+        }
+      }}
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget;
       }}
       ref={dialogRef}
     >
       <div className="flex max-h-[92dvh] flex-col">
         <header className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
           <h2
-            className="font-display text-cream text-xl font-semibold outline-none"
+            className="font-display text-cream min-w-0 text-xl font-semibold break-words outline-none"
             id={titleId}
             ref={titleRef}
             tabIndex={-1}
@@ -111,7 +130,7 @@ function OpenSheet({
             <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
+        <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
           {children}
         </div>
         {footer ? (

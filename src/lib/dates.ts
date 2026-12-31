@@ -55,6 +55,13 @@ export function shiftMonthKey(monthKey: string, delta: number): string {
     .slice(0, 7);
 }
 
+/** Menggeser tanggal "YYYY-MM-DD" sebanyak `days` hari. */
+export function shiftDateKey(dateKey: string, days: number): string {
+  return new Date(Date.parse(dateKey) + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** "2026-12" menjadi "Desember 2026". */
 export function formatMonthLabel(monthKey: string): string {
   const [year, month] = monthKey.split("-");
@@ -78,7 +85,7 @@ export function formatDayLabel(value: string): string {
   if (key === today) {
     return "Hari ini";
   }
-  if (key === toDateKey(new Date(Date.now() - DAY_MS))) {
+  if (key === shiftDateKey(today, -1)) {
     return "Kemarin";
   }
   const weekday = DAYS[new Date(`${key}T00:00:00Z`).getUTCDay()];
