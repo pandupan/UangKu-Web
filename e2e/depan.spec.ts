@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { expect, expectNoSideScroll, test } from "./visitor";
 
-const SITE_URL = "https://uangku-web.pandu-indietech.workers.dev";
+const SITE_URL = "https://uangku.pandupangestu.my.id";
 const SECTIONS = ["cara", "fitur", "berdua", "tanya-jawab"];
 
 async function meta(page: Page, selector: string, attribute = "content") {
