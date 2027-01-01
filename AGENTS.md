@@ -32,6 +32,10 @@ UangKU is an Indonesian personal and couple finance web app (integer IDR, zero d
 - Write warm, plain Bahasa Indonesia UI copy and email templates with zero em dashes (`—`) and no internal AI or engineering jargon.
 - Add stable `data-testid` attributes to interactive buttons, inputs, banners, and cards to support Playwright E2E tests in `e2e/`.
 
+## Deployment Conventions
+
+- Host future Cloudflare Worker deployments for this account on Custom Domains under `*.pandupangestu.my.id` (for example `uangku.pandupangestu.my.id` and `sumping.pandupangestu.my.id`). Keep Vercel `@`/`www`, Google verification, and Resend DNS records in DNS-only mode.
+
 ## Commands
 
 ```bash

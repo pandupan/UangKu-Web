@@ -225,20 +225,23 @@ function Cashflow({ data }: { data: DashboardResponse }) {
         ))}
       </div>
       <Link
-        className="mt-1.5 flex min-h-11 items-center gap-1 rounded-lg px-1"
+        className="bg-card border-line/50 hover:bg-raised active:bg-raised/80 mt-3 flex min-h-12 items-center gap-2 rounded-2xl border px-4 py-2.5 transition-colors"
         data-testid="dashboard-summary-link"
         href={`/summary?month=${month}`}
       >
-        <span className="text-soft mr-auto">
+        <span className="text-soft mr-auto min-w-0 truncate text-[15px] font-semibold">
           Selisih {formatMonthLabel(month)}
         </span>
         <span
-          className={`font-bold whitespace-nowrap ${cashflow.netCashflow < 0 ? "text-coral" : "text-kuning"}`}
+          className={`shrink-0 font-bold whitespace-nowrap tabular-nums ${cashflow.netCashflow < 0 ? "text-coral" : "text-kuning"}`}
           data-testid="dashboard-net-amount"
         >
           <Balance signed value={cashflow.netCashflow} />
         </span>
-        <ChevronRight aria-hidden="true" className="text-muted h-5 w-5" />
+        <ChevronRight
+          aria-hidden="true"
+          className="text-muted h-5 w-5 shrink-0"
+        />
       </Link>
     </section>
   );
@@ -389,11 +392,8 @@ function SpendingPanel({ data }: { data: DashboardResponse }) {
 function RecentTransactions({ data }: { data: DashboardResponse }) {
   const { balanceHidden } = useUangkuShell();
   return (
-    <section data-testid="dashboard-recent">
-      <div className="flex min-h-11 items-center justify-between">
-        <h2 className="font-display text-cream text-lg font-semibold">
-          Terakhir dicatat
-        </h2>
+    <Panel
+      action={
         <Link
           className="text-link"
           data-testid="recent-all-link"
@@ -401,18 +401,23 @@ function RecentTransactions({ data }: { data: DashboardResponse }) {
         >
           Semua
         </Link>
-      </div>
-      <ul>
+      }
+      className="border-line/50 border"
+      testId="dashboard-recent"
+      title="Terakhir dicatat"
+    >
+      <ul className="divide-line/70 -mx-2 divide-y">
         {data.recentTransactions.slice(0, VISIBLE_TRANSACTIONS).map((tx) => (
           <TransactionRow
             hideAmount={balanceHidden}
             key={tx.id}
             showDate
+            surface="card"
             tx={tx}
           />
         ))}
       </ul>
-    </section>
+    </Panel>
   );
 }
 
@@ -420,7 +425,7 @@ function PeopleLinks({ friendCount }: { friendCount: number }) {
   const { activeCoupleSpace, coupleMode, pendingFriendRequestsCount } =
     useUangkuShell();
   return (
-    <div className="panel py-1.5">
+    <div className="panel border-line/50 border py-1.5">
       <MenuLink
         badge={pendingFriendRequestsCount}
         description={

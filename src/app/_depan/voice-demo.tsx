@@ -40,16 +40,16 @@ const EXAMPLES = [
   },
   {
     id: "piutang",
-    say: "Budi pinjam 100rb",
+    say: "Irsa pinjam 100rb",
     show: "hidden group-has-[#contoh-piutang:checked]:block",
     results: [
       {
-        title: "Budi pinjam uang",
+        title: "Irsa pinjam uang",
         detail: "Piutang, belum lunas",
         amount: "Rp 100.000",
       },
     ],
-    note: "Kalau Budi sudah bayar, tandai lunas dan saldomu kembali.",
+    note: "Kalau Irsa sudah bayar, tandai lunas dan saldomu kembali.",
   },
 ];
 
@@ -67,7 +67,7 @@ export function VoiceDemo() {
         <legend className="sr-only">Contoh ucapan</legend>
         {EXAMPLES.map((example, index) => (
           <label
-            className="chip w-full justify-start py-2.5 text-left"
+            className="chip t-press w-full justify-start py-2.5 text-left"
             data-testid={`hero-voice-example-${example.id}`}
             key={example.id}
           >
@@ -88,7 +88,10 @@ export function VoiceDemo() {
         data-testid="hero-voice-preview"
       >
         {EXAMPLES.map((example) => (
-          <div className={example.show} key={example.id}>
+          <div
+            className={`depan-voice-panel t-panel-slide ${example.show}`}
+            key={example.id}
+          >
             <ul className="space-y-3">
               {example.results.map((result) => (
                 <li

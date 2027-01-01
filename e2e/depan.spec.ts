@@ -72,7 +72,7 @@ test("menu melompat ke bagian yang dipilih", async ({ isMobile, page }) => {
           .locator(`#${id}`)
           .evaluate((section) => Math.round(section.getBoundingClientRect().y))
       )
-      .toBe(88);
+      .toBe(112);
   }
 });
 
@@ -84,7 +84,7 @@ test("contoh suara berganti sesuai ucapan yang dipilih", async ({ page }) => {
   await expect(preview.getByText("Bagian pasangan")).toBeVisible();
   await expect(preview.getByText("Parkir")).toBeHidden();
   await page.keyboard.press("ArrowDown");
-  await expect(preview.getByText("Budi pinjam uang")).toBeVisible();
+  await expect(preview.getByText("Irsa pinjam uang")).toBeVisible();
 });
 
 test("yang sudah masuk ditawari membuka Beranda", async ({ user }) => {
@@ -109,7 +109,7 @@ test("terbaca penuh tanpa JavaScript", async ({ baseURL, browser }) => {
   }
   await expect(page.getByText("tidak pernah meminta PIN")).toBeVisible();
   await page.getByTestId("hero-voice-example-piutang").click();
-  await expect(page.getByText("Budi pinjam uang")).toBeVisible();
+  await expect(page.getByText("Irsa pinjam uang")).toBeVisible();
   await context.close();
 });
 

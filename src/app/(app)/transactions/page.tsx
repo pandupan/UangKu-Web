@@ -123,7 +123,7 @@ function TransactionsContent() {
       />
 
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_300px] md:gap-x-8">
-        <div className="grid grid-cols-1 gap-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
           <div className="flex gap-2">
             <SearchField
               onSearch={(q) => setFilters({ q })}
@@ -176,41 +176,43 @@ function TransactionsContent() {
         >
           <TransactionList
             empty={
-              <EmptyState
-                action={
-                  <>
-                    {query ? (
+              <Panel className="border-line/50 border">
+                <EmptyState
+                  action={
+                    <>
+                      {query ? (
+                        <button
+                          className="btn"
+                          data-testid="tx-reset-filters-btn"
+                          onClick={() =>
+                            window.history.pushState(
+                              null,
+                              "",
+                              window.location.pathname
+                            )
+                          }
+                          type="button"
+                        >
+                          Hapus semua saringan
+                        </button>
+                      ) : null}
                       <button
-                        className="btn"
-                        data-testid="tx-reset-filters-btn"
-                        onClick={() =>
-                          window.history.pushState(
-                            null,
-                            "",
-                            window.location.pathname
-                          )
-                        }
+                        className="btn btn-primary"
+                        onClick={() => openTransactionModal()}
                         type="button"
                       >
-                        Hapus semua saringan
+                        Catat
                       </button>
-                    ) : null}
-                    <button
-                      className="btn btn-primary"
-                      onClick={() => openTransactionModal()}
-                      type="button"
-                    >
-                      Catat
-                    </button>
-                  </>
-                }
-                testId="transactions-empty"
-                title={query ? "Tidak ada yang cocok" : "Belum ada catatan"}
-              >
-                {query
-                  ? "Coba kata lain, bulan lain, atau hapus saringannya."
-                  : "Catatan bulan ini akan muncul di sini."}
-              </EmptyState>
+                    </>
+                  }
+                  testId="transactions-empty"
+                  title={query ? "Tidak ada yang cocok" : "Belum ada catatan"}
+                >
+                  {query
+                    ? "Coba kata lain, bulan lain, atau hapus saringannya."
+                    : "Catatan bulan ini akan muncul di sini."}
+                </EmptyState>
+              </Panel>
             }
             pages={pages}
           />
@@ -356,17 +358,17 @@ function Totals({ totals }: { totals: TransactionTotals }) {
 
   return (
     <Panel
-      className="md:sticky md:top-6 md:row-span-2"
+      className="border-line/50 border md:sticky md:top-6 md:row-span-2"
       testId="transactions-totals"
     >
       {rows.length > 0 ? (
         <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-1">
           {rows.map((row) => (
             <div
-              className="min-w-0 md:flex md:justify-between md:gap-4"
+              className="min-w-0 md:flex md:items-baseline md:justify-between md:gap-4"
               key={row.label}
             >
-              <dt className="text-soft">{row.label}</dt>
+              <dt className="text-soft shrink-0">{row.label}</dt>
               <dd
                 className={`font-bold wrap-anywhere tabular-nums ${row.color}`}
               >
@@ -377,7 +379,7 @@ function Totals({ totals }: { totals: TransactionTotals }) {
           ))}
         </dl>
       ) : null}
-      <p className="text-soft text-sm">
+      <p className="text-soft text-sm tabular-nums">
         {totals.count.toLocaleString("id-ID")} catatan
       </p>
     </Panel>

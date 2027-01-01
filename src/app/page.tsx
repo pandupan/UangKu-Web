@@ -92,7 +92,7 @@ export default function LandingPage() {
         <Features />
         <Couple />
         <Questions />
-        <section className={`${WRAP} pb-20`}>
+        <section className={`${WRAP} pt-4 pb-20`}>
           <div className="sticker-card-lg bg-kuning text-ink flex flex-wrap items-center justify-between gap-6 rounded-[28px] p-7 sm:p-10">
             <div>
               <h2 className={HEADING}>Tadi beli apa?</h2>
@@ -120,21 +120,36 @@ function StartButtons({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <a
-        className={`btn ${primary} px-7 text-base in-data-masuk:hidden`}
+        className={`btn ${primary} t-press px-7 text-base in-data-masuk:hidden`}
         data-testid={`${id}-start-cta`}
         href="/register"
       >
         Mulai gratis
       </a>
       <a
-        className="btn bg-transparent text-base text-current in-data-masuk:hidden"
+        className="btn t-press t-learn gap-1.5 bg-transparent px-0 text-base text-current in-data-masuk:hidden sm:px-3"
         data-testid={`${id}-login-cta`}
         href="/login"
       >
         Sudah punya akun
+        <span className="t-learn-chevron">
+          <svg
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2.2"
+            viewBox="0 0 16 16"
+          >
+            <path className="t-learn-arm t-learn-arm-top" d="M6 4L10 8" />
+            <path className="t-learn-arm t-learn-arm-bot" d="M10 8L6 12" />
+          </svg>
+        </span>
       </a>
       <a
-        className={`btn ${primary} hidden px-7 text-base in-data-masuk:inline-flex`}
+        className={`btn ${primary} t-press hidden px-7 text-base in-data-masuk:inline-flex`}
         data-testid={`${id}-dashboard-cta`}
         href="/dashboard"
       >
@@ -146,15 +161,15 @@ function StartButtons({
 
 function Header() {
   const link =
-    "focus-dark text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap lg:px-4";
+    "focus-dark t-press text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap lg:px-4";
   return (
-    <header className="sticky top-3 z-40 mx-auto max-w-[1200px] px-4 md:px-6">
+    <header className="sticky top-0 z-40 mx-auto max-w-[1200px] px-4 pt-3 md:px-6">
       <div className="sticker-card text-ink flex items-center gap-1 rounded-full bg-white py-1.5 pr-1.5 pl-3">
         <a
-          className="focus-dark mr-auto flex min-h-11 items-center gap-2 rounded-full"
+          className="focus-dark t-press mr-auto flex min-h-11 items-center gap-2 rounded-full"
           href="/"
         >
-          <UangkuMascotSticker className="h-9 w-9" />
+          <UangkuMascotSticker className="h-9 w-9 shrink-0" />
           <span className="font-display text-xl font-semibold max-[359px]:sr-only">
             UangKU
           </span>
@@ -178,14 +193,14 @@ function Header() {
           Masuk
         </a>
         <a
-          className="btn btn-primary min-h-11 rounded-full whitespace-nowrap in-data-masuk:hidden"
+          className="btn btn-primary t-press min-h-11 rounded-full whitespace-nowrap in-data-masuk:hidden"
           data-testid="landing-register-link"
           href="/register"
         >
           Mulai gratis
         </a>
         <a
-          className="btn btn-primary hidden min-h-11 rounded-full whitespace-nowrap in-data-masuk:inline-flex"
+          className="btn btn-primary t-press hidden min-h-11 rounded-full whitespace-nowrap in-data-masuk:inline-flex"
           data-testid="landing-go-dashboard"
           href="/dashboard"
         >
@@ -193,7 +208,7 @@ function Header() {
         </a>
         <button
           aria-label="Menu"
-          className="focus-dark flex h-11 w-11 items-center justify-center rounded-full md:hidden"
+          className="focus-dark t-press t-press--icon flex h-11 w-11 items-center justify-center rounded-full md:hidden"
           data-testid="landing-mobile-menu-btn"
           popoverTarget={MENU_ID}
           type="button"
@@ -203,7 +218,7 @@ function Header() {
       </div>
       <nav
         aria-label="Menu"
-        className="sticker-card fixed inset-x-4 top-20 bottom-auto w-auto rounded-3xl bg-white p-3"
+        className="sticker-card fixed inset-x-4 top-20 bottom-auto w-auto overscroll-contain rounded-3xl bg-white p-3"
         id={MENU_ID}
         popover="auto"
       >
@@ -222,21 +237,21 @@ function Header() {
 
 function Hero() {
   return (
-    <section className="bg-plum-dots -mt-16 overflow-hidden pt-16">
+    <section className="bg-plum-dots -mt-[76px] mb-10 overflow-hidden pt-[76px] md:mb-12">
       <div
-        className={`${WRAP} grid items-center gap-12 pt-14 md:grid-cols-[1.1fr_1fr] md:pt-20`}
+        className={`${WRAP} grid items-center gap-10 pt-8 pb-10 md:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)] md:gap-12 md:pt-10 md:pb-12`}
       >
-        <div className="md:pb-20">
-          <h1 className="font-display text-[clamp(2.5rem,6vw,4.25rem)] leading-[1.08] font-semibold text-balance">
+        <div className="t-stagger min-w-0">
+          <h1 className="t-stagger-line t-stagger-line--1 font-display text-[clamp(2.5rem,5.4vw,4.1rem)] leading-[1.06] font-semibold text-balance">
             {TAGLINE}
           </h1>
-          <p className="text-soft mt-5 max-w-[34rem] text-lg text-pretty">
+          <p className="t-stagger-line t-stagger-line--2 text-soft mt-5 max-w-[34rem] text-lg text-pretty">
             {DEFINITION}
           </p>
-          <div className="mt-8">
+          <div className="t-stagger-line t-stagger-line--3 mt-7">
             <StartButtons id="hero" />
           </div>
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-semibold">
+          <ul className="t-stagger-line t-stagger-line--4 mt-7 flex flex-wrap gap-x-6 gap-y-2.5 font-semibold">
             {[
               "Semua fitur gratis",
               "Tanpa hubungkan rekening bank",
@@ -249,7 +264,7 @@ function Hero() {
             ))}
           </ul>
         </div>
-        <div className="h-[430px] md:h-[530px] lg:h-[600px]">
+        <div className="min-w-0">
           <PhonePreview />
         </div>
       </div>
@@ -260,7 +275,7 @@ function Hero() {
 function HowTo() {
   return (
     <section
-      className={`${WRAP} grid items-center gap-10 py-20 md:grid-cols-2 md:gap-14`}
+      className={`${WRAP} grid scroll-mt-6 items-center gap-10 pt-4 pb-16 md:grid-cols-2 md:gap-14`}
       id="cara"
     >
       <div>
@@ -288,7 +303,7 @@ function HowTo() {
 
 function Features() {
   return (
-    <section className={`${WRAP} ${LATER} pb-20`} id="fitur">
+    <section className={`${WRAP} ${LATER} scroll-mt-6 pt-4 pb-16`} id="fitur">
       <h2 className={HEADING}>Yang bisa kamu catat dan pantau</h2>
       <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Feature
@@ -322,7 +337,7 @@ function Features() {
           <Example
             amount="Rp 150.000"
             detail="Sejak 26 Desember"
-            title="Bayu belum bayar"
+            title="Irsa belum bayar"
           />
         </Feature>
         <Feature
@@ -386,7 +401,7 @@ function Example({
 }) {
   return (
     <p className="bg-raised mt-auto rounded-2xl px-4 py-3 font-bold">
-      {title} <span className="whitespace-nowrap">{amount}</span>
+      {title} <span className="whitespace-nowrap tabular-nums">{amount}</span>
       <span className="text-muted block text-sm font-medium">{detail}</span>
     </p>
   );
@@ -394,7 +409,7 @@ function Example({
 
 function Couple() {
   return (
-    <section className={`${WRAP} ${LATER} pb-20`} id="berdua">
+    <section className={`${WRAP} ${LATER} scroll-mt-6 pt-4 pb-16`} id="berdua">
       <div className="sticker-card-lg bg-plum-dots rounded-[28px] p-6 sm:p-10">
         <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
           <CoupleHeartsSticker className="h-24 w-28 shrink-0" />
@@ -446,14 +461,21 @@ function Couple() {
 
 function Questions() {
   return (
-    <section className={`${WRAP} ${LATER} pb-20`} id="tanya-jawab">
+    <section
+      className={`${WRAP} ${LATER} scroll-mt-6 pt-4 pb-16`}
+      id="tanya-jawab"
+    >
       <h2 className={HEADING}>Tanya jawab</h2>
-      <div className="mt-8 grid gap-x-12 gap-y-8 md:grid-cols-2">
+      <div className="mt-8 grid gap-4 md:grid-cols-2 md:gap-5">
         {FAQ.map(({ answer, question }) => (
-          <div key={question}>
-            <h3 className="font-display text-xl font-semibold">{question}</h3>
-            <p className="text-soft mt-2 max-w-[60ch]">{answer}</p>
-          </div>
+          <article className="depan-faq-card min-w-0" key={question}>
+            <h3 className="font-display text-xl font-semibold text-balance">
+              {question}
+            </h3>
+            <p className="text-soft mt-2.5 max-w-[60ch] text-[15px] leading-relaxed text-pretty">
+              {answer}
+            </p>
+          </article>
         ))}
       </div>
     </section>

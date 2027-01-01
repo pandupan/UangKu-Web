@@ -43,7 +43,7 @@ export function PhonePreview() {
       role="img"
     >
       <p className="font-display px-1 pt-1 text-xl font-semibold">
-        Halo, Dinda
+        Halo, Pandu
       </p>
       <div className="sticker-card bg-kuning text-ink rounded-3xl p-3.5">
         <div className="flex items-start justify-between">

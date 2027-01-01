@@ -9,19 +9,24 @@ import {
   LogOut,
   Mail,
   Pencil,
+  RotateCcw,
   Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
+import { apiFetch, dispatchUangkuRefresh } from "@/components/uangku/api";
 import { ConfirmSheet } from "@/components/uangku/confirm-sheet";
 import { Loading, Notice, Toggle } from "@/components/uangku/controls";
 import { useApi } from "@/components/uangku/data";
 import { MenuLink, PageHeader, Panel } from "@/components/uangku/layout-parts";
+import { Sheet } from "@/components/uangku/sheet";
 import type { ActiveCoupleContextInfo } from "@/components/uangku/shell-context";
 import { useUangkuShell } from "@/components/uangku/shell-context";
 import { CoupleHeartsSticker } from "@/components/uangku/stickers";
+import type { ToastContent } from "@/components/uangku/toast";
+import { Toast } from "@/components/uangku/toast";
 import type { ProfileResponse, UserSummary } from "@/components/uangku/types";
 import { useAction } from "@/components/uangku/use-action";
 import { UserAvatar } from "@/components/uangku/user-avatar";
@@ -69,15 +74,17 @@ export default function SettingsPage() {
     activeCoupleSpace,
     coupleMode,
     pendingFriendRequestsCount,
+    refreshShellMeta,
     setCoupleMode,
     user,
   } = useUangkuShell();
   const { data: profile } = useApi<ProfileResponse>("/api/profile");
   const google = useAction();
   const logout = useAction();
-  const [sheet, setSheet] = useState<"edit" | "export" | "hide-couple" | null>(
-    null
-  );
+  const [sheet, setSheet] = useState<
+    "edit" | "export" | "hide-couple" | "reset" | null
+  >(null);
+  const [toast, setToast] = useState<ToastContent | null>(null);
   const closeSheet = () => setSheet(null);
 
   if (!user) {
@@ -232,16 +239,28 @@ export default function SettingsPage() {
             </li>
           </ul>
           {google.error ? <Notice>{google.error}</Notice> : null}
-          <button
-            className="btn btn-danger justify-self-start"
-            data-testid="settings-logout-btn"
-            disabled={logout.busy}
-            onClick={signOutNow}
-            type="button"
-          >
-            <LogOut aria-hidden="true" className="h-5 w-5" />
-            Keluar
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              className="btn btn-danger"
+              data-testid="settings-logout-btn"
+              disabled={logout.busy}
+              onClick={signOutNow}
+              type="button"
+            >
+              <LogOut aria-hidden="true" className="h-5 w-5" />
+              Keluar
+            </button>
+            <button
+              className="btn border-coral/40 text-coral hover:bg-coral/10"
+              data-testid="settings-reset-data-btn"
+              disabled={logout.busy}
+              onClick={() => setSheet("reset")}
+              type="button"
+            >
+              <RotateCcw aria-hidden="true" className="h-5 w-5" />
+              Reset Data
+            </button>
+          </div>
           {logout.error ? <Notice>{logout.error}</Notice> : null}
         </div>
       </div>
@@ -280,7 +299,154 @@ export default function SettingsPage() {
           </p>
         </ConfirmSheet>
       ) : null}
+      {sheet === "reset" ? (
+        <ResetDataSheet
+          hasActiveCouple={activeCoupleSpace !== null}
+          onClose={closeSheet}
+          onSuccess={async (unlinkedSpaceName) => {
+            dispatchUangkuRefresh();
+            await refreshShellMeta();
+            closeSheet();
+            setToast({
+              id: crypto.randomUUID(),
+              message: unlinkedSpaceName
+                ? `Data direset ke Rp 0. Kamu keluar dari ${unlinkedSpaceName}.`
+                : "Semua data keuangan berhasil direset ke Rp 0.",
+              testId: "reset-success-toast",
+            });
+          }}
+        />
+      ) : null}
+      {toast ? (
+        <Toast key={toast.id} onClose={() => setToast(null)} toast={toast} />
+      ) : null}
     </div>
+  );
+}
+
+function ResetDataSheet({
+  hasActiveCouple,
+  onClose,
+  onSuccess,
+}: {
+  hasActiveCouple: boolean;
+  onClose: () => void;
+  onSuccess: (unlinkedSpaceName: string | null) => Promise<void>;
+}) {
+  const formId = useId();
+  const [confirmText, setConfirmText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isConfirmed = confirmText.trim().toUpperCase() === "RESET";
+
+  async function submitReset() {
+    if (!isConfirmed || busy) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await apiFetch<{
+        ok: boolean;
+        unlinkedSpaceName: string | null;
+      }>("/api/profile/reset", {
+        method: "POST",
+        body: JSON.stringify({ confirmation: "RESET" }),
+      });
+      await onSuccess(result.unlinkedSpaceName);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Data belum berhasil direset. Coba lagi ya."
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet
+      footer={
+        <div className="flex flex-wrap gap-3">
+          <button
+            className="btn min-w-fit flex-1 whitespace-nowrap"
+            disabled={busy}
+            onClick={onClose}
+            type="button"
+          >
+            Batal
+          </button>
+          <button
+            className="btn bg-bata text-ink border-ink min-w-fit flex-1 whitespace-nowrap shadow-[3px_3px_0_var(--color-ink)]"
+            data-testid="reset-data-confirm-btn"
+            disabled={!isConfirmed || busy}
+            form={formId}
+            type="submit"
+          >
+            {busy ? "Mereset..." : "Reset Data"}
+          </button>
+        </div>
+      }
+      locked={busy}
+      onClose={onClose}
+      open
+      size="sm"
+      testId="reset-data-sheet"
+      title="Reset semua data?"
+    >
+      <form
+        className="text-soft grid grid-cols-1 gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submitReset();
+        }}
+      >
+        <p>
+          Semua transaksi, dompet, kategori, anggaran, dan jadwal rutinmu akan
+          dihapus lalu dikembalikan ke{" "}
+          <strong className="text-cream tabular-nums">Rp 0</strong>.
+        </p>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>
+            Dibuat ulang 1 dompet <strong className="text-cream">Tunai</strong>{" "}
+            (Rp 0) dan 11 kategori awal.
+          </li>
+          {hasActiveCouple ? (
+            <li>
+              Akunmu akan keluar dari Ruang Pasangan aktif dengan aman tanpa
+              menghapus catatan pasangan.
+            </li>
+          ) : (
+            <li>
+              Jika terhubung ke Ruang Pasangan aktif, akunmu keluar dengan aman
+              tanpa menghapus catatan pasangan.
+            </li>
+          )}
+          <li>Akun, login, kode teman, dan daftar temanmu tetap aman.</li>
+        </ul>
+        <div>
+          <label className="field-label" htmlFor={`${formId}-confirm`}>
+            Ketik <span className="text-kuning">RESET</span> untuk konfirmasi
+          </label>
+          <input
+            autoCapitalize="characters"
+            autoComplete="off"
+            className="field"
+            data-testid="reset-data-confirmation-input"
+            disabled={busy}
+            id={`${formId}-confirm`}
+            onChange={(event) => setConfirmText(event.target.value)}
+            placeholder="RESET"
+            spellCheck={false}
+            type="text"
+            value={confirmText}
+          />
+        </div>
+        {error ? <Notice testId="reset-data-error">{error}</Notice> : null}
+      </form>
+    </Sheet>
   );
 }
 

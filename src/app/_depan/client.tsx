@@ -11,6 +11,9 @@ export const MENU_ID = "menu-bagian";
  */
 export function SessionFlag() {
   useEffect(() => {
+    // Agar iOS Safari menerapkan :active pada tautan/tombol berkelas .t-press.
+    const onTouchStart = () => undefined;
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
     fetch("/api/auth/get-session", { priority: "low" })
       .then((response) => response.json() as Promise<{ user?: object } | null>)
       .then((session) => {
@@ -20,6 +23,9 @@ export function SessionFlag() {
         );
       })
       .catch(() => undefined);
+    return () => {
+      document.removeEventListener("touchstart", onTouchStart);
+    };
   }, []);
   return null;
 }

@@ -60,6 +60,7 @@ export function TransactionRow({
   hideAmount = false,
   note,
   showDate = false,
+  surface = "canvas",
   tx,
 }: {
   /** Ikut tombol mata di Beranda. */
@@ -68,16 +69,23 @@ export function TransactionRow({
   note?: string;
   /** Tampilkan harinya, untuk daftar yang tidak dikelompokkan per hari. */
   showDate?: boolean;
+  /** Latar tempat baris berada, agar sorotan hover tetap terbaca di dalam kartu. */
+  surface?: "canvas" | "card";
   tx: TransactionItem;
 }) {
   const { openTransactionDetail } = useUangkuShell();
   const unsettled = tx.debtStatus && tx.debtStatus !== "SETTLED";
   const isShared = tx.isCoupleShared || (tx.splitMode ?? "NONE") !== "NONE";
+  const inCard = surface === "card";
 
   return (
-    <li>
+    <li className={inCard ? "py-1 first:pt-0 last:pb-0" : undefined}>
       <button
-        className="hover:bg-card flex min-h-14 w-full items-center gap-3.5 rounded-2xl py-2 text-left"
+        className={`flex min-h-14 w-full items-center text-left transition-colors ${
+          inCard
+            ? "hover:bg-raised active:bg-raised/80 gap-3 rounded-xl px-2.5 py-2 sm:gap-3.5"
+            : "hover:bg-card gap-3.5 rounded-2xl py-2"
+        }`}
         data-testid={`transaction-row-${tx.id}`}
         onClick={() => openTransactionDetail(tx)}
         type="button"
@@ -102,7 +110,7 @@ export function TransactionRow({
           ) : null}
         </span>
         <span
-          className={`shrink-0 text-[15px] font-bold tabular-nums ${tx.type === "INCOME" ? "text-mint" : "text-cream"}`}
+          className={`shrink-0 text-right text-[15px] font-bold whitespace-nowrap tabular-nums ${tx.type === "INCOME" ? "text-mint" : "text-cream"}`}
         >
           {hideAmount ? "Rp ••••••" : formatSignedAmount(tx)}
         </span>
@@ -131,15 +139,23 @@ export function TransactionsByDay({
     }
   }
   return (
-    <div className="grid grid-cols-1 gap-5" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-4" data-testid={testId}>
       {[...days].map(([day, items]) => (
-        <section key={day}>
-          <h2 className="text-soft mb-1 text-sm font-semibold">
-            {formatDayLabel(day)}
-          </h2>
-          <ul>
+        <section
+          className="bg-card border-line/50 rounded-[20px] border p-2"
+          key={day}
+        >
+          <div className="flex items-center justify-between gap-2 px-2.5 pt-2 pb-1.5">
+            <h2 className="text-soft text-sm font-semibold">
+              {formatDayLabel(day)}
+            </h2>
+            <span className="text-muted shrink-0 text-xs font-semibold tabular-nums">
+              {items.length} catatan
+            </span>
+          </div>
+          <ul className="divide-line/70 divide-y">
             {items.map((tx) => (
-              <TransactionRow key={tx.id} tx={tx} />
+              <TransactionRow key={tx.id} surface="card" tx={tx} />
             ))}
           </ul>
         </section>
