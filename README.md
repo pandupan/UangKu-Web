@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <a href="https://uangku-web.uangku-pandupan.workers.dev">
+    <a href="https://uangku-web.pandu-indietech.workers.dev">
       <strong>Coba Aplikasi Live</strong>
     </a>
     &nbsp;&middot;&nbsp;
@@ -221,8 +221,8 @@ bun run build         # Production build
   <sub
     >Dibuat dengan hati-hati untuk pengelolaan keuangan harian yang tenang &amp;
     rapi. &middot;
-    <a href="https://uangku-web.uangku-pandupan.workers.dev"
-      >uangku-web.uangku-pandupan.workers.dev</a
+    <a href="https://uangku-web.pandu-indietech.workers.dev"
+      >uangku-web.pandu-indietech.workers.dev</a
     ></sub
   >
 </p>

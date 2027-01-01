@@ -41,6 +41,6 @@ Gratis. Tidak ada paket berbayar dan tidak perlu kartu.
 
 ## Halaman
 
-- [Halaman depan](https://uangku-web.uangku-pandupan.workers.dev/): penjelasan, contoh, dan tanya jawab
-- [Daftar](https://uangku-web.uangku-pandupan.workers.dev/register): membuat akun
-- [Masuk](https://uangku-web.uangku-pandupan.workers.dev/login): untuk yang sudah punya akun
+- [Halaman depan](https://uangku-web.pandu-indietech.workers.dev/): penjelasan, contoh, dan tanya jawab
+- [Daftar](https://uangku-web.pandu-indietech.workers.dev/register): membuat akun
+- [Masuk](https://uangku-web.pandu-indietech.workers.dev/login): untuk yang sudah punya akun
