@@ -1,447 +1,343 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { escapeCsvCell, handleApiError } from "../api-helpers";
+import { z } from "zod";
+import { DomainError } from "../accounting";
 import {
-  applySecurityHeaders,
-  BASELINE_SECURITY_HEADERS,
+  createWalletSchema,
+  parseCreateTransactions,
+  updateProfileSchema,
+  updateRecurringSchema,
+} from "../api-types";
+import { canReadFile } from "../file-access";
+import { ApiError, errorResponse, readJsonBody } from "../http";
+import { detectImageType } from "../image-type";
+import { getProfile, updateProfile } from "../profile";
+import {
   checkRateLimit,
-  createRateLimitStore,
-  detectImageMimeFromBytes,
-  getClientIp,
-  getRateLimitStoreSize,
-  isOwnedStorageKeyPrefix,
-  parseSafeStorageKey,
-  pruneRateLimitStore,
+  isRateLimited,
   rateLimitResponse,
-  resetDefaultRateLimitStore,
-  verifyImageMagicBytes,
 } from "../rate-limit";
+import { withSecurityHeaders } from "../security-headers";
+import {
+  isOwnedStorageKey,
+  isOwnedWalletIcon,
+  normalizeUploadFolder,
+  parseStorageKey,
+} from "../storage-keys";
+import { createTransactions } from "../transactions/create";
+import { addCouple, addFriendship, addUser, createTestDb } from "./test-db";
 
-const PNG_HEADER = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-]);
-const JPEG_HEADER = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-const GIF89A_HEADER = new TextEncoder().encode("GIF89a\x01\x00\x01\x00");
-const GIF87A_HEADER = new TextEncoder().encode("GIF87a\x01\x00\x01\x00");
-const WEBP_HEADER = new Uint8Array([
-  0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
-]);
-const HEIC_HEADER = new Uint8Array([
-  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
-]);
-const HEIF_HEADER = new Uint8Array([
-  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x69, 0x66, 0x31,
-]);
+const FRIEND_CODE_REGEX = /^[A-HJ-NP-Z2-9]{8}$/u;
 
-describe("Sliding-Window Rate Limiter", () => {
-  beforeEach(() => {
-    resetDefaultRateLimitStore();
+const bytes = (text: string) =>
+  Uint8Array.from(text, (character) => character.charCodeAt(0));
+
+describe("batas percobaan", () => {
+  test("menolak setelah batas dan membuka lagi setelah jendela waktunya lewat", () => {
+    const hit = (now: number, key = "a") =>
+      checkRateLimit({ key, limit: 2, windowMs: 1000, now });
+    expect(hit(0).allowed).toBe(true);
+    expect(hit(400).allowed).toBe(true);
+    expect(hit(500)).toEqual({ allowed: false, retryAfterSec: 1 });
+    expect(hit(500, "b").allowed).toBe(true);
+    expect(hit(1100).allowed).toBe(true);
+    expect(hit(1200).allowed).toBe(false);
   });
 
-  test("allows requests up to limit, blocks excess with Retry-After, and resets after window", async () => {
-    const store = createRateLimitStore();
-    const baseTime = 1_700_000_000_000;
-
-    const first = await checkRateLimit({
-      key: "voice:u1",
-      limit: 2,
-      windowMs: 10_000,
-      now: baseTime,
-      store,
-    });
-    expect(first.allowed).toBe(true);
-    expect(first.remaining).toBe(1);
-    expect(first.source).toBe("memory");
-
-    const second = await checkRateLimit({
-      key: "voice:u1",
-      limit: 2,
-      windowMs: 10_000,
-      now: baseTime + 2000,
-      store,
-    });
-    expect(second.allowed).toBe(true);
-    expect(second.remaining).toBe(0);
-
-    const blocked = await checkRateLimit({
-      key: "voice:u1",
-      limit: 2,
-      windowMs: 10_000,
-      now: baseTime + 3000,
-      store,
-    });
-    expect(blocked.allowed).toBe(false);
-    expect(blocked.remaining).toBe(0);
-    expect(blocked.retryAfterSec).toBe(7);
-
-    // After oldest request expires at baseTime + 10_000, one slot opens again
-    const reset = await checkRateLimit({
-      key: "voice:u1",
-      limit: 2,
-      windowMs: 10_000,
-      now: baseTime + 10_001,
-      store,
-    });
-    expect(reset.allowed).toBe(true);
-    expect(reset.remaining).toBe(0);
-
-    // After both expire, full quota resets
-    const fullyReset = await checkRateLimit({
-      key: "voice:u1",
-      limit: 2,
-      windowMs: 10_000,
-      now: baseTime + 25_000,
-      store,
-    });
-    expect(fullyReset.allowed).toBe(true);
-    expect(fullyReset.remaining).toBe(1);
+  test("ingatan percobaan tidak bisa dibanjiri sampai penuh", () => {
+    const hit = (key: string) =>
+      checkRateLimit({ key, limit: 1, windowMs: 60_000, now: 1 }).allowed;
+    expect(hit("lama")).toBe(true);
+    expect(hit("lama")).toBe(false);
+    for (let index = 0; index < 6000; index += 1) {
+      hit(`banjir-${index}`);
+    }
+    expect(hit("lama")).toBe(true);
   });
 
-  test("prunes expired entries and bounds memory to maxKeys", async () => {
-    const store = createRateLimitStore(3);
-    const t0 = 1_700_000_000_000;
-
-    await checkRateLimit({
-      key: "k1",
-      limit: 5,
-      windowMs: 1000,
-      now: t0,
-      store,
-    });
-    await checkRateLimit({
-      key: "k2",
-      limit: 5,
-      windowMs: 1000,
-      now: t0,
-      store,
-    });
-    await checkRateLimit({
-      key: "k3",
-      limit: 5,
-      windowMs: 60_000,
-      now: t0,
-      store,
-    });
-    expect(getRateLimitStoreSize(store)).toBe(3);
-
-    // Adding k4 before expiry evicts oldest entry to stay bounded at maxKeys=3
-    await checkRateLimit({
-      key: "k4",
-      limit: 5,
-      windowMs: 60_000,
-      now: t0 + 100,
-      store,
-    });
-    expect(getRateLimitStoreSize(store)).toBe(3);
-
-    // Pruning after 5s removes k2 (1s window) and keeps k3 & k4
-    const removed = pruneRateLimitStore(store, t0 + 5000);
-    expect(removed).toBe(1);
-    expect(getRateLimitStoreSize(store)).toBe(2);
-  });
-
-  test("uses optional Cloudflare Workers RateLimit binding and falls back when binding throws", async () => {
-    const seenKeys: string[] = [];
-    const allowedBinding = {
-      limit(options: { key: string }) {
-        seenKeys.push(options.key);
-        return Promise.resolve({ success: true });
-      },
-    };
-    const blockedBinding = {
-      limit() {
-        return Promise.resolve({ success: false });
-      },
-    };
-    const failingBinding = {
-      limit() {
-        return Promise.reject(new Error("binding unavailable"));
-      },
-    };
-
-    const ok = await checkRateLimit({
-      key: "upload:u1",
-      limit: 20,
-      windowMs: 60_000,
-      binding: allowedBinding,
-    });
-    expect(ok.allowed).toBe(true);
-    expect(ok.source).toBe("binding");
-    expect(seenKeys).toEqual(["upload:u1"]);
-
-    const denied = await checkRateLimit({
-      key: "upload:u1",
-      limit: 20,
-      windowMs: 60_000,
-      binding: blockedBinding,
-    });
-    expect(denied.allowed).toBe(false);
-    expect(denied.retryAfterSec).toBe(60);
-    expect(denied.source).toBe("binding");
-
-    const fallback = await checkRateLimit({
-      key: "upload:u2",
-      limit: 2,
-      windowMs: 60_000,
-      binding: failingBinding,
-      store: createRateLimitStore(),
-    });
-    expect(fallback.allowed).toBe(true);
-    expect(fallback.source).toBe("memory");
-  });
-
-  test("builds friendly Indonesian HTTP 429 JSON response with Retry-After and no-store", async () => {
-    const response = rateLimitResponse(12.2);
+  test("jawaban 429 menyebut kapan boleh mencoba lagi", async () => {
+    const response = rateLimitResponse(12);
     expect(response.status).toBe(429);
-    expect(response.headers.get("Retry-After")).toBe("13");
-    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("Retry-After")).toBe("12");
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(await response.json()).toMatchObject({
+      code: "RATE_LIMITED",
+      retryAfter: 12,
+    });
+  });
 
-    const payload = (await response.json()) as {
-      code: string;
-      error: string;
-      retryAfter: number;
-    };
-    expect(payload.code).toBe("RATE_LIMITED");
-    expect(payload.retryAfter).toBe(13);
-    expect(payload.error).not.toContain("—");
-    expect(payload.error).not.toContain("–");
-    expect(payload.error.length).toBeGreaterThan(10);
+  test("pembatas Cloudflare memakai alamat asli dan tidak menutup situs saat bermasalah", async () => {
+    const keys: string[] = [];
+    const limiter = (limit: RateLimit["limit"]): RateLimit => ({ limit });
+    const full = limiter(({ key }) => {
+      keys.push(key);
+      return Promise.resolve({ success: false });
+    });
+    const request = (headers: Record<string, string>) =>
+      new Request("https://uangku.test/api/wallets", { headers });
+    const real = request({
+      "cf-connecting-ip": "1.1.1.1",
+      "x-forwarded-for": "9.9.9.9",
+    });
+    expect(await isRateLimited(real, full)).toBe(true);
+    expect(keys).toEqual(["1.1.1.1"]);
+    expect(
+      await isRateLimited(request({ "x-forwarded-for": "9.9.9.9" }), full)
+    ).toBe(false);
+    const broken = limiter(() => Promise.reject(new Error("mati")));
+    expect(await isRateLimited(real, broken)).toBe(false);
+    expect(await isRateLimited(real, undefined)).toBe(false);
   });
 });
 
-describe("getClientIp", () => {
-  test("prefers valid cf-connecting-ip over x-forwarded-for", () => {
-    const req = new Request("https://uangku.example/api/test", {
-      headers: {
-        "cf-connecting-ip": "203.0.113.10",
-        "x-forwarded-for": "198.51.100.2, 10.0.0.1",
-      },
-    });
-    expect(getClientIp(req)).toBe("203.0.113.10");
-  });
-
-  test("reads first valid IP from x-forwarded-for including IPv6", () => {
-    const ipv4Req = new Request("https://uangku.example/api/test", {
-      headers: { "x-forwarded-for": " 198.51.100.25 , 10.0.0.1 " },
-    });
-    expect(getClientIp(ipv4Req)).toBe("198.51.100.25");
-
-    const ipv6Req = new Request("https://uangku.example/api/test", {
-      headers: { "cf-connecting-ip": "2001:db8::1" },
-    });
-    expect(getClientIp(ipv6Req)).toBe("2001:db8::1");
-  });
-
-  test("returns unknown when headers are missing or malformed", () => {
-    expect(getClientIp(new Request("https://uangku.example/api/test"))).toBe(
-      "unknown"
-    );
-    expect(
-      getClientIp(
-        new Request("https://uangku.example/api/test", {
-          headers: {
-            "cf-connecting-ip": "999.999.999.999",
-            "x-forwarded-for": "not-an-ip, 1.2.3.4",
-          },
-        })
-      )
-    ).toBe("unknown");
-  });
-});
-
-describe("Image Magic-Byte Verification", () => {
-  test("recognizes valid PNG, JPEG, WebP, GIF, HEIC, and HEIF signatures", () => {
-    expect(detectImageMimeFromBytes(PNG_HEADER)).toBe("image/png");
-    expect(detectImageMimeFromBytes(JPEG_HEADER)).toBe("image/jpeg");
-    expect(detectImageMimeFromBytes(WEBP_HEADER)).toBe("image/webp");
-    expect(detectImageMimeFromBytes(GIF89A_HEADER)).toBe("image/gif");
-    expect(detectImageMimeFromBytes(GIF87A_HEADER)).toBe("image/gif");
-    expect(detectImageMimeFromBytes(HEIC_HEADER)).toBe("image/heic");
-    expect(detectImageMimeFromBytes(HEIF_HEADER)).toBe("image/heif");
-
-    expect(verifyImageMagicBytes(PNG_HEADER, "image/png")).toEqual({
-      valid: true,
-      detectedMime: "image/png",
-    });
-    expect(verifyImageMagicBytes(JPEG_HEADER, "image/jpg")).toEqual({
-      valid: true,
-      detectedMime: "image/jpeg",
-    });
-    expect(verifyImageMagicBytes(HEIF_HEADER, "image/heic")).toEqual({
-      valid: true,
-      detectedMime: "image/heif",
-    });
-    expect(
-      verifyImageMagicBytes(WEBP_HEADER, "application/octet-stream")
-    ).toEqual({
-      valid: true,
-      detectedMime: "image/webp",
-    });
-  });
-
-  test("rejects HTML, SVG, and JavaScript payloads disguised as image/png", () => {
-    const encoder = new TextEncoder();
-    const htmlBytes = encoder.encode(
-      "<!doctype html><html><script>alert(1)</script></html>"
-    );
-    const svgBytes = encoder.encode(
-      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'
-    );
-    const jsBytes = encoder.encode("console.log('not an image');");
-
-    for (const payload of [htmlBytes, svgBytes, jsBytes]) {
-      expect(detectImageMimeFromBytes(payload)).toBeNull();
-      const result = verifyImageMagicBytes(payload, "image/png");
-      expect(result.valid).toBe(false);
-      expect(result.detectedMime).toBeNull();
-      expect(result.reason).toBe("INVALID_MAGIC_BYTES");
+describe("berkas gambar", () => {
+  test("jenis dibaca dari isi berkas", () => {
+    const samples: [string, string | null][] = [
+      ["\x89PNG\r\n\x1a\n", "image/png"],
+      ["\xff\xd8\xff\xe0", "image/jpeg"],
+      ["GIF89a", "image/gif"],
+      ["RIFF\0\0\0\0WEBPVP8 ", "image/webp"],
+      ["\0\0\0\x18ftypheic", "image/heic"],
+      ["\0\0\0\x18ftypmif1", "image/heif"],
+      ["<!doctype html><script>alert(1)</script>", null],
+      ['<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">', null],
+      ["%PDF-1.7", null],
+      ["", null],
+    ];
+    for (const [content, type] of samples) {
+      expect(detectImageType(bytes(content))).toBe(type as never);
     }
   });
 
-  test("rejects empty files and declared MIME mismatches", () => {
-    expect(verifyImageMagicBytes(new Uint8Array(), "image/png")).toEqual({
-      valid: false,
-      detectedMime: null,
-      reason: "EMPTY",
-    });
-    expect(verifyImageMagicBytes(JPEG_HEADER, "image/png")).toEqual({
-      valid: false,
-      detectedMime: "image/jpeg",
-      reason: "MIME_MISMATCH",
-    });
-    expect(verifyImageMagicBytes(PNG_HEADER, "image/svg+xml")).toEqual({
-      valid: false,
-      detectedMime: "image/png",
-      reason: "MIME_MISMATCH",
-    });
-  });
-});
-
-describe("Storage Key Path-Traversal Protection", () => {
-  test("accepts canonical folder/owner/filename keys", () => {
-    expect(
-      parseSafeStorageKey([
-        "receipts",
-        "user_abc123",
-        "550e8400-e29b-41d4-a716-446655440000.png",
-      ])
-    ).toEqual({
+  test("kunci berkas yang mencoba keluar folder ditolak", () => {
+    const parse = (key: string) => parseStorageKey(key.split("/"));
+    expect(parse("receipts/andi/550e8400.png")).toEqual({
       folder: "receipts",
-      ownerId: "user_abc123",
-      filename: "550e8400-e29b-41d4-a716-446655440000.png",
-      key: "receipts/user_abc123/550e8400-e29b-41d4-a716-446655440000.png",
+      ownerId: "andi",
+      key: "receipts/andi/550e8400.png",
     });
-  });
-
-  test("rejects path traversal, double encoding, backslashes, and unexpected folders/extensions", () => {
-    expect(parseSafeStorageKey(["receipts", "..", "secret.png"])).toBeNull();
-    expect(
-      parseSafeStorageKey(["receipts", "user_1", "..%2fsecret.png"])
-    ).toBeNull();
-    expect(
-      parseSafeStorageKey(["receipts", "user_1", "%252e%252e.png"])
-    ).toBeNull();
-    expect(parseSafeStorageKey(["receipts", "user_1", "a\\b.png"])).toBeNull();
-    expect(parseSafeStorageKey(["receipts", "user_1", "bad.svg"])).toBeNull();
-    expect(parseSafeStorageKey(["secrets", "user_1", "a.png"])).toBeNull();
-    expect(parseSafeStorageKey(["receipts", "user_1"])).toBeNull();
-    expect(
-      parseSafeStorageKey(["receipts", "user_1", "a", "b.png"])
-    ).toBeNull();
-  });
-});
-
-describe("Baseline Security Headers Helper", () => {
-  test("adds missing baseline headers without overwriting existing values", () => {
-    const res = new Response("ok", {
-      status: 200,
-      headers: {
-        "X-Frame-Options": "SAMEORIGIN",
-        "Content-Type": "text/plain",
-      },
-    });
-    const hardened = applySecurityHeaders(res);
-
-    expect(hardened.headers.get("X-Content-Type-Options")).toBe(
-      BASELINE_SECURITY_HEADERS["X-Content-Type-Options"]
-    );
-    expect(hardened.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
-    expect(hardened.headers.get("Referrer-Policy")).toBe(
-      BASELINE_SECURITY_HEADERS["Referrer-Policy"]
-    );
-    expect(hardened.headers.get("Permissions-Policy")).toBe(
-      BASELINE_SECURITY_HEADERS["Permissions-Policy"]
-    );
-  });
-
-  test("handles immutable redirect responses with multiple Set-Cookie headers", () => {
-    const redirect = Response.redirect("https://uangku.example/dashboard", 302);
-    const hardened = applySecurityHeaders(redirect);
-
-    expect(hardened.status).toBe(302);
-    expect(hardened.headers.get("Location")).toBe(
-      "https://uangku.example/dashboard"
-    );
-    expect(hardened.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(hardened.headers.get("X-Frame-Options")).toBe("DENY");
-
-    const cookies = new Headers();
-    cookies.append("Set-Cookie", "a=1; Path=/; HttpOnly");
-    cookies.append("Set-Cookie", "b=2; Path=/; HttpOnly");
-    const multiCookie = applySecurityHeaders(
-      new Response(null, { status: 204, headers: cookies })
-    );
-    expect(multiCookie.status).toBe(204);
-    expect(multiCookie.headers.getSetCookie()).toEqual([
-      "a=1; Path=/; HttpOnly",
-      "b=2; Path=/; HttpOnly",
-    ]);
-  });
-});
-
-describe("Ownership Prefix, CSV Injection, and Error Redaction", () => {
-  test("validates storage key ownership prefixes strictly", () => {
-    const validKey =
-      "receipts/user_abc/550e8400-e29b-41d4-a716-446655440000.png";
-    expect(isOwnedStorageKeyPrefix(validKey, "receipts", "user_abc")).toBe(
+    for (const key of [
+      "receipts/../rahasia.png",
+      "receipts/andi/..%2frahasia.png",
+      "receipts/andi/%252e%252e.png",
+      "receipts/andi/a\\b.png",
+      "receipts/andi/a..png",
+      "receipts/andi/a.svg",
+      "receipts/andi/a/b.png",
+      "receipts/andi",
+      "rahasia/andi/a.png",
+    ]) {
+      expect(parse(key)).toBeNull();
+    }
+    expect(isOwnedStorageKey("receipts/andi/a.png", "receipts", "andi")).toBe(
       true
     );
-    expect(isOwnedStorageKeyPrefix(validKey, "receipts", "user_other")).toBe(
+    expect(isOwnedStorageKey("receipts/andi/a.png", "receipts", "sari")).toBe(
       false
     );
-    expect(isOwnedStorageKeyPrefix(validKey, "settlements", "user_abc")).toBe(
+    expect(isOwnedStorageKey("receipts/andi/a.png", "avatars", "andi")).toBe(
       false
     );
-    expect(
-      isOwnedStorageKeyPrefix(
-        "receipts/user_abc/../user_other/a.png",
-        "receipts",
-        "user_abc"
-      )
-    ).toBe(false);
-    expect(
-      isOwnedStorageKeyPrefix("wallets/user_abc/bad.svg", "wallets", "user_abc")
-    ).toBe(false);
+    expect(isOwnedWalletIcon("bank", "andi")).toBe(true);
+    expect(isOwnedWalletIcon("img:wallets/sari/a.png", "andi")).toBe(false);
   });
 
-  test("neutralizes CSV formula injection prefixes without altering normal values", () => {
-    expect(escapeCsvCell("=SUM(A1:A2)")).toBe("'=SUM(A1:A2)");
-    expect(escapeCsvCell("+1+1")).toBe("'+1+1");
-    expect(escapeCsvCell("-1000")).toBe("'-1000");
-    expect(escapeCsvCell("@cmd")).toBe("'@cmd");
-    expect(escapeCsvCell("\t=1")).toBe("'\t=1");
-    expect(escapeCsvCell("\r=1")).toBe('"\'\r=1"');
-    expect(escapeCsvCell("Kopi susu")).toBe("Kopi susu");
-    expect(escapeCsvCell(-50_000)).toBe("-50000");
+  test("nama folder unggahan boleh tunggal atau jamak", () => {
+    expect(normalizeUploadFolder("avatar")).toBe("avatars");
+    expect(normalizeUploadFolder("Wallets")).toBe("wallets");
+    expect(normalizeUploadFolder("../rahasia")).toBe("receipts");
+    expect(normalizeUploadFolder(null)).toBe("receipts");
   });
 
-  test("redacts unexpected internal Error messages on HTTP 500 in handleApiError", async () => {
-    const res = handleApiError(
-      new Error("SQLITE_ERROR: near secret_table column password")
+  test("hanya pihak yang berhak yang bisa membuka berkas", async () => {
+    const db = createTestDb();
+    const andi = await addUser(db, "andi");
+    const sari = await addUser(db, "sari");
+    const budi = await addUser(db, "budi");
+    await addUser(db, "maling");
+    await addCouple(db, andi, sari);
+    await addFriendship(db, andi, budi);
+    const spend = (changes: object) => ({
+      type: "EXPENSE" as const,
+      amount: 1000,
+      description: "x",
+      walletId: "andi-tunai",
+      ...changes,
+    });
+    await createTransactions(db, andi, [
+      spend({ receiptKey: "receipts/andi/pribadi.png" }),
+      spend({ receiptKey: "receipts/andi/berdua.png", splitMode: "EQUAL" }),
+    ]);
+    const access: [string, string[]][] = [
+      ["receipts/andi/pribadi.png", ["andi"]],
+      ["receipts/andi/berdua.png", ["andi", "sari"]],
+      ["receipts/andi/lepas.png", ["andi"]],
+      ["avatars/andi/foto.png", ["andi", "sari", "budi"]],
+    ];
+    for (const [path, allowed] of access) {
+      const key = parseStorageKey(path.split("/"));
+      const viewers = ["andi", "sari", "budi", "maling"];
+      // biome-ignore lint/performance/noAwaitInLoops: tabel hak akses diperiksa satu per satu
+      const results = await Promise.all(
+        viewers.map((viewer) => key && canReadFile(db, viewer, key))
+      );
+      expect([path, viewers.filter((_, index) => results[index])]).toEqual([
+        path,
+        allowed,
+      ]);
+    }
+  });
+});
+
+describe("masukan", () => {
+  const item = { type: "EXPENSE", amount: 1000, description: "Kopi" };
+
+  test("nominal di luar batas ditolak dengan pesan Indonesia", () => {
+    for (const amount of [0, -1, 1.5, 1e12 + 1, 2 ** 60, "1000", null]) {
+      expect(() => parseCreateTransactions({ ...item, amount })).toThrow(
+        "Nominal"
+      );
+    }
+    expect(() =>
+      createWalletSchema.parse({ name: "a", balance: 1e16 })
+    ).toThrow("Saldo terlalu besar");
+    expect(() => parseCreateTransactions({ items: [] })).toThrow(
+      "Minimal satu transaksi"
     );
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe("Terjadi kesalahan pada server.");
-    expect(body.error).not.toContain("SQLITE_ERROR");
-    expect(body.error).not.toContain("password");
+    expect(parseCreateTransactions({ items: [item, item] })).toHaveLength(2);
+  });
+
+  test("isian yang tidak dikenal dibuang", () => {
+    expect(
+      parseCreateTransactions({
+        ...item,
+        userId: "sari",
+        debtStatus: "SETTLED",
+      })
+    ).toEqual([item] as never);
+    expect(
+      updateProfileSchema.parse({
+        name: "A",
+        email: "x@y.z",
+        emailVerified: true,
+      })
+    ).toEqual({ name: "A" });
+    expect(() => updateProfileSchema.parse({ email: "x@y.z" })).toThrow(
+      "Tidak ada yang diubah"
+    );
+    expect(() =>
+      updateRecurringSchema.parse({ nextRunDate: "2026-02-31" })
+    ).toThrow("benar-benar ada");
+  });
+
+  test("foto profil dari situs lain ditolak", async () => {
+    const db = createTestDb();
+    await addUser(db, "andi");
+    for (const image of [
+      "https://pelacak.example/a.png",
+      "https://googleusercontent.com.pelacak.example/a.png",
+      "javascript:alert(1)",
+      "avatars/sari/a.png",
+      "receipts/andi/a.png",
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: urutan percobaan tidak penting
+      await expect(updateProfile(db, "andi", { image })).rejects.toMatchObject({
+        status: 400,
+      });
+    }
+    for (const image of [
+      "https://lh3.googleusercontent.com/a/b",
+      "/api/files/avatars/andi/a.png",
+      "avatars/andi/a.png",
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: urutan percobaan tidak penting
+      expect((await updateProfile(db, "andi", { image })).user.image).toBe(
+        image
+      );
+    }
+    expect(
+      (await updateProfile(db, "andi", { image: "" })).user.image
+    ).toBeNull();
+  });
+
+  test("Kode Teman akun lama dibuatkan saat dibutuhkan", async () => {
+    const db = createTestDb();
+    await addUser(db, "andi");
+    await db.prepare(`UPDATE "user" SET "friendCode" = NULL`).bind().run();
+    const { user } = await getProfile(db, "andi");
+    expect(user.friendCode).toMatch(FRIEND_CODE_REGEX);
+    expect((await getProfile(db, "andi")).user.friendCode).toBe(
+      user.friendCode
+    );
+  });
+});
+
+describe("jawaban", () => {
+  const read = async (error: unknown) => {
+    const response = errorResponse(error);
+    return { response, body: await response.json() };
+  };
+
+  let logged: unknown[] = [];
+  beforeEach(() => {
+    logged = [];
+  });
+
+  test("kesalahan yang dikenal memakai pesannya sendiri", async () => {
+    const limited = await read(
+      new ApiError(429, "Tunggu", "RATE_LIMITED", { retryAfterSec: 7 })
+    );
+    expect(limited.response.headers.get("Retry-After")).toBe("7");
+    expect(limited.body).toEqual({
+      error: "Tunggu",
+      code: "RATE_LIMITED",
+      retryAfter: 7,
+    });
+    const invalid = z.object({ a: z.number() }).safeParse({ a: "x" });
+    expect((await read(invalid.error)).body).toEqual({
+      error: "Data yang dikirim tidak lengkap atau tidak valid.",
+      code: "VALIDATION_ERROR",
+    });
+    expect(
+      (await read(new DomainError("Tidak boleh sama."))).response.status
+    ).toBe(400);
+  });
+
+  test("rincian kesalahan server tidak sampai ke klien", async () => {
+    const original = console.error;
+    console.error = (...values) => logged.push(values);
+    const { body, response } = await read(
+      new Error("SQLITE_ERROR: near secret_table")
+    );
+    console.error = original;
+    expect(response.status).toBe(500);
+    expect(body).toEqual({ error: "Terjadi kesalahan pada server." });
+    expect(logged).toHaveLength(1);
+  });
+
+  test("isi permintaan yang rusak atau terlalu besar ditolak", async () => {
+    const send = (body: string) =>
+      readJsonBody(new Request("http://x", { method: "POST", body }));
+    await expect(send("{")).rejects.toMatchObject({ status: 400 });
+    await expect(send(`"${"a".repeat(300_000)}"`)).rejects.toMatchObject({
+      status: 413,
+    });
+  });
+
+  test("header keamanan ditambahkan tanpa menimpa atau membuang cookie", () => {
+    const headers = new Headers({ "X-Frame-Options": "SAMEORIGIN" });
+    headers.append("Set-Cookie", "a=1");
+    headers.append("Set-Cookie", "b=2");
+    const secured = withSecurityHeaders(
+      new Response(null, { status: 204, headers })
+    );
+    expect(secured.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(secured.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(secured.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+
+    const redirect = withSecurityHeaders(
+      Response.redirect("https://uangku.id/dashboard", 302)
+    );
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("X-Frame-Options")).toBe("DENY");
   });
 });

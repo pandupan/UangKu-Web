@@ -1,231 +1,106 @@
-import type { AppPrismaClient } from "./prisma";
+import { formatD1Timestamp } from "./d1";
+import { ApiError } from "./http";
+import { detectImageType } from "./image-type";
+import type { StorageFolder } from "./storage-keys";
 
-export const ALLOWED_IMAGE_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/** Batas satu baris D1, dipakai hanya bila R2 belum aktif. */
+const MAX_D1_IMAGE_BYTES = 1.4 * 1024 * 1024;
 
-export const MAX_R2_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB (PRD 4)
-export const MAX_D1_FALLBACK_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB fallback cap
-
-export type StorageFolder = "avatars" | "receipts" | "settlements" | "wallets";
-
-export interface StoredFileMetadata {
-  backend: "r2" | "d1";
-  contentType: string;
-  key: string;
-  size: number;
-  url: string;
-}
-
-export interface RetrievedFile {
-  backend: "r2" | "d1";
-  bytes: Uint8Array;
-  contentType: string;
-  size: number;
-}
-
-const MIME_TO_EXT: Record<string, string> = {
+const EXTENSIONS: Partial<Record<string, string>> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
   "image/gif": "gif",
 };
 
-function uint8ArrayToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x80_00;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
-}
-
-function base64ToUint8Array(base64: string): Uint8Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-/**
- * Generates a safe, unique storage key scoped to a folder and user.
- */
-export function buildStorageKey(
-  folder: StorageFolder,
-  userId: string,
-  contentType: string
-): string {
-  const ext = MIME_TO_EXT[contentType] ?? "bin";
-  const randomId = crypto.randomUUID();
-  return `${folder}/${userId}/${randomId}.${ext}`;
-}
-
-/**
- * Returns the public API path for reading an uploaded file key.
- */
 export function getFilePublicUrl(key: string): string {
-  return `/api/files/${key
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/")}`;
+  return `/api/files/${key}`;
 }
 
-/**
- * Validates file type and size before uploading to R2 or D1 fallback.
- */
-export function validateImageUpload(
-  contentType: string,
-  size: number,
-  maxBytes = MAX_R2_FILE_SIZE_BYTES
-): void {
-  if (!ALLOWED_IMAGE_MIME_TYPES.has(contentType)) {
-    throw new Error(
-      "Format gambar tidak didukung. Gunakan JPG, PNG, WebP, atau GIF."
-    );
-  }
-  if (size <= 0) {
-    throw new Error("File gambar kosong.");
+function assertSize(size: number, maxBytes: number): void {
+  if (size === 0) {
+    throw new ApiError(400, "File gambar kosong.");
   }
   if (size > maxBytes) {
     const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
-    throw new Error(`Ukuran gambar melebihi batas maksimal ${maxMb} MB.`);
+    throw new ApiError(
+      400,
+      `Ukuran gambar melebihi batas maksimal ${maxMb} MB.`
+    );
   }
 }
 
-/**
- * Uploads an optional image attachment (avatar, receipt, or settlement proof).
- *
- * Uses Cloudflare R2 (`STORAGE` binding) when available, and gracefully falls
- * back to the D1 `FileAttachment` table (capped at 2 MB) if R2 is unavailable
- * or not yet enabled on the Cloudflare account.
- */
-export async function uploadImageAttachment(params: {
-  bytes: Uint8Array;
-  contentType: string;
-  db: AppPrismaClient;
-  folder: StorageFolder;
-  storage?: R2Bucket;
-  userId: string;
-}): Promise<StoredFileMetadata> {
-  const { bytes, contentType, db, folder, storage, userId } = params;
-  validateImageUpload(contentType, bytes.byteLength, MAX_R2_FILE_SIZE_BYTES);
-
-  const key = buildStorageKey(folder, userId, contentType);
-
-  if (storage) {
-    try {
-      await storage.put(key, bytes, {
-        httpMetadata: {
-          contentType,
-          cacheControl: "public, max-age=31536000, immutable",
-        },
-      });
-      return {
-        key,
-        url: getFilePublicUrl(key),
-        backend: "r2",
-        size: bytes.byteLength,
-        contentType,
-      };
-    } catch {
-      // Fall through to D1 fallback when R2 is not enabled or unavailable
-    }
+/** Menyimpan gambar ke R2, atau ke D1 bila R2 belum aktif di akun Cloudflare. */
+export async function storeImage(
+  { DB, STORAGE }: { DB: D1Database; STORAGE?: R2Bucket },
+  userId: string,
+  folder: StorageFolder,
+  file: Blob
+) {
+  assertSize(file.size, MAX_IMAGE_BYTES);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const contentType = detectImageType(bytes);
+  const extension = contentType && EXTENSIONS[contentType];
+  if (!extension) {
+    throw new ApiError(
+      400,
+      "Isi file bukan gambar yang didukung. Gunakan JPG, PNG, WebP, atau GIF.",
+      "INVALID_IMAGE_FILE"
+    );
   }
 
-  validateImageUpload(
-    contentType,
-    bytes.byteLength,
-    MAX_D1_FALLBACK_FILE_SIZE_BYTES
-  );
-
-  await db.fileAttachment.create({
-    data: {
-      key,
-      userId,
-      contentType,
-      size: bytes.byteLength,
-      dataBase64: uint8ArrayToBase64(bytes),
-    },
-  });
-
-  return {
+  const key = `${folder}/${userId}/${crypto.randomUUID()}.${extension}`;
+  const stored = {
     key,
     url: getFilePublicUrl(key),
-    backend: "d1",
     size: bytes.byteLength,
     contentType,
   };
+  if (STORAGE) {
+    try {
+      await STORAGE.put(key, bytes, { httpMetadata: { contentType } });
+      return { ...stored, backend: "r2" };
+    } catch (error) {
+      console.warn("R2 gagal menyimpan, beralih ke D1:", error);
+    }
+  }
+
+  assertSize(bytes.byteLength, MAX_D1_IMAGE_BYTES);
+  await DB.prepare(
+    `INSERT INTO "FileAttachment" ("key", "userId", "contentType", "size", "dataBase64", "createdAt")
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      key,
+      userId,
+      contentType,
+      bytes.byteLength,
+      Buffer.from(bytes).toString("base64"),
+      formatD1Timestamp()
+    )
+    .run();
+  return { ...stored, backend: "d1" };
 }
 
-/**
- * Reads an image attachment from Cloudflare R2 first, falling back to D1.
- */
-export async function getImageAttachment(params: {
-  db: AppPrismaClient;
-  key: string;
-  storage?: R2Bucket;
-}): Promise<RetrievedFile | null> {
-  const { db, key, storage } = params;
-
-  if (storage) {
+export async function readImage(
+  { DB, STORAGE }: { DB: D1Database; STORAGE?: R2Bucket },
+  key: string
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (STORAGE) {
     try {
-      const object = await storage.get(key);
+      const object = await STORAGE.get(key);
       if (object) {
-        const buffer = await object.arrayBuffer();
-        return {
-          bytes: new Uint8Array(buffer),
-          contentType:
-            object.httpMetadata?.contentType ?? "application/octet-stream",
-          size: object.size,
-          backend: "r2",
-        };
+        return new Uint8Array(await object.arrayBuffer());
       }
-    } catch {
-      // Fall through to D1 lookup
+    } catch (error) {
+      console.warn("R2 gagal membaca, beralih ke D1:", error);
     }
   }
-
-  const record = await db.fileAttachment.findUnique({
-    where: { key },
-  });
-
-  if (!record) {
-    return null;
-  }
-
-  return {
-    bytes: base64ToUint8Array(record.dataBase64),
-    contentType: record.contentType,
-    size: record.size,
-    backend: "d1",
-  };
-}
-
-/**
- * Deletes an attachment from R2 and/or D1 fallback storage.
- */
-export async function deleteImageAttachment(params: {
-  db: AppPrismaClient;
-  key: string;
-  storage?: R2Bucket;
-}): Promise<void> {
-  const { db, key, storage } = params;
-
-  if (storage) {
-    try {
-      await storage.delete(key);
-    } catch {
-      // Ignore R2 errors during cleanup
-    }
-  }
-
-  await db.fileAttachment.deleteMany({
-    where: { key },
-  });
+  const row = await DB.prepare(
+    `SELECT "dataBase64" FROM "FileAttachment" WHERE "key" = ?`
+  )
+    .bind(key)
+    .first<{ dataBase64: string }>();
+  return row ? new Uint8Array(Buffer.from(row.dataBase64, "base64")) : null;
 }

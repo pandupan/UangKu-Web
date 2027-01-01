@@ -1,16 +1,12 @@
 "use client";
 
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { useId, useRef, useState } from "react";
+import { Sheet } from "./sheet";
+
+/** Di atas jumlah ini pilihan bisa dicari. */
+const SEARCH_THRESHOLD = 8;
 
 export interface StickerSelectOption {
   badge?: string;
@@ -36,706 +32,220 @@ export interface StickerSelectProps {
   value: string;
 }
 
-type VisualState = "closed" | "open" | "closing";
-
-interface DropdownGeometry {
-  bottom?: number;
-  left: number;
-  listMaxHeight: number;
-  origin: "top-left" | "bottom-left";
-  top?: number;
-  width: number;
-}
-
-const DROPDOWN_CLOSE_MS = 150;
-const VIEWPORT_MARGIN = 12;
-const DROPDOWN_GAP = 8;
-const SEARCH_BAR_HEIGHT = 54;
-
-function computeDropdownGeometry(
-  rect: DOMRect,
-  viewportWidth: number,
-  viewportHeight: number,
-  showSearch: boolean
-): DropdownGeometry {
-  const spaceBelow =
-    viewportHeight - rect.bottom - DROPDOWN_GAP - VIEWPORT_MARGIN;
-  const spaceAbove = rect.top - DROPDOWN_GAP - VIEWPORT_MARGIN;
-  const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
-  const width = Math.min(rect.width, viewportWidth - VIEWPORT_MARGIN * 2);
-  const left = Math.max(
-    VIEWPORT_MARGIN,
-    Math.min(rect.left, viewportWidth - width - VIEWPORT_MARGIN)
-  );
-  const availableSpace = openUpward ? spaceAbove : spaceBelow;
-  const listMaxHeight = Math.max(
-    120,
-    Math.min(256, availableSpace - (showSearch ? SEARCH_BAR_HEIGHT : 0))
-  );
-
-  if (openUpward) {
-    return {
-      left,
-      width,
-      bottom: viewportHeight - rect.top + DROPDOWN_GAP,
-      origin: "bottom-left",
-      listMaxHeight,
-    };
-  }
-  return {
-    left,
-    width,
-    top: rect.bottom + DROPDOWN_GAP,
-    origin: "top-left",
-    listMaxHeight,
-  };
-}
-
-function getDropdownStateClass(state: VisualState): string {
-  if (state === "open") {
-    return "is-open";
-  }
-  if (state === "closing") {
-    return "is-closing";
-  }
-  return "";
-}
-
-function getOptionRowClasses(
-  isDisabled: boolean,
-  isSelected: boolean,
-  isHighlighted: boolean
-): string {
-  if (isDisabled) {
-    return "opacity-45";
-  }
-  if (isSelected) {
-    return "border-2 border-[#111111] bg-[#FFD54F] font-extrabold text-[#111111] shadow-[2px_2px_0_#111111]";
-  }
-  if (isHighlighted) {
-    return "border-2 border-[#3E3E4B] bg-[#2D2D36] font-bold text-[#FAF8F4]";
-  }
-  return "border-2 border-transparent font-semibold text-[#FAF8F4] hover:bg-[#2A2A32]";
-}
-
-function findNextEnabledIndex(
-  list: readonly StickerSelectOption[],
-  start: number,
-  direction: 1 | -1
-): number {
-  const total = list.length;
-  if (total === 0) {
-    return -1;
-  }
-  let idx = start;
-  let remaining = total;
-  while (remaining > 0) {
-    idx = (idx + direction + total) % total;
-    if (!list[idx]?.disabled) {
-      return idx;
-    }
-    remaining -= 1;
-  }
-  return -1;
-}
-
-function findLastEnabledIndex(list: readonly StickerSelectOption[]): number {
-  let idx = list.length - 1;
-  while (idx >= 0) {
-    if (!list[idx]?.disabled) {
-      return idx;
-    }
-    idx -= 1;
-  }
-  return -1;
-}
-
-function OptionLeadingVisual({
-  icon,
-  colorDot,
-}: {
-  colorDot?: string;
-  icon?: ReactNode;
-}) {
-  if (icon) {
-    return <span className="shrink-0">{icon}</span>;
-  }
-  if (colorDot) {
-    return (
-      <span
-        aria-hidden="true"
-        className="h-3 w-3 shrink-0 rounded-full border-[1.5px] border-[#111111]"
-        style={{ backgroundColor: colorDot }}
-      />
-    );
-  }
-  return null;
-}
-
-function StickerSelectOptionRow({
-  index,
-  isHighlighted,
-  isSelected,
-  listboxId,
-  onHover,
-  onSelect,
-  option,
-  registerRef,
+/** Pilihan tunggal untuk daftar panjang. Untuk 8 pilihan atau kurang, ChipGroup lebih cepat. */
+export function StickerSelect({
+  className,
+  disabled = false,
+  emptyText = "Tidak ada pilihan yang cocok.",
+  id,
+  label,
+  onChange,
+  options,
+  placeholder = "Pilih salah satu",
+  searchable = options.length > SEARCH_THRESHOLD,
   triggerTestId,
-}: {
-  index: number;
-  isHighlighted: boolean;
-  isSelected: boolean;
-  listboxId: string;
-  onHover: (idx: number) => void;
-  onSelect: (opt: StickerSelectOption) => void;
-  option: StickerSelectOption;
-  registerRef: (idx: number, el: HTMLButtonElement | null) => void;
-  triggerTestId?: string;
-}) {
-  const rowClasses = getOptionRowClasses(
-    Boolean(option.disabled),
-    isSelected,
-    isHighlighted
-  );
+  value,
+}: StickerSelectProps) {
+  const generatedId = useId();
+  const triggerId = id ?? generatedId;
+  const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.value === value);
 
   return (
-    <button
-      aria-disabled={option.disabled || undefined}
-      aria-selected={isSelected}
-      className={`flex min-h-[40px] w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-[background-color,border-color,color,box-shadow] duration-150 ease-out ${rowClasses}`}
-      data-testid={
-        triggerTestId ? `${triggerTestId}-option-${option.value}` : undefined
-      }
-      disabled={option.disabled}
-      id={`${listboxId}-opt-${index}`}
-      onClick={() => onSelect(option)}
-      onMouseEnter={() => {
-        if (!option.disabled) {
-          onHover(index);
-        }
-      }}
-      ref={(el) => registerRef(index, el)}
-      role="option"
-      tabIndex={-1}
-      type="button"
-    >
-      <span className="flex min-w-0 flex-1 items-center gap-2.5">
-        <OptionLeadingVisual colorDot={option.colorDot} icon={option.icon} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate leading-snug">{option.label}</span>
-          {option.subtitle ? (
-            <span
-              className={`block truncate text-xs tabular-nums ${
-                isSelected
-                  ? "font-bold text-[#111111]/80"
-                  : "font-medium text-[#A8A4B3]"
-              }`}
-            >
-              {option.subtitle}
-            </span>
-          ) : null}
-        </span>
-      </span>
-
-      <span className="flex shrink-0 items-center gap-1.5">
-        {option.badge ? (
-          <span
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${
-              isSelected
-                ? "border-[#111111] bg-[#111111] text-[#FFD54F]"
-                : "border-[#111111] bg-[#2F2F3A] text-[#FAF8F4]"
-            }`}
-          >
-            {option.badge}
-          </span>
-        ) : null}
-        {isSelected ? (
-          <Check
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-[#111111]"
-            strokeWidth={3}
-          />
-        ) : null}
-      </span>
-    </button>
-  );
-}
-
-function StickerSelectTriggerValue({
-  placeholder,
-  selectedOption,
-}: {
-  placeholder: string;
-  selectedOption: StickerSelectOption | null;
-}) {
-  if (!selectedOption) {
-    return (
-      <span className="truncate font-semibold text-[#5B5868]">
-        {placeholder}
-      </span>
-    );
-  }
-  return (
-    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-      <span className="truncate font-bold text-[#111111]">
-        {selectedOption.label}
-      </span>
-      {selectedOption.subtitle ? (
-        <span className="truncate text-xs font-semibold text-[#555263] tabular-nums">
-          {selectedOption.subtitle}
-        </span>
+    <div className={className}>
+      {label ? (
+        <label className="field-label" htmlFor={triggerId}>
+          {label}
+        </label>
       ) : null}
-    </span>
-  );
-}
-
-function StickerSelectSearchBar({
-  activeDescendantId,
-  inputRef,
-  listboxId,
-  onClear,
-  onKeyDown,
-  onQueryChange,
-  query,
-}: {
-  activeDescendantId?: string;
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  listboxId: string;
-  onClear: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
-  onQueryChange: (value: string) => void;
-  query: string;
-}) {
-  return (
-    <div className="border-b-2 border-[#111111] bg-[#161618] p-2">
-      <div className="relative flex items-center">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute left-3 h-4 w-4 text-[#A8A4B3]"
+      <button
+        aria-describedby={`${triggerId}-value`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="field flex items-center gap-2.5 text-left disabled:opacity-55"
+        data-testid={triggerTestId}
+        disabled={disabled}
+        id={triggerId}
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        <span
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+          id={`${triggerId}-value`}
+        >
+          {selected ? (
+            <OptionContent option={selected} />
+          ) : (
+            <span className="text-muted truncate">{placeholder}</span>
+          )}
+        </span>
+        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
+      </button>
+      <Sheet
+        onClose={() => setOpen(false)}
+        open={open}
+        size="sm"
+        title={label ?? placeholder}
+      >
+        <OptionList
+          emptyText={emptyText}
+          onPick={(next) => {
+            setOpen(false);
+            onChange(next);
+          }}
+          options={options}
+          searchable={searchable}
+          testId={triggerTestId}
+          value={value}
         />
-        <input
-          aria-activedescendant={activeDescendantId}
-          aria-autocomplete="list"
-          aria-controls={listboxId}
-          aria-label="Cari pilihan"
-          className="t-focus w-full rounded-xl border-2 border-[#34343F] bg-[#222226] py-1.5 pr-8 pl-9 text-base font-semibold text-[#FAF8F4] placeholder:text-[#A8A4B3] sm:text-sm"
-          onChange={(e) => onQueryChange(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Cari pilihan..."
-          ref={inputRef}
-          type="text"
-          value={query}
-        />
-        {query ? (
-          <button
-            aria-label="Hapus pencarian"
-            className="t-focus absolute right-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#A8A4B3] transition-[background-color,color] duration-150 ease-out hover:bg-[#34343F] hover:text-white"
-            onClick={onClear}
-            type="button"
-          >
-            <X aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          </button>
-        ) : null}
-      </div>
+      </Sheet>
     </div>
   );
 }
 
-export function StickerSelect({
-  value,
-  onChange,
+function OptionContent({ option }: { option: StickerSelectOption }) {
+  return (
+    <>
+      {option.icon}
+      {option.colorDot ? (
+        <span
+          aria-hidden="true"
+          className="h-3 w-3 shrink-0 rounded-full"
+          style={{ backgroundColor: option.colorDot }}
+        />
+      ) : null}
+      <span className="min-w-0 flex-1 truncate font-semibold">
+        {option.label}
+      </span>
+      {option.subtitle ? (
+        <span className="max-w-1/2 shrink-0 truncate text-sm tabular-nums opacity-80">
+          {option.subtitle}
+        </span>
+      ) : null}
+      {option.badge ? (
+        <span className="bg-mint text-ink shrink-0 rounded-full px-2 text-sm font-bold">
+          {option.badge}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function OptionList({
+  emptyText,
+  onPick,
   options,
-  placeholder = "Pilih salah satu...",
-  label,
-  id,
-  disabled = false,
-  searchable = false,
-  className = "",
-  triggerTestId,
-  emptyText = "Tidak ada pilihan yang cocok.",
-}: StickerSelectProps) {
-  const generatedId = useId();
-  const triggerId = id ?? `sticker-select-${generatedId}`;
-  const listboxId = `${triggerId}-listbox`;
-
-  const [mounted, setMounted] = useState(false);
-  const [visualState, setVisualState] = useState<VisualState>("closed");
-  const [menuGeometry, setMenuGeometry] = useState<DropdownGeometry | null>(
-    null
-  );
+  searchable,
+  testId,
+  value,
+}: {
+  emptyText: string;
+  onPick: (value: string) => void;
+  options: readonly StickerSelectOption[];
+  searchable: boolean;
+  testId?: string;
+  value: string;
+}) {
   const [query, setQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const listboxRef = useRef<HTMLDivElement | null>(null);
-  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const openFrameRef = useRef<number | null>(null);
-
-  const isOpen = visualState === "open";
-  const showSearch = searchable || options.length > 8;
-
-  const updateMenuGeometry = useCallback(() => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return;
-    }
-    setMenuGeometry(
-      computeDropdownGeometry(
-        rect,
-        window.innerWidth,
-        window.innerHeight,
-        showSearch
-      )
-    );
-  }, [showSearch]);
-
-  const selectedOption = useMemo(
-    () => options.find((opt) => opt.value === value) ?? null,
-    [options, value]
+  const needle = query.trim().toLowerCase();
+  const shown = options.filter((option) =>
+    `${option.label} ${option.subtitle ?? ""}`.toLowerCase().includes(needle)
   );
+  const enabled = shown.filter((option) => !option.disabled);
+  const tabStop =
+    enabled.find((option) => option.value === value) ?? enabled[0];
 
-  const filteredOptions = useMemo(() => {
-    const trimmed = query.trim().toLowerCase();
-    if (!trimmed) {
-      return options;
-    }
-    return options.filter((opt) => {
-      const hay =
-        `${opt.label} ${opt.subtitle ?? ""} ${opt.badge ?? ""}`.toLowerCase();
-      return hay.includes(trimmed);
-    });
-  }, [options, query]);
-
-  const clearTimers = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    if (openFrameRef.current !== null) {
-      cancelAnimationFrame(openFrameRef.current);
-      openFrameRef.current = null;
-    }
-  }, []);
-
-  const closeMenu = useCallback(
-    (restoreFocus = false) => {
-      clearTimers();
-      setVisualState((prev) => (prev === "closed" ? prev : "closing"));
-      closeTimerRef.current = setTimeout(() => {
-        setVisualState("closed");
-        setMounted(false);
-        setQuery("");
-        closeTimerRef.current = null;
-      }, DROPDOWN_CLOSE_MS);
-
-      if (restoreFocus) {
-        triggerRef.current?.focus();
-      }
-    },
-    [clearTimers]
-  );
-
-  const openMenu = useCallback(() => {
-    if (disabled) {
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const items = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>(
+        "button:enabled"
+      ) ?? []),
+    ];
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const inList = index >= 0;
+    let target: HTMLElement | null | undefined;
+    if (event.key === "ArrowDown") {
+      target = items[(index + 1) % items.length];
+    } else if (event.key === "ArrowUp") {
+      target = items.at(inList ? index - 1 : -1);
+    } else if (inList && event.key === "Home") {
+      [target] = items;
+    } else if (inList && event.key === "End") {
+      target = items.at(-1);
+    } else if (inList && event.key.length === 1 && event.key !== " ") {
+      // Huruf yang diketik saat menyusuri daftar langsung masuk ke kolom cari.
+      searchRef.current?.focus();
       return;
     }
-    clearTimers();
-    updateMenuGeometry();
-
-    const initialIdx = options.findIndex(
-      (opt) => opt.value === value && !opt.disabled
-    );
-    const firstEnabled = options.findIndex((opt) => !opt.disabled);
-    setHighlightedIndex(initialIdx >= 0 ? initialIdx : firstEnabled);
-
-    setMounted(true);
-    setVisualState("closed");
-
-    openFrameRef.current = requestAnimationFrame(() => {
-      setVisualState("open");
-      openFrameRef.current = null;
-    });
-  }, [clearTimers, disabled, options, updateMenuGeometry, value]);
-
-  useEffect(() => clearTimers, [clearTimers]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    if (showSearch) {
-      searchInputRef.current?.focus();
-    } else {
-      listboxRef.current?.focus();
-    }
-  }, [isOpen, showSearch]);
-
-  useEffect(() => {
-    if (!isOpen || highlightedIndex < 0) {
-      return;
-    }
-    optionRefs.current[highlightedIndex]?.scrollIntoView({
-      block: "nearest",
-    });
-  }, [highlightedIndex, isOpen]);
-
-  useEffect(() => {
-    if (!mounted) {
-      return;
-    }
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      const insideTrigger = wrapperRef.current?.contains(target) ?? false;
-      const insideMenu = menuRef.current?.contains(target) ?? false;
-      if (!(insideTrigger || insideMenu)) {
-        closeMenu(false);
-      }
-    };
-    const handleDocKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        closeMenu(true);
-      }
-    };
-    const handleScroll = (event: Event) => {
-      if (
-        menuRef.current &&
-        event.target instanceof Node &&
-        menuRef.current.contains(event.target)
-      ) {
-        return;
-      }
-      updateMenuGeometry();
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleDocKeyDown);
-    window.addEventListener("scroll", handleScroll, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("resize", updateMenuGeometry, { passive: true });
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleDocKeyDown);
-      window.removeEventListener("scroll", handleScroll, { capture: true });
-      window.removeEventListener("resize", updateMenuGeometry);
-    };
-  }, [closeMenu, mounted, updateMenuGeometry]);
-
-  const handleSelectOption = useCallback(
-    (opt: StickerSelectOption) => {
-      if (opt.disabled) {
-        return;
-      }
-      onChange(opt.value);
-      closeMenu(true);
-    },
-    [closeMenu, onChange]
-  );
-
-  const registerOptionRef = useCallback(
-    (idx: number, el: HTMLButtonElement | null) => {
-      optionRefs.current[idx] = el;
-    },
-    []
-  );
-
-  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (disabled) {
-      return;
-    }
-    const openKeys = ["ArrowDown", "ArrowUp", "Enter", " "];
-    if (openKeys.includes(event.key)) {
+    if (target) {
       event.preventDefault();
-      if (!isOpen) {
-        openMenu();
-      }
+      target.focus();
     }
   }
-
-  function selectHighlightedOption() {
-    const target = filteredOptions[highlightedIndex];
-    if (target && !target.disabled) {
-      handleSelectOption(target);
-    }
-  }
-
-  function handleMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
-    switch (event.key) {
-      case "ArrowDown":
-        event.preventDefault();
-        setHighlightedIndex((prev) =>
-          findNextEnabledIndex(filteredOptions, prev, 1)
-        );
-        return;
-      case "ArrowUp":
-        event.preventDefault();
-        setHighlightedIndex((prev) =>
-          findNextEnabledIndex(filteredOptions, Math.max(prev, 0), -1)
-        );
-        return;
-      case "Home":
-        event.preventDefault();
-        setHighlightedIndex(filteredOptions.findIndex((opt) => !opt.disabled));
-        return;
-      case "End":
-        event.preventDefault();
-        setHighlightedIndex(findLastEnabledIndex(filteredOptions));
-        return;
-      case "Enter":
-        event.preventDefault();
-        selectHighlightedOption();
-        return;
-      case " ":
-        if (!showSearch) {
-          event.preventDefault();
-          selectHighlightedOption();
-        }
-        return;
-      case "Tab":
-        closeMenu(false);
-        return;
-      default:
-        return;
-    }
-  }
-
-  const activeDescendantId =
-    isOpen && highlightedIndex >= 0 && filteredOptions[highlightedIndex]
-      ? `${listboxId}-opt-${highlightedIndex}`
-      : undefined;
-
-  const dropdownStateClass = getDropdownStateClass(visualState);
-  const dropdownOrigin = menuGeometry?.origin ?? "top-left";
-
-  const dropdownContent =
-    mounted && menuGeometry && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            className={`t-dropdown ${dropdownStateClass} fixed z-[90] overflow-hidden rounded-2xl border-[2.5px] border-[#111111] bg-[#1D1D22] shadow-[0_8px_0_#111111]`}
-            data-origin={dropdownOrigin}
-            ref={menuRef}
-            style={{
-              left: menuGeometry.left,
-              width: menuGeometry.width,
-              top: menuGeometry.top,
-              bottom: menuGeometry.bottom,
-            }}
-          >
-            {showSearch ? (
-              <StickerSelectSearchBar
-                activeDescendantId={activeDescendantId}
-                inputRef={searchInputRef}
-                listboxId={listboxId}
-                onClear={() => {
-                  setQuery("");
-                  setHighlightedIndex(0);
-                  searchInputRef.current?.focus();
-                }}
-                onKeyDown={handleMenuKeyDown}
-                onQueryChange={(next) => {
-                  setQuery(next);
-                  setHighlightedIndex(0);
-                }}
-                query={query}
-              />
-            ) : null}
-
-            <div
-              aria-activedescendant={activeDescendantId}
-              aria-label={label ?? placeholder}
-              className="space-y-1 overflow-y-auto overscroll-contain p-1.5 outline-none"
-              id={listboxId}
-              onKeyDown={handleMenuKeyDown}
-              ref={listboxRef}
-              role="listbox"
-              style={{ maxHeight: menuGeometry.listMaxHeight }}
-              tabIndex={showSearch ? -1 : 0}
-            >
-              {filteredOptions.length === 0 ? (
-                <p className="px-3 py-4 text-center text-xs font-semibold text-[#A8A4B3]">
-                  {emptyText}
-                </p>
-              ) : (
-                filteredOptions.map((opt, idx) => (
-                  <StickerSelectOptionRow
-                    index={idx}
-                    isHighlighted={idx === highlightedIndex}
-                    isSelected={opt.value === value}
-                    key={opt.value}
-                    listboxId={listboxId}
-                    onHover={setHighlightedIndex}
-                    onSelect={handleSelectOption}
-                    option={opt}
-                    registerRef={registerOptionRef}
-                    triggerTestId={triggerTestId}
-                  />
-                ))
-              )}
-            </div>
-          </div>,
-          document.body
-        )
-      : null;
 
   return (
-    <div className={`relative ${className}`} ref={wrapperRef}>
-      {label ? (
-        <label
-          className="mb-1 block text-xs font-bold text-[#FAF8F4]"
-          htmlFor={triggerId}
-        >
-          {label}
-        </label>
+    <div className="grid gap-3">
+      {searchable ? (
+        <input
+          aria-label="Cari pilihan"
+          autoComplete="off"
+          className="field"
+          data-testid={testId ? `${testId}-search` : undefined}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              // Tanpa ini Enter ikut mengirim formulir di luar lembar.
+              event.preventDefault();
+              if (needle && enabled[0]) {
+                onPick(enabled[0].value);
+              }
+              return;
+            }
+            handleKeyDown(event);
+          }}
+          placeholder="Cari"
+          ref={searchRef}
+          type="text"
+          value={query}
+        />
       ) : null}
-
-      <button
-        aria-controls={listboxId}
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-        className={`t-focus flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border-[2.5px] border-[#111111] bg-[#FAF8F4] px-3.5 py-2 text-left text-base font-bold text-[#111111] shadow-[2px_2px_0_#111111] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out sm:text-sm ${
-          disabled ? "opacity-55" : "hover:bg-white"
-        }`}
-        data-testid={triggerTestId}
-        disabled={disabled}
-        id={triggerId}
-        onClick={() => (isOpen ? closeMenu(false) : openMenu())}
-        onKeyDown={handleTriggerKeyDown}
-        ref={triggerRef}
-        type="button"
+      {shown.length === 0 ? (
+        <p className="text-soft py-4 text-center" role="status">
+          {emptyText}
+        </p>
+      ) : null}
+      <div
+        aria-label="Pilihan"
+        onKeyDown={handleKeyDown}
+        ref={listRef}
+        role="listbox"
+        tabIndex={-1}
       >
-        <span className="flex min-w-0 flex-1 items-center gap-2.5">
-          <OptionLeadingVisual
-            colorDot={selectedOption?.colorDot}
-            icon={selectedOption?.icon}
-          />
-          <StickerSelectTriggerValue
-            placeholder={placeholder}
-            selectedOption={selectedOption}
-          />
-        </span>
-
-        <span className="flex shrink-0 items-center gap-1.5">
-          {selectedOption?.badge ? (
-            <span className="rounded-full border border-[#111111] bg-[#FFD54F] px-2 py-0.5 text-[10px] font-extrabold text-[#111111]">
-              {selectedOption.badge}
-            </span>
-          ) : null}
-          <ChevronDown
-            aria-hidden="true"
-            className={`h-4 w-4 shrink-0 text-[#111111] transition-transform duration-200 ease-out motion-reduce:transition-none ${
-              isOpen ? "rotate-180" : "rotate-0"
-            }`}
-          />
-        </span>
-      </button>
-
-      {dropdownContent}
+        {shown.map((option) => (
+          <button
+            aria-selected={option.value === value}
+            className="hover:bg-raised aria-selected:bg-kuning aria-selected:text-ink flex min-h-12 w-full items-center gap-2.5 rounded-xl px-3 text-left disabled:opacity-45"
+            data-autofocus={option === tabStop ? "" : undefined}
+            data-testid={
+              testId ? `${testId}-option-${option.value}` : undefined
+            }
+            disabled={option.disabled}
+            key={option.value}
+            onClick={() => onPick(option.value)}
+            role="option"
+            tabIndex={option === tabStop ? 0 : -1}
+            type="button"
+          >
+            <OptionContent option={option} />
+            {option.value === value ? (
+              <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
+            ) : null}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

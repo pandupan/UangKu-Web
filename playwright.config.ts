@@ -1,40 +1,39 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3000;
-const BASE_URL = `http://localhost:${PORT}`;
+/**
+ * Tanpa pengaturan apa pun, tes menjalankan `vite dev` di port 3000.
+ * Isi E2E_BASE_URL untuk menguji server yang sudah berjalan, misalnya hasil `bun run start`,
+ * dan CHROMIUM_PATH bila memakai Chromium yang sudah terpasang di komputer.
+ */
+const LOCAL_URL = "http://localhost:3000";
+const baseURL = process.env.E2E_BASE_URL ?? LOCAL_URL;
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: false,
+  fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
-  workers: 1,
-  timeout: 90_000,
-  expect: {
-    timeout: 15_000,
-  },
-  reporter: [["list"], ["html", { open: "never" }]],
+  workers: 2,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  reporter: [["list"]],
   use: {
-    baseURL: BASE_URL,
-    viewport: { width: 1440, height: 900 },
-    trace: "retain-on-failure",
-    screenshot: "only-on-failure",
+    baseURL,
     locale: "id-ID",
     timezoneId: "Asia/Jakarta",
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+    screenshot: "only-on-failure",
+    trace: "retain-on-failure",
   },
   projects: [
-    {
-      name: "chromium",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1440, height: 900 },
-      },
-    },
+    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "hp", use: { ...devices["Pixel 7"] } },
   ],
-  webServer: {
-    command: `bunx vite dev --port ${PORT} --strictPort`,
-    url: `${BASE_URL}/api/health`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  webServer: process.env.E2E_BASE_URL
+    ? undefined
+    : {
+        command: "bunx vite dev --port 3000 --strictPort",
+        url: `${LOCAL_URL}/api/health`,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 });

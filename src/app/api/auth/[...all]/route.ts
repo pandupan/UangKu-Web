@@ -1,10 +1,7 @@
-import { env } from "cloudflare:workers";
 import { createAuth } from "@/lib/auth";
 
 function handleAuthRequest(request: Request): Promise<Response> {
-  const requestOrigin = new URL(request.url).origin;
-  const auth = createAuth(env.DB, env, requestOrigin);
-  return auth.handler(request);
+  return createAuth(new URL(request.url).origin).handler(request);
 }
 
 export const GET = handleAuthRequest;

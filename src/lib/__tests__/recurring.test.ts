@@ -1,234 +1,16 @@
-import { describe, expect, test } from "bun:test";
-import type { AppPrismaClient } from "../prisma";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { leaveCoupleSpace } from "../couple";
+import { insertRows } from "../d1";
 import {
   computeNextRunDate,
-  getTodayWibYmd,
-  materializeDueRecurringTransactions,
+  createRecurring,
+  recordDueRecurring,
+  recordDueRecurringForAll,
+  updateRecurring,
 } from "../recurring";
-
-interface RecordedStatement {
-  params: unknown[];
-  sql: string;
-}
-
-function createMockD1() {
-  const batches: RecordedStatement[][] = [];
-
-  const db = {
-    prepare(sql: string) {
-      const statement: RecordedStatement = { sql, params: [] };
-      const mockStatement = {
-        bind(...params: unknown[]) {
-          statement.params = params;
-          return mockStatement;
-        },
-        _recorded: statement,
-      };
-      return mockStatement as unknown as D1PreparedStatement;
-    },
-    async batch<T = unknown>(statements: D1PreparedStatement[]) {
-      const captured = statements.map((stmt) => {
-        const recorded = (stmt as unknown as { _recorded: RecordedStatement })
-          ._recorded;
-        return { sql: recorded.sql, params: [...recorded.params] };
-      });
-      batches.push(captured);
-      return await Promise.resolve(
-        captured.map(
-          () =>
-            ({
-              results: [],
-              success: true,
-              meta: {
-                duration: 0,
-                size_after: 0,
-                rows_read: 0,
-                rows_written: 0,
-                last_row_id: 0,
-                changed_db: true,
-                changes: 1,
-              },
-            }) as unknown as D1Result<T>
-        )
-      );
-    },
-  } as unknown as D1Database;
-
-  return { db, batches };
-}
-
-interface MockRuleRecord {
-  amount: number;
-  categoryId: string | null;
-  dayOfMonth: number | null;
-  dayOfWeek: number | null;
-  description: string;
-  frequency: "DAILY" | "WEEKLY" | "MONTHLY";
-  id: string;
-  isActive: boolean;
-  lastRunDate: string | null;
-  nextRunDate: string;
-  targetWallet: { id: string; isArchived: boolean } | null;
-  targetWalletId: string | null;
-  type: "INCOME" | "EXPENSE" | "TRANSFER";
-  userId: string;
-  wallet: { id: string; isArchived: boolean } | null;
-  walletId: string | null;
-}
-
-interface CreatedTransactionData {
-  amount: number;
-  categoryId: string | null;
-  date: Date;
-  description: string;
-  isCoupleShared: boolean;
-  targetWalletId: string | null;
-  type: string;
-  userId: string;
-  walletId: string | null;
-}
-
-function createMockPrisma(initialRules: MockRuleRecord[]) {
-  const rules = initialRules.map((rule) => ({ ...rule }));
-  const createdTransactions: Array<CreatedTransactionData & { id: string }> =
-    [];
-  let txCounter = 0;
-
-  const prisma = {
-    recurringTransaction: {
-      async findMany(args?: {
-        where?: {
-          isActive?: boolean;
-          nextRunDate?: { lte?: string };
-          userId?: string;
-        };
-      }) {
-        await Promise.resolve();
-        const where = args?.where;
-        return rules
-          .filter((rule) => {
-            if (
-              where?.isActive !== undefined &&
-              rule.isActive !== where.isActive
-            ) {
-              return false;
-            }
-            if (where?.userId !== undefined && rule.userId !== where.userId) {
-              return false;
-            }
-            if (
-              where?.nextRunDate?.lte !== undefined &&
-              rule.nextRunDate > where.nextRunDate.lte
-            ) {
-              return false;
-            }
-            return true;
-          })
-          .map((rule) => ({ ...rule }));
-      },
-      async updateMany(args: {
-        data: { lastRunDate: string; nextRunDate: string };
-        where: {
-          id: string;
-          isActive?: boolean;
-          nextRunDate?: string;
-          OR?: Array<{
-            lastRunDate: null | { not: string };
-          }>;
-        };
-      }) {
-        await Promise.resolve();
-        const target = rules.find((rule) => {
-          if (rule.id !== args.where.id) {
-            return false;
-          }
-          if (
-            args.where.isActive !== undefined &&
-            rule.isActive !== args.where.isActive
-          ) {
-            return false;
-          }
-          if (
-            args.where.nextRunDate !== undefined &&
-            rule.nextRunDate !== args.where.nextRunDate
-          ) {
-            return false;
-          }
-          if (args.where.OR) {
-            const matchedOr = args.where.OR.some((clause) => {
-              if (clause.lastRunDate === null) {
-                return rule.lastRunDate === null;
-              }
-              return (
-                rule.lastRunDate !== null &&
-                rule.lastRunDate !== clause.lastRunDate.not
-              );
-            });
-            if (!matchedOr) {
-              return false;
-            }
-          }
-          return true;
-        });
-
-        if (!target) {
-          return { count: 0 };
-        }
-        target.nextRunDate = args.data.nextRunDate;
-        target.lastRunDate = args.data.lastRunDate;
-        return { count: 1 };
-      },
-      async update(args: {
-        data: Partial<
-          Pick<MockRuleRecord, "isActive" | "lastRunDate" | "nextRunDate">
-        >;
-        where: { id: string };
-      }) {
-        await Promise.resolve();
-        const target = rules.find((rule) => rule.id === args.where.id);
-        if (!target) {
-          throw new Error(`Rule not found: ${args.where.id}`);
-        }
-        Object.assign(target, args.data);
-        return { ...target };
-      },
-    },
-    transaction: {
-      async create(args: { data: CreatedTransactionData }) {
-        await Promise.resolve();
-        txCounter += 1;
-        const id = `tx_${txCounter}`;
-        createdTransactions.push({ id, ...args.data });
-        return { id };
-      },
-      async deleteMany(args: { where: { id: { in: string[] } } }) {
-        await Promise.resolve();
-        const removeSet = new Set(args.where.id.in);
-        const before = createdTransactions.length;
-        for (let i = createdTransactions.length - 1; i >= 0; i -= 1) {
-          const item = createdTransactions[i];
-          if (item && removeSet.has(item.id)) {
-            createdTransactions.splice(i, 1);
-          }
-        }
-        return { count: before - createdTransactions.length };
-      },
-    },
-  } as unknown as AppPrismaClient;
-
-  return { prisma, rules, createdTransactions };
-}
-
-describe("getTodayWibYmd", () => {
-  test("formats dates using Asia/Jakarta timezone across UTC midnight", () => {
-    expect(getTodayWibYmd(new Date("2026-12-27T17:30:00.000Z"))).toBe(
-      "2026-12-28"
-    );
-    expect(getTodayWibYmd(new Date("2026-12-27T16:59:59.000Z"))).toBe(
-      "2026-12-27"
-    );
-  });
-});
+import { createWallet, removeWallet } from "../wallets";
+import type { TestUser } from "./test-db";
+import { addCouple, addUser, balanceOf, createTestDb } from "./test-db";
 
 describe("computeNextRunDate", () => {
   test("advances DAILY dates cleanly across month and year boundaries", () => {
@@ -313,243 +95,158 @@ describe("computeNextRunDate", () => {
   });
 });
 
-describe("materializeDueRecurringTransactions", () => {
-  test("creates due INCOME, EXPENSE, and TRANSFER transactions and batches wallet deltas", async () => {
-    const d1 = createMockD1();
-    const { prisma, rules, createdTransactions } = createMockPrisma([
-      {
-        id: "r_gaji",
-        userId: "u_1",
-        walletId: "w_bca",
-        targetWalletId: null,
-        categoryId: "cat_salary",
-        type: "INCOME",
-        amount: 5_000_000,
-        description: "Gaji Bulanan",
-        frequency: "MONTHLY",
-        dayOfMonth: 28,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-28",
-        lastRunDate: null,
-        isActive: true,
-        wallet: { id: "w_bca", isArchived: false },
-        targetWallet: null,
-      },
-      {
-        id: "r_listrik",
-        userId: "u_1",
-        walletId: "w_bca",
-        targetWalletId: null,
-        categoryId: "cat_bill",
-        type: "EXPENSE",
-        amount: 350_000,
-        description: "Token Listrik",
-        frequency: "MONTHLY",
-        dayOfMonth: 28,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-28",
-        lastRunDate: null,
-        isActive: true,
-        wallet: { id: "w_bca", isArchived: false },
-        targetWallet: null,
-      },
-      {
-        id: "r_save",
-        userId: "u_1",
-        walletId: "w_bca",
-        targetWalletId: "w_bibit",
-        categoryId: "cat_ignored",
-        type: "TRANSFER",
-        amount: 1_000_000,
-        description: "Tabungan Rutin",
-        frequency: "MONTHLY",
-        dayOfMonth: 28,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-28",
-        lastRunDate: null,
-        isActive: true,
-        wallet: { id: "w_bca", isArchived: false },
-        targetWallet: { id: "w_bibit", isArchived: false },
-      },
-    ]);
+describe("recordDueRecurring", () => {
+  let db: D1Database;
+  let andi: TestUser;
 
-    const result = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
-    });
-
-    expect(result).toEqual({ createdCount: 3, processedRules: 3 });
-    expect(createdTransactions).toHaveLength(3);
-    expect(createdTransactions[2]?.categoryId).toBeNull();
-    expect(createdTransactions[2]?.targetWalletId).toBe("w_bibit");
-
-    // Merged into one single D1 batch: w_bca (+5M - 350k - 1M = +3_650_000), w_bibit (+1_000_000)
-    expect(d1.batches).toHaveLength(1);
-    const statements = d1.batches[0] ?? [];
-    expect(statements).toHaveLength(2);
-    expect(statements[0]?.params[0]).toBe(3_650_000);
-    expect(statements[0]?.params[2]).toBe("w_bca");
-    expect(statements[1]?.params[0]).toBe(1_000_000);
-    expect(statements[1]?.params[2]).toBe("w_bibit");
-
-    // All rules advanced to next month with lastRunDate stamped
-    for (const rule of rules) {
-      expect(rule.lastRunDate).toBe("2026-12-28");
-      expect(rule.nextRunDate).toBe("2027-01-28");
-    }
-
-    // Re-running on the same day is a complete no-op
-    const secondRun = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
-    });
-    expect(secondRun).toEqual({ createdCount: 0, processedRules: 0 });
-    expect(createdTransactions).toHaveLength(3);
-    expect(d1.batches).toHaveLength(1);
+  beforeEach(async () => {
+    db = createTestDb();
+    andi = await addUser(db, "andi", "Andi");
   });
 
-  test("skips rules where lastRunDate already equals nextRunDate", async () => {
-    const d1 = createMockD1();
-    const { prisma, createdTransactions } = createMockPrisma([
-      {
-        id: "r_already_ran",
-        userId: "u_1",
-        walletId: "w_1",
-        targetWalletId: null,
-        categoryId: null,
-        type: "EXPENSE",
-        amount: 25_000,
-        description: "Langganan Musik",
-        frequency: "MONTHLY",
-        dayOfMonth: 28,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-28",
-        lastRunDate: "2026-12-28",
-        isActive: true,
-        wallet: { id: "w_1", isArchived: false },
-        targetWallet: null,
-      },
-    ]);
-
-    const result = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
+  const rule = (changes: Partial<Parameters<typeof createRecurring>[2]> = {}) =>
+    createRecurring(db, andi, {
+      type: "EXPENSE",
+      amount: 10_000,
+      description: "Kos",
+      walletId: "andi-tunai",
+      frequency: "DAILY",
+      startDate: "2026-12-10",
+      ...changes,
     });
+  const readRules = async () =>
+    (
+      await db
+        .prepare(
+          `SELECT "isActive", "nextRunDate", "lastRunDate" FROM "RecurringTransaction"`
+        )
+        .all()
+    ).results;
+  const dates = async () =>
+    (
+      await db
+        .prepare(`SELECT "date" FROM "Transaction" ORDER BY "date"`)
+        .all<{ date: string }>()
+    ).results.map(({ date }) => date);
 
-    expect(result).toEqual({ createdCount: 0, processedRules: 0 });
-    expect(createdTransactions).toHaveLength(0);
-    expect(d1.batches).toHaveLength(0);
+  test("mencatat pemasukan, pengeluaran, dan transfer yang jatuh tempo", async () => {
+    await rule();
+    await rule({ type: "INCOME", amount: 70_000 });
+    await rule({ type: "TRANSFER", targetWalletId: "andi-bank", amount: 5000 });
+    expect(await recordDueRecurring(db, andi, "2026-12-10")).toBe(3);
+    expect(await balanceOf(db, "andi-tunai")).toBe(1_055_000);
+    expect(await balanceOf(db, "andi-bank")).toBe(505_000);
+    expect(await recordDueRecurring(db, andi, "2026-12-10")).toBe(0);
   });
 
-  test("caps catch-up at maxCatchUp and fast-forwards stale rules past todayYmd", async () => {
-    const d1 = createMockD1();
-    const { prisma, rules, createdTransactions } = createMockPrisma([
-      {
-        id: "r_daily_stale",
-        userId: "u_1",
-        walletId: "w_1",
-        targetWalletId: null,
-        categoryId: "cat_food",
-        type: "EXPENSE",
-        amount: 10_000,
-        description: "Kopi Pagi",
-        frequency: "DAILY",
-        dayOfMonth: null,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-01",
-        lastRunDate: null,
-        isActive: true,
-        wallet: { id: "w_1", isArchived: false },
-        targetWallet: null,
-      },
+  test("permintaan bersamaan tidak mencatat dua kali", async () => {
+    await rule();
+    const counts = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        recordDueRecurring(db, andi, "2026-12-10")
+      )
+    );
+    expect(counts.toSorted()).toEqual([0, 0, 0, 1]);
+    expect(await balanceOf(db, "andi-tunai")).toBe(990_000);
+  });
+
+  test("jadwal yang lama terlewat dicatat paling banyak tiga kali", async () => {
+    await rule();
+    expect(await recordDueRecurring(db, andi, "2026-12-30")).toBe(3);
+    expect(await dates()).toEqual([
+      "2026-12-10T02:00:00.000+00:00",
+      "2026-12-11T02:00:00.000+00:00",
+      "2026-12-12T02:00:00.000+00:00",
     ]);
+    expect(await readRules()).toEqual([
+      { isActive: 1, nextRunDate: "2026-12-31", lastRunDate: "2026-12-12" },
+    ]);
+  });
 
-    const result = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
-      maxCatchUp: 3,
+  test("tanggal yang sudah pernah dicatat dilewati", async () => {
+    await rule();
+    await db
+      .prepare(
+        `UPDATE "RecurringTransaction" SET "lastRunDate" = "nextRunDate"`
+      )
+      .run();
+    expect(await recordDueRecurring(db, andi, "2026-12-10")).toBe(0);
+    expect(await balanceOf(db, "andi-tunai")).toBe(1_000_000);
+    expect(await readRules()).toMatchObject([{ nextRunDate: "2026-12-11" }]);
+  });
+
+  test("dijeda bila dompetnya diarsipkan atau dihapus", async () => {
+    await rule();
+    await rule({ walletId: "andi-bank" });
+    await db.batch([
+      db.prepare(
+        `UPDATE "Wallet" SET "isArchived" = 1 WHERE "id" = 'andi-bank'`
+      ),
+    ]);
+    await removeWallet(db, "andi", "andi-tunai");
+    expect(await recordDueRecurring(db, andi, "2026-12-10")).toBe(0);
+    expect(await readRules()).toMatchObject([{ isActive: 0 }, { isActive: 0 }]);
+  });
+
+  test("dompet mantan pasangan tidak terus dipotong setelah Ruang Pasangan bubar", async () => {
+    const sari = await addUser(db, "sari", "Sari");
+    await addCouple(db, andi, sari);
+    const shared = await createWallet(db, "sari", {
+      name: "Bersama",
+      type: "SHARED",
+      balance: 100_000,
     });
+    await rule({ walletId: shared.id });
+    await recordDueRecurring(db, andi, "2026-12-10");
+    expect(await balanceOf(db, shared.id)).toBe(90_000);
 
-    expect(result).toEqual({ createdCount: 3, processedRules: 1 });
-    expect(createdTransactions).toHaveLength(3);
+    await leaveCoupleSpace(db, "sari");
+    await recordDueRecurring(db, andi, "2026-12-11");
+    expect(await balanceOf(db, shared.id)).toBe(90_000);
+    expect(await readRules()).toMatchObject([{ isActive: 0 }]);
+  });
+
+  test("satu pengguna bermasalah tidak menghalangi yang lain", async () => {
+    await rule();
+    const stamp = "2026-12-01T00:00:00.000+00:00";
+    await addUser(db, "rusak");
+    await db.batch([
+      insertRows(db, "RecurringTransaction", [
+        {
+          id: "r",
+          userId: "rusak",
+          type: "EXPENSE",
+          amount: 1,
+          description: "x",
+          frequency: "ANEH",
+          nextRunDate: "0000-99-99",
+          isActive: true,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      ]),
+    ]);
+    await recordDueRecurringForAll(db);
+    expect((await dates()).length).toBeGreaterThan(0);
+  });
+
+  test("mengubah jadwal memeriksa pemilik, dompet, dan tanggal ulang", async () => {
+    const { id } = await rule();
+    const sari = await addUser(db, "sari", "Sari");
+    await expect(
+      updateRecurring(db, sari, id, { amount: 1 })
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      updateRecurring(db, andi, id, { walletId: "sari-tunai" })
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      updateRecurring(db, andi, id, { type: "TRANSFER" })
+    ).rejects.toThrow("Dompet tujuan wajib dipilih");
     expect(
-      createdTransactions.map((tx) => tx.date.toISOString().slice(0, 10))
-    ).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
-    expect(rules[0]?.lastRunDate).toBe("2026-12-03");
-    expect(rules[0]?.nextRunDate).toBe("2026-12-29");
-    expect(d1.batches[0]?.[0]?.params[0]).toBe(-30_000);
-
-    // Calling again on the same day produces zero extra transactions
-    const replay = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
-      maxCatchUp: 3,
-    });
-    expect(replay).toEqual({ createdCount: 0, processedRules: 0 });
-  });
-
-  test("safely pauses rules when source or target wallet is archived or deleted", async () => {
-    const d1 = createMockD1();
-    const { prisma, rules, createdTransactions } = createMockPrisma([
-      {
-        id: "r_deleted_wallet",
-        userId: "u_1",
-        walletId: null,
-        targetWalletId: null,
-        categoryId: null,
-        type: "EXPENSE",
-        amount: 50_000,
-        description: "Parkir Kantor",
+      await updateRecurring(db, andi, id, {
         frequency: "MONTHLY",
-        dayOfMonth: 1,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-01",
-        lastRunDate: null,
-        isActive: true,
-        wallet: null,
-        targetWallet: null,
-      },
-      {
-        id: "r_archived_target",
-        userId: "u_1",
-        walletId: "w_1",
-        targetWalletId: "w_old",
-        categoryId: null,
-        type: "TRANSFER",
-        amount: 100_000,
-        description: "Pindah ke Dompet Lama",
-        frequency: "MONTHLY",
-        dayOfMonth: 1,
-        dayOfWeek: null,
-        nextRunDate: "2026-12-01",
-        lastRunDate: null,
-        isActive: true,
-        wallet: { id: "w_1", isArchived: false },
-        targetWallet: { id: "w_old", isArchived: true },
-      },
-    ]);
-
-    const result = await materializeDueRecurringTransactions({
-      db: d1.db,
-      prisma,
-      userId: "u_1",
-      todayYmd: "2026-12-28",
-    });
-
-    expect(result).toEqual({ createdCount: 0, processedRules: 2 });
-    expect(createdTransactions).toHaveLength(0);
-    expect(d1.batches).toHaveLength(0);
-    expect(rules[0]?.isActive).toBe(false);
-    expect(rules[1]?.isActive).toBe(false);
+        nextRunDate: "2027-01-31",
+      })
+    ).toMatchObject({ dayOfMonth: 31, dayOfWeek: null, isActive: true });
   });
 });

@@ -1,210 +1,59 @@
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
+import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { DEFAULT_CATEGORIES, DEFAULT_WALLET } from "./defaults";
-import type { EmailRuntimeEnv } from "./email";
+import { getCookieCache, getSessionCookie } from "better-auth/cookies";
+import { seedNewUser } from "./defaults";
+import type { BuiltEmailMessage } from "./email";
 import {
   buildPasswordResetEmail,
   buildVerificationEmail,
   buildWelcomeEmail,
   sendEmail,
 } from "./email";
-import { executeD1Batch, formatD1Timestamp, generateFriendCode } from "./perf";
-import type { AppPrismaClient } from "./prisma";
 import { createPrismaClient } from "./prisma";
+import { isGooglePhoto } from "./profile";
 
-export interface AuthRuntimeEnv extends EmailRuntimeEnv {
-  BETTER_AUTH_SECRET?: string;
-  BETTER_AUTH_URL?: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
+/** Skema alamat aplikasi Android, tujuan kembali setelah login Google. */
+const ANDROID_APP_ORIGIN = "uangku://";
+const MAX_NAME_LENGTH = 100;
+
+/** Email dikirim setelah jawaban dikembalikan supaya pengguna tidak menunggu. */
+function sendLater(to: string, message: BuiltEmailMessage): void {
+  waitUntil(
+    sendEmail(env, { to, ...message }).then((result) => {
+      if (!(result.ok || result.skipped)) {
+        console.warn("Email akun gagal dikirim:", result.code);
+      }
+    })
+  );
 }
 
-/**
- * Idempotently seeds default UangKU data for a newly registered user (PRD 3.1):
- * - Assigns an 8-character friendCode if missing (OR IGNORE safe on collision)
- * - 1 default personal wallet: "Tunai" (Rp 0, CASH, private)
- * - 11 default Indonesian categories (7 EXPENSE + 4 INCOME)
- *
- * When `db` is provided, all writes execute in a single atomic D1 batch round-trip.
- * Falls back to sequential Prisma statements only when `db` is omitted.
- */
-export async function seedUserDefaults(
-  prisma: AppPrismaClient,
-  userId: string,
-  db?: D1Database
-): Promise<void> {
-  if (db) {
-    const now = formatD1Timestamp();
-    const statements: D1PreparedStatement[] = [
-      db
-        .prepare(
-          'UPDATE OR IGNORE "user" SET "friendCode" = ?, "updatedAt" = ? WHERE "id" = ? AND "friendCode" IS NULL'
-        )
-        .bind(generateFriendCode(), now, userId),
-      db
-        .prepare(
-          'INSERT INTO "Wallet" ("id", "userId", "name", "type", "balance", "color", "icon", "isSharedWithPartner", "isArchived", "createdAt", "updatedAt") SELECT ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ? WHERE NOT EXISTS (SELECT 1 FROM "Wallet" WHERE "userId" = ?)'
-        )
-        .bind(
-          crypto.randomUUID(),
-          userId,
-          DEFAULT_WALLET.name,
-          DEFAULT_WALLET.type,
-          DEFAULT_WALLET.balance,
-          DEFAULT_WALLET.color,
-          DEFAULT_WALLET.icon,
-          now,
-          now,
-          userId
-        ),
-      ...DEFAULT_CATEGORIES.map((category) =>
-        db
-          .prepare(
-            'INSERT OR IGNORE INTO "Category" ("id", "userId", "name", "kind", "icon", "color", "isDefault", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
-          )
-          .bind(
-            crypto.randomUUID(),
-            userId,
-            category.name,
-            category.kind,
-            category.icon,
-            category.color,
-            now,
-            now
-          )
-      ),
-    ];
-
-    await executeD1Batch(db, statements);
-    return;
-  }
-
-  const existingWalletCount = await prisma.wallet.count({
-    where: { userId },
-  });
-
-  if (existingWalletCount === 0) {
-    await prisma.wallet.create({
-      data: {
-        userId,
-        name: DEFAULT_WALLET.name,
-        type: DEFAULT_WALLET.type,
-        balance: DEFAULT_WALLET.balance,
-        color: DEFAULT_WALLET.color,
-        icon: DEFAULT_WALLET.icon,
-        isSharedWithPartner: DEFAULT_WALLET.isSharedWithPartner,
-      },
-    });
-  }
-
-  const existingCategoryCount = await prisma.category.count({
-    where: { userId },
-  });
-
-  if (existingCategoryCount === 0) {
-    await Promise.all(
-      DEFAULT_CATEGORIES.map((category) =>
-        prisma.category.upsert({
-          where: {
-            userId_name_kind: {
-              userId,
-              name: category.name,
-              kind: category.kind,
-            },
-          },
-          update: {},
-          create: {
-            userId,
-            name: category.name,
-            kind: category.kind,
-            icon: category.icon,
-            color: category.color,
-            isDefault: true,
-          },
-        })
-      )
+/** Better Auth dibuat per permintaan karena klien D1 tidak boleh dipakai lintas permintaan (ADR 0003). */
+export function createAuth(origin: string) {
+  const db = env.DB;
+  const clientId = env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+  const sendWelcome = (user: { email: string; name: string }) =>
+    sendLater(
+      user.email,
+      buildWelcomeEmail({ name: user.name, appUrl: `${origin}/dashboard` })
     );
-  }
-}
-
-function buildTrustedOrigins(
-  configuredUrl?: string,
-  requestOrigin?: string
-): string[] {
-  const origins = new Set<string>([
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8787",
-    "http://127.0.0.1:8787",
-  ]);
-
-  if (configuredUrl) {
-    try {
-      origins.add(new URL(configuredUrl).origin);
-    } catch {
-      // Ignore malformed URL values
-    }
-  }
-
-  if (requestOrigin) {
-    try {
-      origins.add(new URL(requestOrigin).origin);
-    } catch {
-      // Ignore malformed origin values
-    }
-  }
-
-  return Array.from(origins);
-}
-
-/**
- * Instantiates Better Auth per request against Cloudflare D1 (ADR 0003).
- *
- * Supports Email/Password, Google OAuth, account linking, email verification,
- * and password reset while explicitly disabling database transactions for D1.
- */
-export function createAuth(
-  db: D1Database,
-  runtimeEnv: AuthRuntimeEnv = {},
-  requestOrigin?: string
-) {
-  const prisma = createPrismaClient(db);
-  const baseURL =
-    requestOrigin || runtimeEnv.BETTER_AUTH_URL || "http://localhost:5173";
-
-  const googleClientId = runtimeEnv.GOOGLE_CLIENT_ID?.trim();
-  const googleClientSecret = runtimeEnv.GOOGLE_CLIENT_SECRET?.trim();
-  const socialProviders =
-    googleClientId && googleClientSecret
-      ? {
-          google: {
-            clientId: googleClientId,
-            clientSecret: googleClientSecret,
-          },
-        }
-      : undefined;
 
   return betterAuth({
     appName: "UangKU",
-    baseURL,
-    secret: runtimeEnv.BETTER_AUTH_SECRET,
-    trustedOrigins: buildTrustedOrigins(
-      runtimeEnv.BETTER_AUTH_URL,
-      requestOrigin
-    ),
-    database: prismaAdapter(prisma, {
+    baseURL: origin,
+    secret: env.BETTER_AUTH_SECRET,
+    trustedOrigins: [ANDROID_APP_ORIGIN],
+    plugins: [expo()],
+    // Profil hanya diubah lewat /api/profile, yang memeriksa nama dan fotonya.
+    disabledPaths: ["/update-user"],
+    database: prismaAdapter(createPrismaClient(db), {
       provider: "sqlite",
       transaction: false,
     }),
     session: {
-      cookieCache: {
-        enabled: true,
-        maxAge: 300,
-        strategy: "compact",
-      },
+      cookieCache: { enabled: true, maxAge: 300, strategy: "compact" },
     },
     rateLimit: {
       enabled: true,
@@ -212,25 +61,17 @@ export function createAuth(
       window: 60,
       max: 60,
       customRules: {
-        "/get-session": {
-          window: 60,
-          max: 300,
-        },
-        "/sign-in/email": {
-          window: 10,
-          max: 5,
-        },
-        "/sign-up/email": {
-          window: 60,
-          max: 5,
-        },
-        "/request-password-reset": {
-          window: 60,
-          max: 3,
-        },
+        // Hitungan Better Auth baru kembali ke nol setelah semenit tanpa permintaan.
+        // Dengan batas di sini, pengguna yang berbagi alamat IP bisa dianggap keluar.
+        "/get-session": false,
+        "/sign-in/email": { window: 10, max: 5 },
+        "/sign-up/email": { window: 60, max: 5 },
+        "/request-password-reset": { window: 60, max: 3 },
       },
     },
-    ...(socialProviders ? { socialProviders } : {}),
+    ...(clientId && clientSecret
+      ? { socialProviders: { google: { clientId, clientSecret } } }
+      : {}),
     account: {
       accountLinking: {
         enabled: true,
@@ -243,60 +84,47 @@ export function createAuth(
       autoSignIn: true,
       minPasswordLength: 8,
       requireEmailVerification: false,
-      sendResetPassword: async ({ user, url }) => {
-        const message = buildPasswordResetEmail({
-          name: user.name || "Teman UangKU",
-          url,
-        });
-        await sendEmail(runtimeEnv, {
-          to: user.email,
-          ...message,
-        });
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: ({ user, url }) => {
+        sendLater(
+          user.email,
+          buildPasswordResetEmail({ name: user.name, url })
+        );
+        return Promise.resolve();
       },
     },
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, url }) => {
-        const message = buildVerificationEmail({
-          name: user.name || "Teman UangKU",
-          url,
-        });
-        await sendEmail(runtimeEnv, {
-          to: user.email,
-          ...message,
-        });
+      sendVerificationEmail: ({ user, url }) => {
+        sendLater(user.email, buildVerificationEmail({ name: user.name, url }));
+        return Promise.resolve();
       },
-      afterEmailVerification: async (user) => {
-        const message = buildWelcomeEmail({
-          name: user.name || "Teman UangKU",
-          appUrl: `${baseURL}/dashboard`,
-        });
-        await sendEmail(runtimeEnv, {
-          to: user.email,
-          ...message,
-        });
+      afterEmailVerification: (user) => {
+        sendWelcome(user);
+        return Promise.resolve();
       },
     },
     advanced: {
-      ipAddress: {
-        ipAddressHeaders: ["cf-connecting-ip"],
-      },
+      backgroundTasks: { handler: waitUntil },
+      // Satu-satunya header alamat IP yang tidak bisa dipalsukan klien di Cloudflare.
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
     },
     databaseHooks: {
       user: {
         create: {
+          before: ({ image, name, ...user }) =>
+            Promise.resolve({
+              data: {
+                ...user,
+                name: name.slice(0, MAX_NAME_LENGTH),
+                image: image && isGooglePhoto(image) ? image : null,
+              },
+            }),
           after: async (user) => {
-            await seedUserDefaults(prisma, user.id, db);
+            await seedNewUser(db, user.id);
             if (user.emailVerified) {
-              const message = buildWelcomeEmail({
-                name: user.name || "Teman UangKU",
-                appUrl: `${baseURL}/dashboard`,
-              });
-              await sendEmail(runtimeEnv, {
-                to: user.email,
-                ...message,
-              });
+              sendWelcome(user);
             }
           },
         },
@@ -305,13 +133,20 @@ export function createAuth(
   });
 }
 
-/**
- * Resolves the authenticated Better Auth session from an incoming Request.
- */
-export function getSessionFromRequest(request: Request) {
-  const requestOrigin = new URL(request.url).origin;
-  const auth = createAuth(env.DB, env, requestOrigin);
-  return auth.api.getSession({
-    headers: request.headers,
-  });
+/** Sesi login dari sebuah permintaan, atau null bila belum masuk. */
+export async function getSessionFromRequest(
+  request: Request
+): Promise<{ user: { email: string; id: string; name: string } } | null> {
+  const { origin, protocol } = new URL(request.url);
+  // Cookie sesi bertanda tangan dan berlaku 5 menit, jadi database tidak perlu dibaca.
+  const cached =
+    getSessionCookie(request) &&
+    (await getCookieCache(request, {
+      secret: env.BETTER_AUTH_SECRET,
+      isSecure: protocol === "https:",
+    }));
+  if (cached) {
+    return cached;
+  }
+  return createAuth(origin).api.getSession({ headers: request.headers });
 }

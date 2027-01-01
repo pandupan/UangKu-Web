@@ -1,67 +1,31 @@
 import type { MetadataRoute } from "next";
+import { APP_PATHS, SITE_URL } from "@/lib/site";
 
-const DEFAULT_SITE_URL = "https://uangku-web.uangku-pandupan.workers.dev";
-const TRAILING_SLASHES_REGEX = /\/+$/u;
-
-function resolveSiteUrl(): string {
-  const candidate = (process.env.BETTER_AUTH_URL || DEFAULT_SITE_URL)
-    .trim()
-    .replace(TRAILING_SLASHES_REGEX, "");
-  try {
-    return new URL(candidate).origin;
-  } catch {
-    return DEFAULT_SITE_URL;
-  }
-}
-
-const PUBLIC_ALLOW_PATHS = [
-  "/",
-  "/login",
-  "/register",
-  "/forgot-password",
-  "/llms.txt",
-  "/llms-full.txt",
-  "/og-image.png",
-  "/icon-192.png",
-  "/icon-512.png",
-];
-
-const PRIVATE_DISALLOW_PATHS = [
-  "/dashboard",
-  "/wallets",
-  "/transactions",
-  "/couple",
-  "/friends",
-  "/settings",
-  "/reset-password",
-  "/api/",
-];
-
-const AI_SEARCH_CRAWLERS = [
-  "OAI-SearchBot",
+/** Perayap yang tidak menampilkan hasil pencarian biasa, jadi tidak perlu membaca `noindex`. */
+const AI_CRAWLERS = [
   "GPTBot",
-  "PerplexityBot",
+  "OAI-SearchBot",
   "ClaudeBot",
+  "Claude-SearchBot",
+  "PerplexityBot",
   "Google-Extended",
 ];
 
+/**
+ * Halaman aplikasi sudah bertanda `noindex`. Google dan Bing harus tetap boleh
+ * membukanya: bila dilarang di sini, tandanya tidak terbaca dan alamatnya
+ * (misalnya tautan undangan yang dibagikan) malah bisa muncul di pencarian.
+ */
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = resolveSiteUrl();
-
   return {
     rules: [
+      { userAgent: ["Googlebot", "Bingbot"], allow: "/", disallow: "/api/" },
       {
-        userAgent: "*",
-        allow: PUBLIC_ALLOW_PATHS,
-        disallow: PRIVATE_DISALLOW_PATHS,
+        userAgent: ["*", ...AI_CRAWLERS],
+        allow: "/",
+        disallow: ["/api/", "/mulai", "/reset-password", ...APP_PATHS],
       },
-      ...AI_SEARCH_CRAWLERS.map((userAgent) => ({
-        userAgent,
-        allow: PUBLIC_ALLOW_PATHS,
-        disallow: PRIVATE_DISALLOW_PATHS,
-      })),
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }
