@@ -75,7 +75,7 @@ export const STRUCTURED_DATA = {
       name: "UangKU",
       url: `${SITE_URL}/`,
       description: DEFINITION,
-      image: `${SITE_URL}/og-image.png`,
+      image: `${SITE_URL}/og-image.png?v=2`,
       applicationCategory: "FinanceApplication",
       operatingSystem: "Web, Android",
       browserRequirements: "Butuh JavaScript dan koneksi internet",

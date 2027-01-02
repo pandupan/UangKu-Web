@@ -244,13 +244,6 @@ function Header() {
           <span className="hidden lg:inline">Unduh APK</span>
         </a>
         <a
-          className={`${link} hidden in-data-masuk:hidden sm:flex`}
-          data-testid="landing-login-link"
-          href="/login"
-        >
-          Masuk
-        </a>
-        <a
           className="btn btn-primary t-press min-h-11 rounded-full whitespace-nowrap in-data-masuk:hidden md:px-3.5 lg:px-[18px]"
           data-testid="landing-register-link"
           href="/register"

@@ -81,7 +81,7 @@ export function pageMetadata({
 }): Metadata {
   const images = [
     {
-      url: "/og-image.png",
+      url: "/og-image.png?v=2",
       width: 1200,
       height: 630,
       alt: "UangKU: catat uang harian, semudah cerita ke teman",

@@ -24,14 +24,13 @@ function findPaths(text: string, pattern: RegExp) {
   );
 }
 
-test("semua tombol menuju halaman yang benar", async ({ isMobile, page }) => {
+test("semua tombol menuju halaman yang benar", async ({ page }) => {
   const links = [
     ["landing-register-link", "/register"],
     ["hero-start-cta", "/register"],
     ["hero-login-cta", "/login"],
     ["cta-start-cta", "/register"],
     ["cta-login-cta", "/login"],
-    ...(isMobile ? [] : [["landing-login-link", "/login"]]),
   ];
   for (const [testId, path] of links) {
     await page.goto("/");
@@ -165,7 +164,7 @@ test("tiap halaman publik punya judul, deskripsi, dan alamat resmi sendiri", asy
     expect(await meta(page, 'meta[name="robots"]')).not.toContain("noindex");
     expect(await meta(page, 'meta[property="og:title"]')).toBe(title);
     expect(await meta(page, 'meta[property="og:image"]')).toBe(
-      `${SITE_URL}/og-image.png`
+      `${SITE_URL}/og-image.png?v=2`
     );
     expect(await meta(page, 'meta[name="twitter:card"]')).toBe(
       "summary_large_image"
