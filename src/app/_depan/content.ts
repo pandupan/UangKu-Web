@@ -35,7 +35,7 @@ export const FAQ = [
   {
     question: "Bisakah dipakai di HP tanpa memasang aplikasi?",
     answer:
-      "Bisa. Buka lewat browser di HP atau laptop, asalkan ada internet. Supaya terbuka seperti aplikasi, pilih “Tambahkan ke layar utama” di menu browsermu.",
+      "Bisa. Buka lewat browser di HP atau laptop, asalkan ada internet. Supaya terbuka seperti aplikasi, pilih “Tambahkan ke layar utama” di menu browsermu. Kalau lebih suka aplikasi terpasang, unduh APK Android resmi dari tautan di halaman ini.",
   },
   {
     question: "Bagaimana kalau aku salah catat?",
@@ -77,7 +77,7 @@ export const STRUCTURED_DATA = {
       description: DEFINITION,
       image: `${SITE_URL}/og-image.png`,
       applicationCategory: "FinanceApplication",
-      operatingSystem: "Web",
+      operatingSystem: "Web, Android",
       browserRequirements: "Butuh JavaScript dan koneksi internet",
       inLanguage: "id",
       isAccessibleForFree: true,

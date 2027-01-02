@@ -2,6 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
+  Download,
   HeartHandshake,
   Home,
   Plus,
@@ -101,25 +102,36 @@ export function AppNav({
       <header className="sticky top-4 z-40 mx-auto hidden w-full max-w-[1200px] px-6 md:block">
         <nav
           aria-label="Menu utama"
-          className="sticker-card flex items-center gap-1 rounded-full bg-white py-2 pr-2 pl-5"
+          className="sticker-card flex items-center gap-1 rounded-full bg-white py-2 pr-2 pl-3 lg:pl-5"
         >
           <Link
             aria-label="UangKU, ke Beranda"
-            className="focus-dark text-ink mr-auto flex items-center gap-2 rounded-full"
+            className="focus-dark text-ink mr-auto flex shrink-0 items-center gap-2 rounded-full"
             href="/dashboard"
           >
             <UangkuMascotSticker className="h-9 w-9 shrink-0" />
-            <span
-              className={`font-display text-xl font-semibold ${coupleMode ? "max-lg:sr-only" : ""}`}
-            >
+            <span className="font-display text-xl font-semibold max-lg:sr-only">
               UangKU
             </span>
           </Link>
           {desktopItems.map((item) => (
             <DesktopLink item={item} key={item.id} />
           ))}
+          <a
+            aria-label="Unduh APK Android"
+            className="focus-dark text-ink hover:bg-ink/8 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full"
+            data-testid="nav-download-apk"
+            href="/api/download/android"
+            title="Unduh APK Android"
+          >
+            <Download
+              aria-hidden="true"
+              className="h-5 w-5"
+              strokeWidth={2.25}
+            />
+          </a>
           <button
-            className="btn btn-primary ml-2 min-h-11 rounded-full"
+            className="btn btn-primary ml-2 min-h-11 shrink-0 rounded-full whitespace-nowrap"
             data-testid="nav-add-btn"
             onClick={onAdd}
             type="button"
@@ -166,7 +178,7 @@ function DesktopLink({ item }: { item: NavItem }) {
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      className={`focus-dark text-ink inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-bold lg:px-4 ${
+      className={`focus-dark text-ink inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-bold whitespace-nowrap lg:px-4 ${
         active ? "bg-kuning" : "hover:bg-ink/8"
       }`}
       data-testid={`nav-${item.id}`}

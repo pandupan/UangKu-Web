@@ -10,6 +10,7 @@ import {
   Mail,
   Pencil,
   RotateCcw,
+  Smartphone,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -235,6 +236,24 @@ export default function SettingsPage() {
                 icon={<Link2 />}
                 testId="settings-google-card"
                 title="Akun Google"
+              />
+            </li>
+            <li>
+              <ActionRow
+                action={
+                  <a
+                    aria-label="Unduh APK Android"
+                    className="btn shrink-0 whitespace-nowrap"
+                    data-testid="settings-download-apk"
+                    href="/api/download/android"
+                  >
+                    Unduh APK
+                  </a>
+                }
+                description="Pasang APK resmi terbaru dari GitHub (Android 7.0+)"
+                icon={<Smartphone />}
+                testId="settings-android-card"
+                title="Aplikasi Android"
               />
             </li>
           </ul>

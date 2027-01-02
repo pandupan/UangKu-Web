@@ -3,7 +3,11 @@ import {
   CoupleHeartsSticker,
   UangkuMascotSticker,
 } from "@/components/uangku/illustrations";
-import { pageMetadata } from "@/lib/site";
+import {
+  ANDROID_ALL_RELEASES_URL,
+  ANDROID_DOWNLOAD_PATH,
+  pageMetadata,
+} from "@/lib/site";
 import { MENU_ID, SectionLink, SessionFlag } from "./_depan/client";
 import { DEFINITION, FAQ, STRUCTURED_DATA, TAGLINE } from "./_depan/content";
 import { Icon } from "./_depan/icon";
@@ -92,6 +96,7 @@ export default function LandingPage() {
         <Features />
         <Couple />
         <Questions />
+        <AndroidSection />
         <section className={`${WRAP} pt-4 pb-20`}>
           <div className="sticker-card-lg bg-kuning text-ink flex flex-wrap items-center justify-between gap-6 rounded-[28px] p-7 sm:p-10">
             <div>
@@ -106,6 +111,63 @@ export default function LandingPage() {
       </main>
       <Footer />
     </>
+  );
+}
+
+function Chevron() {
+  return (
+    <span className="t-learn-chevron">
+      <svg
+        aria-hidden="true"
+        className="h-4 w-4 shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2.2"
+        viewBox="0 0 16 16"
+      >
+        <path className="t-learn-arm t-learn-arm-top" d="M6 4L10 8" />
+        <path className="t-learn-arm t-learn-arm-bot" d="M10 8L6 12" />
+      </svg>
+    </span>
+  );
+}
+
+function DownloadIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M12 15V3" />
+    </svg>
+  );
+}
+
+function SmartphoneIcon({ className = "h-6 w-6" }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
+      <rect height="20" rx="2" ry="2" width="14" x="5" y="2" />
+      <path d="M12 18h.01" />
+    </svg>
   );
 }
 
@@ -132,21 +194,7 @@ function StartButtons({
         href="/login"
       >
         Sudah punya akun
-        <span className="t-learn-chevron">
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2.2"
-            viewBox="0 0 16 16"
-          >
-            <path className="t-learn-arm t-learn-arm-top" d="M6 4L10 8" />
-            <path className="t-learn-arm t-learn-arm-bot" d="M10 8L6 12" />
-          </svg>
-        </span>
+        <Chevron />
       </a>
       <a
         className={`btn ${primary} t-press hidden px-7 text-base in-data-masuk:inline-flex`}
@@ -161,7 +209,7 @@ function StartButtons({
 
 function Header() {
   const link =
-    "focus-dark t-press text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap lg:px-4";
+    "focus-dark t-press text-ink hover:bg-ink/8 flex min-h-11 items-center rounded-full px-3 text-[15px] font-bold whitespace-nowrap md:px-2 lg:px-3 xl:px-4";
   return (
     <header className="sticky top-0 z-40 mx-auto max-w-[1200px] px-4 pt-3 md:px-6">
       <div className="sticker-card text-ink flex items-center gap-1 rounded-full bg-white py-1.5 pr-1.5 pl-3">
@@ -186,6 +234,16 @@ function Header() {
           ))}
         </nav>
         <a
+          aria-label="Unduh APK Android"
+          className="focus-dark t-press text-ink hover:bg-ink/8 hidden min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-[15px] font-bold whitespace-nowrap md:inline-flex md:w-11 md:px-0 lg:w-auto lg:pr-3.5 lg:pl-3"
+          data-testid="landing-download-apk"
+          href={ANDROID_DOWNLOAD_PATH}
+          title="Unduh APK Android"
+        >
+          <DownloadIcon className="h-4 w-4" />
+          <span className="hidden lg:inline">Unduh APK</span>
+        </a>
+        <a
           className={`${link} hidden in-data-masuk:hidden sm:flex`}
           data-testid="landing-login-link"
           href="/login"
@@ -193,14 +251,14 @@ function Header() {
           Masuk
         </a>
         <a
-          className="btn btn-primary t-press min-h-11 rounded-full whitespace-nowrap in-data-masuk:hidden"
+          className="btn btn-primary t-press min-h-11 rounded-full whitespace-nowrap in-data-masuk:hidden md:px-3.5 lg:px-[18px]"
           data-testid="landing-register-link"
           href="/register"
         >
           Mulai gratis
         </a>
         <a
-          className="btn btn-primary t-press hidden min-h-11 rounded-full whitespace-nowrap in-data-masuk:inline-flex"
+          className="btn btn-primary t-press hidden min-h-11 rounded-full whitespace-nowrap in-data-masuk:inline-flex md:px-3.5 lg:px-[18px]"
           data-testid="landing-go-dashboard"
           href="/dashboard"
         >
@@ -227,6 +285,14 @@ function Header() {
             {section.label}
           </SectionLink>
         ))}
+        <a
+          className={`${link} justify-between gap-2`}
+          data-testid="landing-mobile-download-apk"
+          href={ANDROID_DOWNLOAD_PATH}
+        >
+          Unduh APK Android
+          <DownloadIcon className="h-4 w-4" />
+        </a>
         <a className={`${link} in-data-masuk:hidden`} href="/login">
           Masuk
         </a>
@@ -263,6 +329,16 @@ function Hero() {
               </li>
             ))}
           </ul>
+          <div className="mt-6">
+            <a
+              className="t-press bg-canvas/80 text-cream hover:bg-card hover:border-mint/50 inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-white/15 py-2 pr-4 pl-3.5 text-sm leading-snug font-bold"
+              data-testid="hero-download-apk"
+              href={ANDROID_DOWNLOAD_PATH}
+            >
+              <DownloadIcon className="text-mint h-4 w-4" />
+              <span className="min-w-0">Unduh aplikasi Android (APK)</span>
+            </a>
+          </div>
         </div>
         <div className="min-w-0">
           <PhonePreview />
@@ -482,6 +558,50 @@ function Questions() {
   );
 }
 
+function AndroidSection() {
+  return (
+    <section
+      className={`${WRAP} ${LATER} scroll-mt-6 pt-4 pb-16`}
+      id="android"
+    >
+      <div className="bg-card flex flex-col gap-6 rounded-[28px] border border-transparent p-6 shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_14px_32px_-20px_rgb(0_0_0/0.75)] sm:p-10 md:flex-row md:items-center md:justify-between md:gap-10">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-4 sm:flex-row sm:gap-5">
+          <span className="bg-raised text-mint flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/10 sm:h-14 sm:w-14">
+            <SmartphoneIcon className="h-6 w-6 sm:h-7 sm:w-7" />
+          </span>
+          <div className="min-w-0">
+            <h2 className={HEADING}>Pakai juga di HP Android</h2>
+            <p className="text-soft mt-2.5 max-w-[58ch] text-[15px] leading-relaxed text-pretty sm:text-base">
+              Pasang APK resmi terbaru dari GitHub Releases untuk Android 7.0 ke
+              atas. Bisa masuk dengan Google, mencatat lewat suara, dan foto
+              struk langsung dari HP.
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-3 md:flex-col md:items-start lg:flex-row lg:items-center">
+          <a
+            className="btn btn-mint t-press pr-6 pl-5 text-base whitespace-nowrap"
+            data-testid="section-download-apk"
+            href={ANDROID_DOWNLOAD_PATH}
+          >
+            <DownloadIcon className="h-5 w-5" />
+            Unduh APK Android
+          </a>
+          <a
+            className="btn t-press t-learn text-soft hover:text-cream gap-1.5 bg-transparent px-0 text-base whitespace-nowrap sm:px-3"
+            href={ANDROID_ALL_RELEASES_URL}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Lihat semua rilis
+            <Chevron />
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Footer() {
   return (
     <footer className="bg-navy">
@@ -500,6 +620,9 @@ function Footer() {
               {section.label}
             </a>
           ))}
+          <a className="text-link" href={ANDROID_DOWNLOAD_PATH}>
+            Unduh APK
+          </a>
           <a className="text-link" href="/register">
             Daftar
           </a>

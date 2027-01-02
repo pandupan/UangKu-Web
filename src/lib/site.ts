@@ -9,6 +9,15 @@ export const SITE_URL = "https://uangku.pandupangestu.my.id";
 /** Dipakai kerangka aplikasi, dan dimuat lebih awal oleh layout `(app)`. */
 export const DASHBOARD_ENDPOINT = "/api/dashboard";
 
+/** Endpoint redirect dinamis ke APK Android terbaru di GitHub Releases. */
+export const ANDROID_DOWNLOAD_PATH = "/api/download/android";
+
+/** Halaman rilis terbaru dan daftar semua rilis APK Android. */
+export const ANDROID_RELEASES_URL =
+  "https://github.com/pandupan/Uangku-App/releases/latest";
+export const ANDROID_ALL_RELEASES_URL =
+  "https://github.com/pandupan/Uangku-App/releases";
+
 /** Halaman yang butuh akun. Halaman baru tingkat pertama perlu ditambahkan di sini. */
 export const APP_PATHS = [
   "/dashboard",
